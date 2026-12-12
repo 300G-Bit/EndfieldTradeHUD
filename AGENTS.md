@@ -1,0 +1,111 @@
+# EndfieldTradeHUD — Engineering & Agent Guidelines
+
+EndfieldTradeHUD is a native C++20 (`Direct3D 11` + `DirectWrite`) AI-assisted OKX paper trading terminal built on **LoopUI**.
+Its local SDK path lives in `loopui.json`. Make application changes under `src/` and `tests/`, not inside the SDK.
+
+---
+
+## 1. Hard Safety Invariant (`SIM-ONLY // ZERO LIVE WRITE`)
+
+- **Physical Live-Order Isolation**: This application is strictly a **local paper-trading simulator**. Never add live trading, order placement/cancellation, leverage mutation, or fund transfer calls against OKX or any exchange.
+- **Read-Only OKX CLI Allowlist**: Subprocess calls to `okx` are restricted by a compile/runtime allowlist to read-only inspection only:
+  - `auth status --json`
+  - `account balance-all --json`
+  - `account positions --json`
+  - `account fees --instType SPOT --json`
+  - `account fees --instType SWAP --json`
+- All public market feeds (WebSocket `/ws/v5/public`, `/ws/v5/business`, REST `/api/v5/market/*`, `/api/v5/public/*`) are strictly read-only.
+
+---
+
+## 2. Architecture & Four-Layer Downward Dependency Rules
+
+Follow LoopUI's strict downward layering (`app.cpp` -> `ui/` -> `services/` -> `engine/` -> `core/`). Never introduce upward or cyclic dependencies.
+
+```text
+src/
+├── core/        # Pure POD types, math/formatters, i18n (.h + .cpp); zero UI/network/OS deps
+├── engine/      # Pure paper-trading ledger, matching, risk, technicals, persistence; zero UI/network deps
+├── services/    # External I/O & platform backends (okx/, ai/); OS headers isolated to *_win32.cpp
+├── ui/          # Endfield theme (theme/), charts/orderbook (chart/), UI panels (panels/)
+└── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~250-350 lines)
+```
+
+### Layering & Isolation Rules
+
+1. **OS Header Isolation**: Only `*_win32.cpp` files (under `services/`) may `#include <windows.h>` or `<winhttp.h>`. Keep `core/`, `engine/`, `ui/`, and `app.cpp` portable and free of Win32 macros.
+2. **Header Hygiene**:
+   - Public module contracts live in `<module>.h`; intra-module shared declarations live in `<module>_internal.h`; file-private helpers live in an anonymous `namespace {}`.
+   - Keep headers lean (PODs, enums, function declarations). Never put multi-hundred-line string tables or business logic implementations in headers.
+3. **File-Size Budget & Monolith Ratchet**:
+   - **Target size**: `300-600` lines per `.cpp` file.
+   - **Hard cap for new/refactored files**: `<= 800` lines.
+   - **Legacy monolith ratchet** (current baseline before phased decomposition):
+     - `src/chart_canvas.cpp` (3,755), `src/okx_bridge.cpp` (2,830), `src/app.cpp` (2,750), `src/paper_engine.cpp` (1,960), `src/i18n.h` (1,060), `src/endfield_theme.cpp` (1,005).
+     - Do not grow legacy monoliths with new features — extract new capabilities into dedicated modules under the target layer directory and ratchet monoliths strictly downward over time.
+
+---
+
+## 3. LoopUI C++20 Coding Standards
+
+Aligned with LoopUI's Data-Oriented / Orthodox C++20 style (`loopui/docs/architecture.md`):
+
+- **Paradigm**: Prefer `namespace` + POD `struct` + free functions over class hierarchies. No C++ exceptions. Avoid STL containers (`std::vector`, `std::string`, `std::map`) in core/UI hot paths; use LoopUI's `SArena`, `SArray`, `SString`, `SChar`, and fixed-capacity POD arrays.
+- **Arena Lifetime Contract**:
+  - `UI::GetArena()` resets every frame (Debug builds trap stale reads via `SArena_GuardResets`). Use it only for per-frame text, paths, and transient scratch buffers.
+  - `SArena_BeginScratch()` / `SArena_EndScratch()` for scoped temporary work.
+  - `permanentArena` (passed to `App::Initialize`) for app-lifetime state.
+  - Zero raw `new` / `delete` / `malloc` / `free` in application code.
+  - Validate core POD structs with `static_assert(__is_trivially_destructible(...))`.
+- **Formatting & Warnings**:
+  - Format C++ with `.clang-format` (`D:\tools\llvm\bin\clang-format.exe`, Allman braces, 4-space indent, `NamespaceIndentation: All`, `PointerAlignment: Left`, `ColumnLimit: 140`, `SortIncludes: Never`).
+  - Treat every compiler warning as an error (`LOOPUI_WARNINGS_AS_ERRORS=ON`).
+
+---
+
+## 4. Runtime Performance, Shutdown & Visual Contracts
+
+- **Instant Clean Exit (`<100 ms` steady-state)**:
+  - Every background thread and subprocess tree must support immediate cancellation on `App::Shutdown()` (before LoopUI destroys the window).
+  - Windows CLI child trees (`cmd.exe` -> `node.exe`) must run inside a Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) terminated atomically on shutdown so blocking `ReadFile` / `Tasks::Cancel` calls unblock immediately.
+- **Zero-Wasted-Frames & 0% Idle CPU**:
+  - Do **not** call `UI::RequestNextFrame(...)` inside `EventQueue::Call` handlers or `App::Begin()` when those callbacks already woke the current frame (that queues a redundant back-to-back frame).
+  - Smooth damped animations must have sensible pixel-scale convergence epsilons so rendering settles cleanly to 0% idle CPU.
+- **Endfield Theme & GPU Discipline**:
+  - Keep `Radii = { 0, 0, 0 }`, opaque `SurfaceControl`, `Elevation::Control = {}`, and `BorderHighlight = Color(0, 0, 0, 0)` so controls avoid unnecessary `LoopUIDrawFlagShadowCutout` passes and extra translucent border batches.
+  - Maintain `Hover` and `Pressed` alpha `< 255` (LoopUI theme contract).
+
+---
+
+## 5. Build, Verification & Agent Workflow
+
+### Windows Toolchain Environment
+
+Set these variables before running `loopui` CLI commands directly (already configured in `run.ps1`):
+
+```powershell
+$env:LOOPUI_LLVM_ROOT = 'D:\tools\llvm'
+$env:LOOPUI_MSVC_ROOT = 'D:\VisualStudio\VC\Tools\MSVC\14.51.36231'
+$env:LOOPUI_CMAKE     = 'D:\tools\cmake\bin\cmake.exe'
+$env:LOOPUI_NINJA     = 'D:\tools\ninja\ninja.exe'
+$env:PATH             = "D:\tools\llvm\bin;D:\tools\cmake\bin;D:\tools\ninja;$env:PATH"
+```
+
+### Standard Verification Gate (Run Before Every Commit)
+
+Always drive and verify UI changes via `loopui` CLI (`%LOCALAPPDATA%\loopui\bin\loopui.exe`):
+
+```powershell
+loopui stop                                # 1. Stop any active session on Windows before linking
+loopui test                                # 2. Build Debug + run all tests in tests/*.test
+loopui start --no-build --size 1480x920    # 3. Spot-check layout diagnostics in both themes
+loopui query --diagnostics                 #    Must return []
+loopui click btn_toggle_theme --wait
+loopui query --diagnostics                 #    Must return []
+loopui stop                                # 4. Always stop when done
+loopui build --config Release              # 5. Build clean Release (no harness, LOOPUI_RELEASE_HARNESS=OFF)
+```
+
+- Never run `loopui view` from an automated agent (it opens a blocking window).
+- If profiling Release frame metrics with `loopui build --config Release --release-harness`, always rebuild clean `loopui build --config Release` afterwards so the shipped executable has no harness linked in.
+- Query LoopUI API documentation directly with `loopui docs <topic|symbol> --raw`.

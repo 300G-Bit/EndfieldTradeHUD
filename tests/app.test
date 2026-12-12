@@ -1,0 +1,113 @@
+test "Endfield Trade HUD v3 boots in Chinese, tests rich 24h telemetry, custom watchlist, multi-pane sub-charts, zoom/backfill, expand view, and right-click & Space chart trading"
+resize 1480x920 --wait
+wait btn_submit_order
+
+# 1. Verify Chinese default boot & rich v3 24h / derivatives telemetry strip
+assert --id brand .text == "终末地 // 量化模拟终端"
+assert --id lbl --in stat_equity .text == "01 // 账户净值"
+assert --id lbl --in stream_mode_pill .text == "模拟流"
+wait mkt_telemetry_strip
+wait tm_funding
+wait tm_oi
+
+# 2. Verify dual-ledger switcher & read-only OKX CLI mirror sync
+click btn_sync_okx --wait
+click btn_clone_mirror --wait
+click tab_real_okx --wait
+
+# 3. Switch to Sandbox 100K ledger: verify resting AI limit order conserves 100,000.00 USDT equity + cancel refund
+click btn_ledger_sandbox --wait
+click ai_fill_0 --wait
+click btn_submit_order --wait
+wait btn_confirm_accept
+click btn_confirm_accept --wait
+assert --id val --in stat_equity .text == "100000.00 USDT"
+click tab_orders --wait
+click cancel_ord_0 --wait
+assert --id val --in stat_equity .text == "100000.00 USDT"
+
+# 4. Verify custom Watchlist: open OKX catalog drawer, add DOGE-USDT-SWAP, star/filter favorites, return to BTC-USDT-SWAP
+click btn_watch_add --wait
+wait watch_search_input
+click add_cat_8 --wait
+assert --id sym_name .text == "DOGE-USDT-SWAP"
+click star_inst_8 --wait
+click star_inst_8 --wait
+click wf_fav --wait
+click wf_all --wait
+click inst_0 --wait
+assert --id sym_name .text == "BTC-USDT-SWAP"
+
+# 5. Cycle 6 K-line modes, main overlays (MA/BOLL/VWAP/SAR), and synchronized sub-charts (VOL/MACD/RSI/KDJ/ATR)
+click mode_1 --wait
+click mode_2 --wait
+click mode_3 --wait
+click mode_4 --wait
+click mode_5 --wait
+click mode_0 --wait
+click btn_toggle_ma --wait
+click btn_toggle_boll --wait
+click btn_toggle_vwap --wait
+click btn_toggle_sar --wait
+click btn_sub_rsi --wait
+click btn_sub_kdj --wait
+click btn_sub_atr --wait
+click btn_sub_kdj --wait
+click btn_sub_atr --wait
+
+# 6. Verify zoom out (triggering 2048-bar history backfill), zoom in, reset, and chart maximize (扩大 -> 还原)
+click btn_zoom_out --wait
+click btn_zoom_out --wait
+click btn_zoom_out --wait
+click btn_zoom_out --wait
+click btn_zoom_out --wait
+click btn_zoom_in --wait
+click btn_zoom_reset --wait
+
+assert --id lbl --in btn_chart_expand .text == "扩大"
+click btn_chart_expand --wait
+assert blotter_panel missing
+assert --id lbl --in btn_chart_expand .text == "还原"
+click btn_chart_expand --wait
+wait blotter_panel
+
+# 7. Default-on Chart-Direct Order Entry: Right-Click on K-line canvas -> place resting Limit order & conserve 100,000.00 USDT
+click kline_canvas --button right --offset 220,80 --wait
+wait chart_ord_card
+click chart_ord_tp_preset --wait
+click chart_ord_sl_preset --wait
+click chart_ord_submit --wait
+assert chart_ord_card missing
+assert --id val --in stat_equity .text == "100000.00 USDT"
+click tab_orders --wait
+click cancel_ord_0 --wait
+assert --id val --in stat_equity .text == "100000.00 USDT"
+
+# 8. Default-on Chart-Direct Order Entry: Spacebar (`key space`) -> place resting Limit order & conserve 100,000.00 USDT
+hover kline_canvas --offset 240,140 --wait
+key space --wait
+wait chart_ord_card
+click chart_ord_pct_25 --wait
+click chart_ord_submit --wait
+assert chart_ord_card missing
+assert --id val --in stat_equity .text == "100000.00 USDT"
+click cancel_ord_0 --wait
+assert --id val --in stat_equity .text == "100000.00 USDT"
+
+# 9. Simulated market execution, AI Copilot, bilingual toggle (中文 <-> EN), and theme switch (墨黑 <-> 纸白)
+click tab_positions --wait
+click btn_type_market --wait
+click qty_25 --wait
+click btn_submit_order --wait
+wait btn_confirm_accept
+click btn_confirm_accept --wait
+wait close_pos_0
+
+click btn_ai_analyze --wait
+click btn_toggle_lang --wait
+assert --id brand .text == "ENDFIELD // TRADE HUD"
+assert --id lbl --in stat_equity .text == "01 // NET EQUITY"
+click btn_toggle_lang --wait
+assert --id brand .text == "终末地 // 量化模拟终端"
+click btn_toggle_theme --wait
+click btn_toggle_theme --wait

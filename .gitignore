@@ -1,0 +1,27 @@
+# Build outputs
+build/
+out/
+*.obj
+*.o
+*.ilk
+*.pdb
+*.lib
+*.exp
+*.dll
+*.exe
+
+# IDE & local editor state
+.vs/
+.vscode/
+.idea/
+.cache/
+compile_commands.json
+*.user
+*.suo
+
+# Runtime logs, crash dumps & scratch artifacts
+*.log
+*.crash.json
+*.tmp
+scratch/
+screenshot*.png

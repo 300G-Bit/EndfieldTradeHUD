@@ -1,0 +1,28 @@
+# EndfieldTradeHUD C++20 formatting — aligned with LoopUI conventions
+Language: Cpp
+BasedOnStyle: LLVM
+Standard: c++20
+
+IndentWidth: 4
+TabWidth: 4
+ContinuationIndentWidth: 4
+UseTab: Never
+ColumnLimit: 140
+
+BreakBeforeBraces: Allman
+NamespaceIndentation: All
+IndentCaseLabels: false
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Empty
+
+# Never reorder includes (preserves loopui.h umbrella order and Win32 NOMINMAX/WIN32_LEAN_AND_MEAN guards)
+SortIncludes: Never
+IncludeBlocks: Preserve
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+ReflowComments: false
