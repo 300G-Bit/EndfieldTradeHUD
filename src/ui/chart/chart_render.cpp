@@ -1,0 +1,553 @@
+#include "ui/chart/chart_internal.h"
+
+namespace Trade::Charts::Internal
+{
+    namespace
+    {
+        void DrawCrosshairAndHoverCard(const ChartPlotFrame& f)
+        {
+            if (!f.HoverVisible) return;
+
+            const ViewState* vs = f.Vs;
+            const InstrumentSpec& spec = *f.Spec;
+            const f32 alpha = vs->CrosshairAlpha;
+            const Color chCol = f.Dark ? Color(255, 255, 255, (u8)(84.0f * alpha)) : Color(15, 15, 15, (u8)(84.0f * alpha));
+
+            Renderer::PushClipRect(f.FullPlot);
+            {
+                Renderer::PathBuilder chPath(UI::GetArena(), 4);
+                chPath.MoveTo(vs->AnimCrossX, (f32)f.FullPlot.Top).LineTo(vs->AnimCrossX, (f32)f.FullPlot.Bottom);
+                if (vs->AnimCrossY >= (f32)f.FullPlot.Top && vs->AnimCrossY <= (f32)f.FullPlot.Bottom)
+                    chPath.MoveTo((f32)f.FullPlot.Left, vs->AnimCrossY).LineTo((f32)f.FullPlot.Right, vs->AnimCrossY);
+                Renderer::DrawPath(chPath.View(), Renderer::PathStyle{}.Stroke(chCol, 1.0f));
+            }
+            Renderer::PopClipRect();
+
+            Renderer::PushClipRect(f.PricePlot);
+            {
+                bool dotBull = f.Bars[f.InspectIdx].Close >= f.Bars[f.InspectIdx].Open;
+                if (vs->ActiveMode == ChartMode::Baseline)
+                    dotBull = f.Bars[f.InspectIdx].Close >= f.BaselinePx;
+                else if (vs->ActiveMode == ChartMode::HeikinAshi)
+                    dotBull = f.Ind->HaClose[f.InspectIdx] >= f.Ind->HaOpen[f.InspectIdx];
+
+                const Color dotCol = (vs->ActiveMode == ChartMode::SmoothArea) ? (f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600))
+                                                                               : (dotBull ? f.BullCol : f.BearCol);
+
+                Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 6.5f, 6.5f, dotCol.WithOpacity(0.22f * alpha));
+                Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 3.6f, 3.6f,
+                                      (f.Dark ? Endfield::Tokens::NearBlack : Color(0xFFFFFF)).WithOpacity(alpha));
+                Renderer::DrawEllipse(vs->AnimDotX, vs->AnimDotY, 3.8f, 3.8f, dotCol.WithOpacity(alpha), 1.6f);
+                Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 1.5f, 1.5f, dotCol.WithOpacity(alpha));
+            }
+            Renderer::PopClipRect();
+
+            if (f.HasHoverPriceBadge)
+            {
+                const i32 hy = f.HoverBadgeY;
+                const f64 hoverPx = f.MaxPx - (((f64)(vs->AnimCrossY - (f32)f.PricePlot.Top)) / (f64)f.PriceH) * f.SpanPx;
+                SChar hTxt[32];
+                FormatPrice(hTxt, 32, hoverPx, spec.TickSize);
+                const Rect32 hRect = {f.PricePlot.Right + 2, hy - 9, f.Box.Right - 3, hy + 9};
+                Renderer::PushOpacity(alpha);
+                Renderer::FillRect(hRect, Endfield::Tokens::CounterBg);
+                Renderer::DrawRect(hRect, Endfield::Tokens::Yellow, 1);
+                Renderer::DrawString(FrameText(hTxt), hRect, Endfield::Tokens::Yellow, {Endfield::MonoFontFamily(), 10},
+                                     Renderer::TextAlign::Center);
+                Renderer::PopOpacity();
+            }
+
+            if (f.HasHoverCard)
+            {
+                const CandleBar& hb = f.Bars[f.InspectIdx];
+                const CandlePattern hPat = f.Ind->Patterns[f.InspectIdx];
+                const bool hasPat = (hPat != CandlePattern::None);
+                const Rect32 cardR = f.HoverCardRect;
+
+                Renderer::PushOpacity(alpha * 0.95f);
+                const Color cTop = f.Dark ? Color(0x1E2023) : Color(0xF6F6F2);
+                const Color cBot = f.Dark ? Color(0x16171A) : Color(0xEAEAE4);
+                const Color cBorder = f.Dark ? Color(0x3B3E44) : Color(0xC2C3BD);
+                Endfield::DrawChamferPlate(cardR, cTop, cBot, cBorder, 8.0f, true);
+
+                const bool hBull = hb.Close >= hb.Open;
+                const Color dirCol = hBull ? f.BullCol : f.BearCol;
+                Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, dirCol);
+
+                const SChar* hudFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+                const f64 chgPct = hb.Open > 1e-12 ? ((hb.Close - hb.Open) / hb.Open) * 100.0 : 0.0;
+
+                SChar tsStr[24], chgStr[24], oS[24], hS[24], lS[24], cS[24], vS[24];
+                SChar e9S[24], e21S[24], bUpS[24], bLoS[24];
+                FormatTimestampShort(tsStr, 24, hb.TimestampMs);
+                SStr_Format(chgStr, S("%s%.2f%%"), chgPct >= 0.0 ? S("+") : S(""), chgPct);
+                FormatPrice(oS, 24, hb.Open, spec.TickSize);
+                FormatPrice(hS, 24, hb.High, spec.TickSize);
+                FormatPrice(lS, 24, hb.Low, spec.TickSize);
+                FormatPrice(cS, 24, hb.Close, spec.TickSize);
+                FormatCompactVolume(vS, 24, hb.Volume);
+                FormatPrice(e9S, 24, f.Ind->Ema9[f.InspectIdx], spec.TickSize);
+                FormatPrice(e21S, 24, f.Ind->Ema21[f.InspectIdx], spec.TickSize);
+                FormatPrice(bUpS, 24, f.Ind->BollUpper[f.InspectIdx], spec.TickSize);
+                FormatPrice(bLoS, 24, f.Ind->BollLower[f.InspectIdx], spec.TickSize);
+
+                Renderer::DrawString(FrameText(tsStr), {cardR.Left + 8, cardR.Top + 4, cardR.Right - 64, cardR.Top + 18},
+                                     Endfield::SteelText(), {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft);
+                Renderer::DrawString(FrameText(chgStr), {cardR.Right - 72, cardR.Top + 4, cardR.Right - 8, cardR.Top + 18}, dirCol,
+                                     {Endfield::MonoFontFamily(), 10, Renderer::FontStyle_Bold}, Renderer::TextAlign::MiddleRight,
+                                     Renderer::TextOverflow::Hidden);
+
+                SChar rowOh[80], rowLc[80], rowVr[80], rowEm[88], rowBl[88];
+                if (vs->UseChinese)
+                {
+                    SStr_Format(rowOh, S("开 %s   高 %s"), oS, hS);
+                    SStr_Format(rowLc, S("低 %s   收 %s"), lS, cS);
+                    SStr_Format(rowVr, S("成交量 %s   RSI14 %.1f"), vS, f.Ind->Rsi14[f.InspectIdx]);
+                    SStr_Format(rowBl, S("布林 %s .. %s"), bLoS, bUpS);
+                }
+                else
+                {
+                    SStr_Format(rowOh, S("O %s   H %s"), oS, hS);
+                    SStr_Format(rowLc, S("L %s   C %s"), lS, cS);
+                    SStr_Format(rowVr, S("VOL %s   RSI14 %.1f"), vS, f.Ind->Rsi14[f.InspectIdx]);
+                    SStr_Format(rowBl, S("BOLL %s .. %s"), bLoS, bUpS);
+                }
+                SStr_Format(rowEm, S("EMA9 %s  /  21 %s"), e9S, e21S);
+
+                Renderer::DrawString(FrameText(rowOh), {cardR.Left + 8, cardR.Top + 19, cardR.Right - 6, cardR.Top + 33},
+                                     Endfield::BodyText(), {hudFont, 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                Renderer::DrawString(FrameText(rowLc), {cardR.Left + 8, cardR.Top + 33, cardR.Right - 6, cardR.Top + 47}, dirCol,
+                                     {hudFont, 9, Renderer::FontStyle_Bold}, Renderer::TextAlign::MiddleLeft,
+                                     Renderer::TextOverflow::Ellipsis);
+                Renderer::DrawString(FrameText(rowVr), {cardR.Left + 8, cardR.Top + 47, cardR.Right - 6, cardR.Top + 61},
+                                     Endfield::SteelText(), {hudFont, 9}, Renderer::TextAlign::MiddleLeft,
+                                     Renderer::TextOverflow::Ellipsis);
+                Renderer::DrawString(FrameText(rowEm), {cardR.Left + 8, cardR.Top + 61, cardR.Right - 6, cardR.Top + 74},
+                                     Endfield::AccentInk(), {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft,
+                                     Renderer::TextOverflow::Ellipsis);
+                Renderer::DrawString(FrameText(rowBl), {cardR.Left + 8, cardR.Top + 74, cardR.Right - 6, cardR.Top + 88},
+                                     Endfield::CyanInk(), {hudFont, 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+
+                if (hasPat && (cardR.Bottom - cardR.Top) >= 104)
+                {
+                    const i32 pSent = PatternSentiment(hPat);
+                    const Color pCol =
+                        pSent > 0 ? Endfield::Tokens::Green : (pSent < 0 ? Endfield::Tokens::RedTextDark : Endfield::Tokens::Yellow);
+                    const Rect32 patBox = {cardR.Left + 7, cardR.Top + 89, cardR.Right - 7, cardR.Bottom - 4};
+                    Renderer::FillRect(patBox, Endfield::Tokens::CounterBg);
+                    Renderer::DrawRect(patBox, pCol.WithOpacity(0.65f), 1);
+                    SChar patLine[64];
+                    if (vs->UseChinese)
+                        SStr_Format(patLine, S("形态 // %s"), PatternFullName(hPat, vs->UseChinese));
+                    else
+                        SStr_Format(patLine, S("PATTERN // %s"), PatternFullName(hPat, vs->UseChinese));
+                    Renderer::DrawString(FrameText(patLine), patBox, pCol, {hudFont, 9, Renderer::FontStyle_Bold},
+                                         Renderer::TextAlign::Center, Renderer::TextOverflow::Ellipsis);
+                }
+                Renderer::PopOpacity();
+            }
+        }
+
+        void DrawTopTelemetryStrip(const ChartPlotFrame& f)
+        {
+            const ViewState* vs = f.Vs;
+            const InstrumentSpec& spec = *f.Spec;
+            const CandleBar& ib = f.Bars[f.InspectIdx];
+            const bool dispHa = (vs->ActiveMode == ChartMode::HeikinAshi);
+            const f64 dispO = dispHa ? f.Ind->HaOpen[f.InspectIdx] : ib.Open;
+            const f64 dispH = dispHa ? f.Ind->HaHigh[f.InspectIdx] : ib.High;
+            const f64 dispL = dispHa ? f.Ind->HaLow[f.InspectIdx] : ib.Low;
+            const f64 dispC = dispHa ? f.Ind->HaClose[f.InspectIdx] : ib.Close;
+            const f64 iChgPct = dispO > 1e-12 ? ((dispC - dispO) / dispO) * 100.0 : 0.0;
+
+            SChar oStr[24], hStr[24], lStr[24], cStr[24], vBarStr[24];
+            FormatPrice(oStr, 24, dispO, spec.TickSize);
+            FormatPrice(hStr, 24, dispH, spec.TickSize);
+            FormatPrice(lStr, 24, dispL, spec.TickSize);
+            FormatPrice(cStr, 24, dispC, spec.TickSize);
+            FormatCompactVolume(vBarStr, 24, ib.Volume);
+
+            const SChar* modeLbl = ChartModeFullName(vs->ActiveMode, vs->UseChinese);
+            const CandlePattern topPat = f.Ind->Patterns[f.InspectIdx];
+            SChar strip[300];
+            if (vs->UseChinese)
+            {
+                SStr_Format(strip, S("[%s]  开 %s  高 %s  低 %s  收 %s (%s%.2f%%)  量 %s  //  RSI %.1f"), modeLbl, oStr, hStr, lStr, cStr,
+                            iChgPct >= 0.0 ? S("+") : S(""), iChgPct, vBarStr, f.Ind->Rsi14[f.InspectIdx]);
+            }
+            else
+            {
+                SStr_Format(strip, S("[%s]  O %s  H %s  L %s  C %s (%s%.2f%%)  V %s  //  RSI %.1f"), modeLbl, oStr, hStr, lStr, cStr,
+                            iChgPct >= 0.0 ? S("+") : S(""), iChgPct, vBarStr, f.Ind->Rsi14[f.InspectIdx]);
+            }
+
+            if (topPat != CandlePattern::None)
+            {
+                SChar patSeg[48];
+                SStr_Format(patSeg, S("  [%s]"), PatternFullName(topPat, vs->UseChinese));
+                SStr_Append(strip, patSeg);
+            }
+
+            SChar winBadge[56];
+            if (vs->PanBars > 0)
+            {
+                if (vs->UseChinese)
+                    SStr_Format(winBadge, S("%u/%u 根 // -%d"), vs->VisibleBars, f.TotalBars, vs->PanBars);
+                else
+                    SStr_Format(winBadge, S("%u/%uB // -%d"), vs->VisibleBars, f.TotalBars, vs->PanBars);
+            }
+            else
+            {
+                if (vs->UseChinese)
+                    SStr_Format(winBadge, S("%u/%u 根 // 实时"), vs->VisibleBars, f.TotalBars);
+                else
+                    SStr_Format(winBadge, S("%u/%uB // LIVE"), vs->VisibleBars, f.TotalBars);
+            }
+
+            const SChar* stripFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+            Renderer::DrawString(FrameText(strip), {f.Box.Left + 10, f.Box.Top + 3, f.Box.Right - 118, f.Box.Top + f.TopInfoH - 1},
+                                 dispC >= dispO ? Endfield::PositiveInk() : Endfield::NegativeInk(), {stripFont, 10},
+                                 Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+
+            Renderer::DrawString(FrameText(winBadge), {f.Box.Right - 116, f.Box.Top + 3, f.Box.Right - 8, f.Box.Top + f.TopInfoH - 1},
+                                 Endfield::SteelText(), {stripFont, 9}, Renderer::TextAlign::MiddleRight, Renderer::TextOverflow::Hidden);
+        }
+    } // namespace
+
+    void RenderCandlestickCanvasBg(UI::Element* el)
+    {
+        ChartRuntimeState& rt = RuntimeState();
+        if (!rt.RenderEng || !rt.RenderVs) return;
+
+        EngineState* eng = rt.RenderEng;
+        ViewState* vs = rt.RenderVs;
+        const Rect32 box = el->Geometry.BorderRect;
+        const i32 w = box.Right - box.Left;
+        const i32 h = box.Bottom - box.Top;
+        if (w < 80 || h < 80) return;
+
+        ScratchScope scratch(UI::GetArena());
+
+        const f32 dt = SampleFrameDt();
+        const bool reduced = IsMotionReduced();
+        bool needAnim = false;
+
+        const bool dark = Endfield::IsDark();
+        const Color bg = dark ? Color(0x131416) : Color(0xEDEDEA);
+        const Color gridCol = dark ? Color(0x222429) : Color(0xD8D8D2);
+        const Color axisTextCol = Endfield::SteelText();
+
+        Renderer::FillRect(box, bg);
+        Renderer::DrawRect(box, Endfield::RingColor(), 1);
+        Endfield::DrawLCorner(box, Endfield::AccentInk(), 9, true);
+
+        const u32 instIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
+        rt.InlineHits.InstIdx = instIdx;
+        rt.InlineHits.Count = 0;
+
+        const InstrumentSpec& spec = eng->Instruments[instIdx];
+        const u32 totalBars = eng->CandleCounts[instIdx];
+        if (totalBars < 2) return;
+
+        const CandleBar* bars = eng->Candles[instIdx];
+        const i32 axisRightW = 72;
+        const i32 topInfoH = 24;
+        const Rect32 fullPlot = {box.Left + 8, box.Top + topInfoH, box.Right - axisRightW, box.Bottom - 8};
+        const i32 plotW = fullPlot.Right - fullPlot.Left;
+        const i32 fullPlotH = fullPlot.Bottom - fullPlot.Top;
+        if (plotW < 40 || fullPlotH < 60) return;
+
+        // Partition fullPlot vertically into Main Price Plot + Active Sub-Chart Panes
+        i32 priceH = fullPlotH;
+        SubPaneLayout subPanes[5] = {};
+        const u32 subCount = LayoutSubPanes(vs, fullPlot, &priceH, subPanes);
+
+        const Rect32 pricePlot = {fullPlot.Left, fullPlot.Top, fullPlot.Right, fullPlot.Top + priceH};
+        vs->LastKnownPlotLeft = fullPlot.Left;
+        vs->LastKnownPlotTop = fullPlot.Top;
+        vs->LastKnownPlotWidth = plotW;
+        vs->LastKnownPriceH = priceH;
+
+        IndicatorBank ind = {};
+        ComputeIndicators(scratch.Arena(), bars, totalBars, &ind);
+
+        // Continuous fractional visible window [startF, endF]
+        const f32 minVisF = MinZoomBarsForCount(totalBars);
+        const f32 maxVisF = MaxZoomBarsForCount(totalBars);
+        const f32 visF = ClampF32(vs->VisibleBarsF, minVisF, maxVisF);
+        const f32 maxPanF = MaxF32(0.0f, (f32)totalBars - visF);
+        const f32 panF = ClampF32(vs->PanBarsF, 0.0f, maxPanF);
+        const f32 endF = (f32)totalBars - panF;
+        const f32 startF = MaxF32(0.0f, endF - visF);
+        const f32 stepX = (f32)plotW / MaxF32(1.0f, visF);
+
+        const u32 visStart = (u32)ClampI32((i32)floorf(startF), 0, (i32)totalBars - 1);
+        const u32 visEnd = (u32)ClampI32((i32)ceilf(endF), (i32)visStart + 1, (i32)totalBars);
+        const u32 drawStart = visStart > 0 ? (visStart - 1u) : 0u;
+        const u32 drawEnd = visEnd < totalBars ? (visEnd + 1u) : totalBars;
+
+        // Compute target vertical scale & visible VWAP baseline
+        f64 targetMinPx = bars[visStart].Low;
+        f64 targetMaxPx = bars[visStart].High;
+        f64 vwapPV = 0.0;
+        f64 vwapV = 0.0;
+
+        for (u32 i = visStart; i < visEnd; i++)
+        {
+            f64 lo = bars[i].Low;
+            f64 hi = bars[i].High;
+            if (vs->ActiveMode == ChartMode::HeikinAshi)
+            {
+                lo = MinF(lo, ind.HaLow[i]);
+                hi = MaxF(hi, ind.HaHigh[i]);
+            }
+            if (vs->ShowBollinger)
+            {
+                lo = MinF(lo, ind.BollLower[i]);
+                hi = MaxF(hi, ind.BollUpper[i]);
+            }
+            if (vs->ShowSar)
+            {
+                lo = MinF(lo, ind.SarVal[i]);
+                hi = MaxF(hi, ind.SarVal[i]);
+            }
+            if (lo < targetMinPx) targetMinPx = lo;
+            if (hi > targetMaxPx) targetMaxPx = hi;
+
+            const f64 typ = (bars[i].High + bars[i].Low + bars[i].Close) / 3.0;
+            vwapPV += typ * bars[i].Volume;
+            vwapV += bars[i].Volume;
+        }
+
+        // Frame nearby active Draft lines smoothly without collapsing scale during partial keystrokes
+        if (vs->Draft.Active)
+        {
+            const f64 rawSpan = MaxF(spec.TickSize * 10.0, targetMaxPx - targetMinPx);
+            const f64 guardLo = targetMinPx - rawSpan * 0.65;
+            const f64 guardHi = targetMaxPx + rawSpan * 0.65;
+            auto includeNearby = [&](f64 px)
+            {
+                if (px > 0.0 && px >= guardLo && px <= guardHi)
+                {
+                    if (px < targetMinPx) targetMinPx = px;
+                    if (px > targetMaxPx) targetMaxPx = px;
+                }
+            };
+            includeNearby(vs->Draft.Price);
+            includeNearby(vs->Draft.TpPrice);
+            includeNearby(vs->Draft.SlPrice);
+        }
+
+        const f64 baselinePx = vwapV > 1e-9 ? (vwapPV / vwapV) : bars[visStart].Open;
+        const f64 padPx = MaxF(spec.TickSize * 4.0, (targetMaxPx - targetMinPx) * 0.09);
+        targetMinPx -= padPx;
+        targetMaxPx += padPx;
+        const f64 targetSpan = MaxF(1e-12, targetMaxPx - targetMinPx);
+
+        if (!vs->ScaleInitialized || reduced)
+        {
+            vs->AnimMinPx = targetMinPx;
+            vs->AnimMaxPx = targetMaxPx;
+            vs->AnimLastPx = spec.LastPrice;
+            vs->ScaleInitialized = true;
+        }
+        else
+        {
+            const f64 scaleEps = MaxF(1e-13, targetSpan * 0.0012);
+            DampF64(vs->AnimMinPx, targetMinPx, 18.0, dt, scaleEps, reduced, needAnim);
+            DampF64(vs->AnimMaxPx, targetMaxPx, 18.0, dt, scaleEps, reduced, needAnim);
+            DampF64(vs->AnimLastPx, spec.LastPrice, 20.0, dt, scaleEps, reduced, needAnim);
+        }
+
+        const f64 minPx = vs->AnimMinPx;
+        const f64 maxPx = MaxF(minPx + 1e-12, vs->AnimMaxPx);
+        const f64 spanPx = MaxF(1e-12, maxPx - minPx);
+
+        auto priceToY = [&](f64 px) -> f32
+        {
+            const f64 norm = (px - minPx) / spanPx;
+            return (f32)pricePlot.Top + (f32)priceH * (1.0f - (f32)norm);
+        };
+
+        // Pre-update subpixel crosshair, hover dot & floating card bounds
+        const Point32 mouse = UI::GetMousePosition();
+        const bool insidePlot = vs->ShowCrosshair && rt.CanvasMouseOver && PointInRect32(mouse, fullPlot);
+
+        u32 inspectIdx = visEnd > 0 ? (visEnd - 1u) : (totalBars - 1u);
+        if (insidePlot)
+        {
+            const f32 relFrac = ClampF32((f32)(mouse.X - fullPlot.Left) / (f32)plotW, 0.0f, 0.9999f);
+            const i32 rawBar = (i32)floorf(startF + relFrac * visF);
+            inspectIdx = (u32)ClampI32(rawBar, (i32)visStart, (i32)visEnd - 1);
+
+            const f32 targetBarX = (f32)fullPlot.Left + (((f32)inspectIdx + 0.5f) - startF) * stepX;
+            const f32 targetCrossY = (f32)mouse.Y;
+            const f64 dotPrice = vs->ActiveMode == ChartMode::HeikinAshi ? ind.HaClose[inspectIdx] : bars[inspectIdx].Close;
+            const f32 targetDotY = ClampF32(priceToY(dotPrice), (f32)pricePlot.Top + 2.0f, (f32)pricePlot.Bottom - 2.0f);
+
+            if (!vs->HoverInitialized || vs->CrosshairAlpha <= 0.01f || reduced)
+            {
+                vs->AnimCrossX = targetBarX;
+                vs->AnimCrossY = targetCrossY;
+                vs->AnimDotX = targetBarX;
+                vs->AnimDotY = targetDotY;
+                vs->HoverInitialized = true;
+            }
+            else
+            {
+                DampF32(vs->AnimCrossX, targetBarX, 30.0f, dt, 0.12f, reduced, needAnim);
+                DampF32(vs->AnimCrossY, targetCrossY, 42.0f, dt, 0.12f, reduced, needAnim);
+                DampF32(vs->AnimDotX, targetBarX, 30.0f, dt, 0.12f, reduced, needAnim);
+                DampF32(vs->AnimDotY, targetDotY, 28.0f, dt, 0.12f, reduced, needAnim);
+            }
+        }
+
+        const f32 targetAlpha = insidePlot ? 1.0f : 0.0f;
+        if (reduced)
+        {
+            vs->CrosshairAlpha = targetAlpha;
+        }
+        else if (fabsf(targetAlpha - vs->CrosshairAlpha) > 0.004f)
+        {
+            const f32 step = dt * 8.0f;
+            if (targetAlpha > vs->CrosshairAlpha)
+                vs->CrosshairAlpha = MinF32(1.0f, vs->CrosshairAlpha + step);
+            else
+                vs->CrosshairAlpha = MaxF32(0.0f, vs->CrosshairAlpha - step);
+            if (fabsf(targetAlpha - vs->CrosshairAlpha) <= 0.004f)
+                vs->CrosshairAlpha = targetAlpha;
+            else
+                needAnim = true;
+        }
+        else
+        {
+            vs->CrosshairAlpha = targetAlpha;
+        }
+
+        const bool hoverVisible = (vs->CrosshairAlpha > 0.01f && vs->HoverInitialized);
+        if (hoverVisible && !insidePlot)
+        {
+            const f32 relFrac = ClampF32((vs->AnimCrossX - (f32)fullPlot.Left) / (f32)plotW, 0.0f, 0.9999f);
+            const i32 rawBar = (i32)floorf(startF + relFrac * visF);
+            inspectIdx = (u32)ClampI32(rawBar, (i32)visStart, (i32)visEnd - 1);
+        }
+
+        const bool hasHoverPriceBadge = hoverVisible && vs->AnimCrossY >= (f32)pricePlot.Top && vs->AnimCrossY <= (f32)pricePlot.Bottom;
+        const i32 hoverBadgeY = hasHoverPriceBadge ? (i32)roundf(vs->AnimCrossY) : -10000;
+
+        const bool hasOverlayStrip = (vs->ShowEma || vs->ShowMa || vs->ShowBollinger || vs->ShowVwap || vs->ShowSar);
+        const bool historyLoading = eng->CandleHistoryLoading[instIdx];
+        const i32 topLeftReservedH = (hasOverlayStrip ? 16 : 0) + (historyLoading ? 18 : 0);
+
+        const bool hasHoverCard = hoverVisible && (plotW >= 250 && priceH >= 128);
+        Rect32 hoverCardRect = {};
+        if (hasHoverCard)
+        {
+            const bool hasPatOnInspect = (ind.Patterns[inspectIdx] != CandlePattern::None);
+            const i32 cardW = MinI32(238, plotW - 16);
+            const i32 cardH = MinI32(hasPatOnInspect ? 108 : 90, priceH - 12);
+            const bool placeLeft = (vs->AnimCrossX > (f32)pricePlot.Left + (f32)plotW * 0.52f);
+            const i32 cardX = placeLeft ? (pricePlot.Left + 8) : (pricePlot.Right - cardW - 8);
+            const i32 minTop = placeLeft ? (pricePlot.Top + 6 + topLeftReservedH) : (pricePlot.Top + 8);
+            const i32 cardY = ClampI32(minTop, pricePlot.Top + 4, MaxI32(pricePlot.Top + 4, pricePlot.Bottom - cardH - 4));
+            hoverCardRect = {cardX, cardY, cardX + cardW, cardY + cardH};
+        }
+
+        const f64 livePxForAxis = vs->AnimLastPx;
+        const bool hasLiveAxisBadge = (livePxForAxis >= minPx && livePxForAxis <= maxPx);
+        const i32 liveAxisBadgeY =
+            hasLiveAxisBadge ? ClampI32((i32)roundf(priceToY(livePxForAxis)), pricePlot.Top + 9, pricePlot.Bottom - 9) : -10000;
+
+        const bool hasDraftAxisBadge = vs->Draft.Active && (vs->Draft.Price >= minPx && vs->Draft.Price <= maxPx);
+        const i32 draftAxisBadgeY =
+            hasDraftAxisBadge ? ClampI32((i32)roundf(priceToY(vs->Draft.Price)), pricePlot.Top + 9, pricePlot.Bottom - 9) : -10000;
+
+        const ChartPlotFrame frame = {
+            .Scratch = scratch.Arena(),
+            .Eng = eng,
+            .Vs = vs,
+            .Spec = &spec,
+            .Bars = bars,
+            .Ind = &ind,
+            .InstIdx = instIdx,
+            .TotalBars = totalBars,
+            .Box = box,
+            .FullPlot = fullPlot,
+            .PricePlot = pricePlot,
+            .TopInfoH = topInfoH,
+            .PlotW = plotW,
+            .PriceH = priceH,
+            .StartF = startF,
+            .StepX = stepX,
+            .VisStart = visStart,
+            .VisEnd = visEnd,
+            .DrawStart = drawStart,
+            .DrawEnd = drawEnd,
+            .InspectIdx = inspectIdx,
+            .MinPx = minPx,
+            .MaxPx = maxPx,
+            .SpanPx = spanPx,
+            .BaselinePx = baselinePx,
+            .BgCol = bg,
+            .GridCol = gridCol,
+            .AxisTextCol = axisTextCol,
+            .BullCol = dark ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight,
+            .BearCol = dark ? Endfield::Tokens::Red : Endfield::Tokens::RedInkLight,
+            .Dark = dark,
+            .SubpixelHoriz = rt.HorizMoving,
+            .HoverVisible = hoverVisible,
+            .HasHoverPriceBadge = hasHoverPriceBadge,
+            .HoverBadgeY = hoverBadgeY,
+            .HasOverlayStrip = hasOverlayStrip,
+            .HistoryLoading = historyLoading,
+            .TopLeftReservedH = topLeftReservedH,
+            .HasHoverCard = hasHoverCard,
+            .HoverCardRect = hoverCardRect,
+            .LivePxForAxis = livePxForAxis,
+            .HasLiveAxisBadge = hasLiveAxisBadge,
+            .LiveAxisBadgeY = liveAxisBadgeY,
+            .HasDraftAxisBadge = hasDraftAxisBadge,
+            .DraftAxisBadgeY = draftAxisBadgeY,
+        };
+
+        DrawChartGridAndAxis(frame);
+
+        // =====================================================================
+        // MAIN PRICE PLOT
+        // =====================================================================
+        Renderer::PushClipRect(pricePlot);
+
+        const u32 dCount = drawEnd > drawStart ? (drawEnd - drawStart) : 0u;
+        f32* dxs = dCount > 0 ? SArena_PushArray<f32>(scratch.Arena(), dCount) : nullptr;
+        for (u32 k = 0; k < dCount; k++)
+        {
+            const u32 idx = drawStart + k;
+            dxs[k] = (f32)pricePlot.Left + (((f32)idx + 0.5f) - startF) * stepX;
+        }
+
+        DrawBollingerOverlay(frame, dxs, dCount);
+        DrawPriceSeriesWithCrossfade(frame);
+        DrawMainIndicatorOverlays(frame, dxs, dCount);
+        DrawPatternMarkers(frame);
+        DrawPositionAndOrderLines(frame);
+        DrawOverlayReadoutStrip(frame);
+
+        Renderer::PopClipRect();
+
+        // =====================================================================
+        // SYNCHRONIZED MULTI-PANE SUB-CHARTS (VOL / MACD / RSI / KDJ / ATR)
+        // =====================================================================
+        for (u32 s = 0; s < subCount; s++)
+        {
+            const bool hoverInSub =
+                hoverVisible && vs->AnimCrossY >= (f32)subPanes[s].Bounds.Top && vs->AnimCrossY < (f32)subPanes[s].Bounds.Bottom;
+            RenderSubChartPane(frame, subPanes[s], hoverInSub);
+        }
+
+        DrawRightAxisPricePills(frame);
+        DrawCrosshairAndHoverCard(frame);
+        DrawTopTelemetryStrip(frame);
+
+        if (needAnim) UI::RequestNextFrame(UI::FrameReason::Animation);
+    }
+} // namespace Trade::Charts::Internal

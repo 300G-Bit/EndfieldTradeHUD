@@ -1,5 +1,5 @@
 #pragma once
-#include "paper_engine.h"
+#include "engine/paper_engine.h"
 
 namespace Trade::Bridge
 {
@@ -26,4 +26,4 @@ namespace Trade::Bridge
     bool IsWebSocketConnected();
     bool IsOkxSyncInFlight();
     bool IsMarketPollInFlight();
-}
+} // namespace Trade::Bridge

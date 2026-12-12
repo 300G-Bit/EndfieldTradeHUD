@@ -1,5 +1,5 @@
 #pragma once
-#include "paper_engine.h"
+#include "engine/paper_engine.h"
 
 namespace Trade::Ai
 {
@@ -14,4 +14,4 @@ namespace Trade::Ai
     void RunLocalQuantAnalysis(EngineState* eng, const SChar* customNote = nullptr);
 
     bool IsRequestInFlight();
-}
+} // namespace Trade::Ai

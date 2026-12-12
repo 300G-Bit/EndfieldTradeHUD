@@ -1,0 +1,395 @@
+#include "ui/chart/chart_internal.h"
+
+namespace Trade::Charts::Internal
+{
+    void ComputeIndicators(SArena* arena, const CandleBar* bars, u32 totalBars, IndicatorBank* out)
+    {
+        out->Ema9 = SArena_PushArray<f64>(arena, totalBars);
+        out->Ema21 = SArena_PushArray<f64>(arena, totalBars);
+        out->Ema55 = SArena_PushArray<f64>(arena, totalBars);
+        out->Ma20 = SArena_PushArray<f64>(arena, totalBars);
+        out->Ma60 = SArena_PushArray<f64>(arena, totalBars);
+        out->Ma120 = SArena_PushArray<f64>(arena, totalBars);
+        out->BollMid = SArena_PushArray<f64>(arena, totalBars);
+        out->BollUpper = SArena_PushArray<f64>(arena, totalBars);
+        out->BollLower = SArena_PushArray<f64>(arena, totalBars);
+        out->Vwap = SArena_PushArray<f64>(arena, totalBars);
+        out->SarVal = SArena_PushArray<f64>(arena, totalBars);
+        out->SarBull = SArena_PushArray<u8>(arena, totalBars);
+        out->HaOpen = SArena_PushArray<f64>(arena, totalBars);
+        out->HaHigh = SArena_PushArray<f64>(arena, totalBars);
+        out->HaLow = SArena_PushArray<f64>(arena, totalBars);
+        out->HaClose = SArena_PushArray<f64>(arena, totalBars);
+        out->VolMa5 = SArena_PushArray<f64>(arena, totalBars);
+        out->VolMa20 = SArena_PushArray<f64>(arena, totalBars);
+        out->MacdDif = SArena_PushArray<f64>(arena, totalBars);
+        out->MacdDea = SArena_PushArray<f64>(arena, totalBars);
+        out->MacdHist = SArena_PushArray<f64>(arena, totalBars);
+        out->Rsi14 = SArena_PushArray<f64>(arena, totalBars);
+        out->KdjK = SArena_PushArray<f64>(arena, totalBars);
+        out->KdjD = SArena_PushArray<f64>(arena, totalBars);
+        out->KdjJ = SArena_PushArray<f64>(arena, totalBars);
+        out->Atr14 = SArena_PushArray<f64>(arena, totalBars);
+        out->Patterns = SArena_PushArray<CandlePattern>(arena, totalBars);
+
+        if (totalBars == 0) return;
+
+        f64* prefClose = SArena_PushArray<f64>(arena, totalBars + 1u);
+        f64* prefCloseSq = SArena_PushArray<f64>(arena, totalBars + 1u);
+        f64* prefVol = SArena_PushArray<f64>(arena, totalBars + 1u);
+        f64* prefTypVol = SArena_PushArray<f64>(arena, totalBars + 1u);
+
+        out->Ema9[0] = bars[0].Close;
+        out->Ema21[0] = bars[0].Close;
+        out->Ema55[0] = bars[0].Close;
+        out->HaClose[0] = 0.25 * (bars[0].Open + bars[0].High + bars[0].Low + bars[0].Close);
+        out->HaOpen[0] = 0.5 * (bars[0].Open + bars[0].Close);
+        out->HaHigh[0] = MaxF(bars[0].High, MaxF(out->HaOpen[0], out->HaClose[0]));
+        out->HaLow[0] = MinF(bars[0].Low, MinF(out->HaOpen[0], out->HaClose[0]));
+
+        f64 ema12 = bars[0].Close;
+        f64 ema26 = bars[0].Close;
+        f64 avgGain = 0.0;
+        f64 avgLoss = 0.0;
+        out->Rsi14[0] = 50.0;
+        out->Atr14[0] = MaxF(0.0, bars[0].High - bars[0].Low);
+
+        for (u32 i = 0; i < totalBars; i++)
+        {
+            const f64 c = bars[i].Close;
+            const f64 v = MaxF(0.0, bars[i].Volume);
+            const f64 typ = (bars[i].High + bars[i].Low + c) / 3.0;
+            prefClose[i + 1u] = prefClose[i] + c;
+            prefCloseSq[i + 1u] = prefCloseSq[i] + c * c;
+            prefVol[i + 1u] = prefVol[i] + v;
+            prefTypVol[i + 1u] = prefTypVol[i] + typ * v;
+
+            auto windowMean = [&](const f64* pref, u32 period) -> f64
+            {
+                const u32 win = (i + 1u) < period ? (i + 1u) : period;
+                return (pref[i + 1u] - pref[i + 1u - win]) / (f64)win;
+            };
+
+            out->Ma20[i] = windowMean(prefClose, 20u);
+            out->Ma60[i] = windowMean(prefClose, 60u);
+            out->Ma120[i] = windowMean(prefClose, 120u);
+            out->VolMa5[i] = windowMean(prefVol, 5u);
+            out->VolMa20[i] = windowMean(prefVol, 20u);
+
+            // BOLL(20, 2) via O(1) prefix variance
+            const u32 bWin = (i + 1u) < 20u ? (i + 1u) : 20u;
+            const f64 bMean = out->Ma20[i];
+            const f64 sqMean = (prefCloseSq[i + 1u] - prefCloseSq[i + 1u - bWin]) / (f64)bWin;
+            const f64 sigma = sqrt(MaxF(0.0, sqMean - bMean * bMean));
+            out->BollMid[i] = bMean;
+            out->BollUpper[i] = bMean + 2.0 * sigma;
+            out->BollLower[i] = bMean - 2.0 * sigma;
+
+            // Rolling 48-bar VWAP
+            const u32 vWin = (i + 1u) < 48u ? (i + 1u) : 48u;
+            const f64 sumV = prefVol[i + 1u] - prefVol[i + 1u - vWin];
+            const f64 sumPV = prefTypVol[i + 1u] - prefTypVol[i + 1u - vWin];
+            out->Vwap[i] = sumV > 1e-12 ? (sumPV / sumV) : typ;
+
+            if (i > 0)
+            {
+                out->Ema9[i] = c * (2.0 / 10.0) + out->Ema9[i - 1] * (1.0 - 2.0 / 10.0);
+                out->Ema21[i] = c * (2.0 / 22.0) + out->Ema21[i - 1] * (1.0 - 2.0 / 22.0);
+                out->Ema55[i] = c * (2.0 / 56.0) + out->Ema55[i - 1] * (1.0 - 2.0 / 56.0);
+
+                ema12 = c * (2.0 / 13.0) + ema12 * (1.0 - 2.0 / 13.0);
+                ema26 = c * (2.0 / 27.0) + ema26 * (1.0 - 2.0 / 27.0);
+                out->MacdDif[i] = ema12 - ema26;
+                out->MacdDea[i] = out->MacdDif[i] * (2.0 / 10.0) + out->MacdDea[i - 1] * (1.0 - 2.0 / 10.0);
+                out->MacdHist[i] = 2.0 * (out->MacdDif[i] - out->MacdDea[i]);
+
+                out->HaClose[i] = 0.25 * (bars[i].Open + bars[i].High + bars[i].Low + c);
+                out->HaOpen[i] = 0.5 * (out->HaOpen[i - 1] + out->HaClose[i - 1]);
+                out->HaHigh[i] = MaxF(bars[i].High, MaxF(out->HaOpen[i], out->HaClose[i]));
+                out->HaLow[i] = MinF(bars[i].Low, MinF(out->HaOpen[i], out->HaClose[i]));
+
+                const f64 diff = c - bars[i - 1].Close;
+                const f64 gain = diff > 0.0 ? diff : 0.0;
+                const f64 loss = diff < 0.0 ? -diff : 0.0;
+                if (i <= 14)
+                {
+                    avgGain = (avgGain * (f64)(i - 1) + gain) / (f64)i;
+                    avgLoss = (avgLoss * (f64)(i - 1) + loss) / (f64)i;
+                }
+                else
+                {
+                    avgGain = (avgGain * 13.0 + gain) / 14.0;
+                    avgLoss = (avgLoss * 13.0 + loss) / 14.0;
+                }
+                out->Rsi14[i] = avgLoss <= 1e-12 ? (avgGain <= 1e-12 ? 50.0 : 100.0) : (100.0 - (100.0 / (1.0 + avgGain / avgLoss)));
+
+                const f64 prevC = bars[i - 1].Close;
+                const f64 tr = MaxF(bars[i].High - bars[i].Low, MaxF(fabs(bars[i].High - prevC), fabs(bars[i].Low - prevC)));
+                if (i < 14)
+                    out->Atr14[i] = (out->Atr14[i - 1] * (f64)i + tr) / (f64)(i + 1u);
+                else
+                    out->Atr14[i] = (out->Atr14[i - 1] * 13.0 + tr) / 14.0;
+            }
+
+            // KDJ(9, 3, 3)
+            const u32 kStart = i >= 8u ? (i - 8u) : 0u;
+            f64 lo9 = bars[kStart].Low;
+            f64 hi9 = bars[kStart].High;
+            for (u32 k = kStart + 1u; k <= i; k++)
+            {
+                if (bars[k].Low < lo9) lo9 = bars[k].Low;
+                if (bars[k].High > hi9) hi9 = bars[k].High;
+            }
+            const f64 rsv = (hi9 - lo9) > 1e-12 ? (((c - lo9) / (hi9 - lo9)) * 100.0) : 50.0;
+            if (i == 0)
+            {
+                out->KdjK[0] = (2.0 / 3.0) * 50.0 + (1.0 / 3.0) * rsv;
+                out->KdjD[0] = (2.0 / 3.0) * 50.0 + (1.0 / 3.0) * out->KdjK[0];
+            }
+            else
+            {
+                out->KdjK[i] = (2.0 / 3.0) * out->KdjK[i - 1] + (1.0 / 3.0) * rsv;
+                out->KdjD[i] = (2.0 / 3.0) * out->KdjD[i - 1] + (1.0 / 3.0) * out->KdjK[i];
+            }
+            out->KdjJ[i] = 3.0 * out->KdjK[i] - 2.0 * out->KdjD[i];
+        }
+
+        // Parabolic SAR(0.02, 0.02, 0.20)
+        bool sarBull = totalBars >= 2 ? (bars[1].Close >= bars[0].Close) : true;
+        f64 sarAf = 0.02;
+        f64 sarEp = sarBull ? bars[0].High : bars[0].Low;
+        f64 sarCur = sarBull ? bars[0].Low : bars[0].High;
+        out->SarVal[0] = sarCur;
+        out->SarBull[0] = sarBull ? 1u : 0u;
+        for (u32 i = 1; i < totalBars; i++)
+        {
+            f64 nextSar = sarCur + sarAf * (sarEp - sarCur);
+            if (sarBull)
+            {
+                if (nextSar > bars[i - 1].Low) nextSar = bars[i - 1].Low;
+                if (i >= 2 && nextSar > bars[i - 2].Low) nextSar = bars[i - 2].Low;
+                if (bars[i].Low < nextSar)
+                {
+                    sarBull = false;
+                    nextSar = sarEp;
+                    sarEp = bars[i].Low;
+                    sarAf = 0.02;
+                }
+                else if (bars[i].High > sarEp)
+                {
+                    sarEp = bars[i].High;
+                    sarAf = MinF(0.20, sarAf + 0.02);
+                }
+            }
+            else
+            {
+                if (nextSar < bars[i - 1].High) nextSar = bars[i - 1].High;
+                if (i >= 2 && nextSar < bars[i - 2].High) nextSar = bars[i - 2].High;
+                if (bars[i].High > nextSar)
+                {
+                    sarBull = true;
+                    nextSar = sarEp;
+                    sarEp = bars[i].High;
+                    sarAf = 0.02;
+                }
+                else if (bars[i].Low < sarEp)
+                {
+                    sarEp = bars[i].Low;
+                    sarAf = MinF(0.20, sarAf + 0.02);
+                }
+            }
+            sarCur = nextSar;
+            out->SarVal[i] = sarCur;
+            out->SarBull[i] = sarBull ? 1u : 0u;
+        }
+
+        DetectCandlestickPatterns(bars, totalBars, out->Patterns);
+    }
+
+    void DrawBollingerOverlay(const ChartPlotFrame& f, const f32* dxs, u32 dCount)
+    {
+        // Bollinger Bands (BOLL 20, 2) smooth cubic channel + 0.07f translucent fill
+        if (!f.Vs->ShowBollinger || dCount < 2) return;
+
+        f32* byUp = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* byMid = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* byLo = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* tUp = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* tMid = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* tLo = SArena_PushArray<f32>(f.Scratch, dCount);
+
+        for (u32 k = 0; k < dCount; k++)
+        {
+            const u32 idx = f.DrawStart + k;
+            byUp[k] = PriceToY(f, f.Ind->BollUpper[idx]);
+            byMid[k] = PriceToY(f, f.Ind->BollMid[idx]);
+            byLo[k] = PriceToY(f, f.Ind->BollLower[idx]);
+        }
+        ComputeMonotoneTangents(f.Scratch, dxs, byUp, dCount, tUp);
+        ComputeMonotoneTangents(f.Scratch, dxs, byMid, dCount, tMid);
+        ComputeMonotoneTangents(f.Scratch, dxs, byLo, dCount, tLo);
+
+        Renderer::PathBuilder pbBand(UI::GetArena(), dCount * 4 + 8);
+        AppendMonotoneCubicForward(pbBand, dxs, byUp, tUp, dCount, true);
+        AppendMonotoneCubicReverse(pbBand, dxs, byLo, tLo, dCount);
+        pbBand.Close();
+
+        Renderer::PathBuilder pbUp(UI::GetArena(), dCount * 2 + 4);
+        Renderer::PathBuilder pbMid(UI::GetArena(), dCount * 2 + 4);
+        Renderer::PathBuilder pbLo(UI::GetArena(), dCount * 2 + 4);
+        AppendMonotoneCubicForward(pbUp, dxs, byUp, tUp, dCount, true);
+        AppendMonotoneCubicForward(pbMid, dxs, byMid, tMid, dCount, true);
+        AppendMonotoneCubicForward(pbLo, dxs, byLo, tLo, dCount, true);
+
+        const Color bollEdge = Endfield::CyanInk();
+        Renderer::DrawPath(pbBand.View(), Renderer::PathStyle{}.Fill(bollEdge.WithOpacity(0.07f)));
+        Renderer::DrawPath(pbUp.View(),
+                           Renderer::PathStyle{}.Stroke(bollEdge.WithOpacity(0.62f), 1.15f).Join(Renderer::PathStrokeJoin::Round));
+        Renderer::DrawPath(pbLo.View(),
+                           Renderer::PathStyle{}.Stroke(bollEdge.WithOpacity(0.62f), 1.15f).Join(Renderer::PathStrokeJoin::Round));
+        Renderer::DrawPath(
+            pbMid.View(),
+            Renderer::PathStyle{}.Stroke(Endfield::WarningInk().WithOpacity(0.55f), 1.05f).Join(Renderer::PathStrokeJoin::Round));
+    }
+
+    void DrawMainIndicatorOverlays(const ChartPlotFrame& f, const f32* dxs, u32 dCount)
+    {
+        // Classic Main Overlays: EMA(9/21/55), MA(20/60/120), Rolling VWAP, Parabolic SAR
+        if (f.Vs->ShowEma && dCount >= 2)
+        {
+            f32* ey9 = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* ey21 = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* ey55 = SArena_PushArray<f32>(f.Scratch, dCount);
+            for (u32 k = 0; k < dCount; k++)
+            {
+                const u32 idx = f.DrawStart + k;
+                ey9[k] = PriceToY(f, f.Ind->Ema9[idx]);
+                ey21[k] = PriceToY(f, f.Ind->Ema21[idx]);
+                ey55[k] = PriceToY(f, f.Ind->Ema55[idx]);
+            }
+            DrawSmoothSeriesLine(f.Scratch, dxs, ey55, dCount, Endfield::WarningInk().WithOpacity(0.86f), 1.25f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, ey21, dCount, Endfield::CyanInk(), 1.35f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, ey9, dCount, f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600), 1.45f);
+        }
+
+        if (f.Vs->ShowMa && dCount >= 2)
+        {
+            f32* my20 = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* my60 = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* my120 = SArena_PushArray<f32>(f.Scratch, dCount);
+            for (u32 k = 0; k < dCount; k++)
+            {
+                const u32 idx = f.DrawStart + k;
+                my20[k] = PriceToY(f, f.Ind->Ma20[idx]);
+                my60[k] = PriceToY(f, f.Ind->Ma60[idx]);
+                my120[k] = PriceToY(f, f.Ind->Ma120[idx]);
+            }
+            DrawSmoothSeriesLine(f.Scratch, dxs, my120, dCount, f.Dark ? Color(0xC57BFF) : Color(0x7B35B8), 1.30f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, my60, dCount, f.Dark ? Color(0x2EE6A8) : Color(0x0F8A60), 1.30f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, my20, dCount, f.Dark ? Color(0xF6C844) : Color(0x9A7400), 1.30f);
+        }
+
+        if (f.Vs->ShowVwap && dCount >= 2)
+        {
+            f32* vy = SArena_PushArray<f32>(f.Scratch, dCount);
+            for (u32 k = 0; k < dCount; k++)
+                vy[k] = PriceToY(f, f.Ind->Vwap[f.DrawStart + k]);
+            const Color vwapCol = f.Dark ? Endfield::Tokens::TriMint : Color(0x008A5E);
+            DrawSmoothSeriesLine(f.Scratch, dxs, vy, dCount, vwapCol.WithOpacity(0.90f), 1.45f);
+        }
+
+        if (f.Vs->ShowSar && dCount >= 1)
+        {
+            const f32 dotR = ClampF32(f.StepX * 0.16f, 1.3f, 2.7f);
+            for (u32 k = 0; k < dCount; k++)
+            {
+                const u32 idx = f.DrawStart + k;
+                const f32 sy = PriceToY(f, f.Ind->SarVal[idx]);
+                const Color sCol = f.Ind->SarBull[idx] != 0 ? f.BullCol : f.BearCol;
+                Renderer::FillEllipse(dxs[k], sy, dotR, dotR, sCol.WithOpacity(0.88f));
+            }
+        }
+    }
+
+    void DrawOverlayReadoutStrip(const ChartPlotFrame& f)
+    {
+        // Top-Left Active-Overlay Value Readout Strip + History Loading Pill (never overlaps floating hover card)
+        i32 topLeftCursorY = f.PricePlot.Top + 4;
+        if (f.HistoryLoading)
+        {
+            const SChar* loadTxt = f.Vs->UseChinese ? S(" ◄ 加载历史K线... ") : S(" ◄ LOADING HISTORY... ");
+            const SChar* lFont = f.Vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+            const SString sLoad = FrameText(loadTxt);
+            const Renderer::FontSpec loadFontSpec = {lFont, 9, Renderer::FontStyle_Bold};
+            const Size16 lsz = Renderer::MeasureString(sLoad, loadFontSpec);
+            const Rect32 lRect = {f.PricePlot.Left + 6, topLeftCursorY, f.PricePlot.Left + 12 + (i32)lsz.Width, topLeftCursorY + 15};
+            Renderer::FillRect(lRect, Endfield::Tokens::CounterBg);
+            Renderer::DrawRect(lRect, Endfield::CyanInk(), 1);
+            Renderer::FillRect({lRect.Left, lRect.Top, lRect.Left + 2, lRect.Bottom}, Endfield::CyanInk());
+            Renderer::DrawString(sLoad, lRect, Endfield::CyanInk(), loadFontSpec, Renderer::TextAlign::Center,
+                                 Renderer::TextOverflow::Hidden);
+            topLeftCursorY += 18;
+        }
+
+        if (f.HasOverlayStrip)
+        {
+            SChar ovLine[280] = {};
+            auto appendPart = [&](const SChar* seg)
+            {
+                if (ovLine[0] != 0) SStr_Append(ovLine, S("   "));
+                SStr_Append(ovLine, seg);
+            };
+
+            if (f.Vs->ShowEma)
+            {
+                SChar a[20], b[20], c[20], seg[88];
+                FormatPrice(a, 20, f.Ind->Ema9[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(b, 20, f.Ind->Ema21[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(c, 20, f.Ind->Ema55[f.InspectIdx], f.Spec->TickSize);
+                SStr_Format(seg, S("EMA(9/21/55) %s / %s / %s"), a, b, c);
+                appendPart(seg);
+            }
+            if (f.Vs->ShowMa)
+            {
+                SChar a[20], b[20], c[20], seg[88];
+                FormatPrice(a, 20, f.Ind->Ma20[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(b, 20, f.Ind->Ma60[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(c, 20, f.Ind->Ma120[f.InspectIdx], f.Spec->TickSize);
+                SStr_Format(seg, S("MA(20/60/120) %s / %s / %s"), a, b, c);
+                appendPart(seg);
+            }
+            if (f.Vs->ShowBollinger)
+            {
+                SChar m[20], u[20], l[20], seg[88];
+                FormatPrice(m, 20, f.Ind->BollMid[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(u, 20, f.Ind->BollUpper[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(l, 20, f.Ind->BollLower[f.InspectIdx], f.Spec->TickSize);
+                SStr_Format(seg, S("BOLL %s [%s..%s]"), m, l, u);
+                appendPart(seg);
+            }
+            if (f.Vs->ShowVwap)
+            {
+                SChar v[20], seg[44];
+                FormatPrice(v, 20, f.Ind->Vwap[f.InspectIdx], f.Spec->TickSize);
+                SStr_Format(seg, S("VWAP %s"), v);
+                appendPart(seg);
+            }
+            if (f.Vs->ShowSar)
+            {
+                SChar s[20], seg[44];
+                FormatPrice(s, 20, f.Ind->SarVal[f.InspectIdx], f.Spec->TickSize);
+                SStr_Format(seg, S("SAR %s"), s);
+                appendPart(seg);
+            }
+
+            const i32 maxRight =
+                (f.HasHoverCard && f.HoverCardRect.Left > f.PricePlot.Left + 100) ? (f.HoverCardRect.Left - 8) : (f.PricePlot.Right - 8);
+            if (maxRight > f.PricePlot.Left + 40)
+            {
+                Renderer::DrawString(FrameText(ovLine), {f.PricePlot.Left + 6, topLeftCursorY, maxRight, topLeftCursorY + 14},
+                                     Endfield::SecondaryText(), {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft,
+                                     Renderer::TextOverflow::Ellipsis);
+            }
+        }
+    }
+} // namespace Trade::Charts::Internal

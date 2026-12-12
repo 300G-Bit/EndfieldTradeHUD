@@ -1,0 +1,346 @@
+#include "ui/chart/chart_internal.h"
+
+namespace Trade::Charts::Internal
+{
+    UI::Cursor ResolveCanvasCursor(const EngineState* eng, const ViewState* vs, u32 instIdx, Point32 mouse)
+    {
+        const ChartRuntimeState& rt = RuntimeState();
+        const i32 knownPlotLeft = vs->LastKnownPlotLeft;
+        const i32 knownPlotTop = vs->LastKnownPlotTop;
+        const i32 knownPlotW = vs->LastKnownPlotWidth;
+        const i32 knownPriceH = vs->LastKnownPriceH;
+
+        bool hoverInlineBtn = false;
+        if (rt.CanvasMouseOver && rt.InlineHits.InstIdx == instIdx)
+        {
+            for (u32 i = 0; i < rt.InlineHits.Count; i++)
+            {
+                if (PointInRect32(mouse, rt.InlineHits.Items[i].Rect))
+                {
+                    hoverInlineBtn = true;
+                    break;
+                }
+            }
+        }
+
+        const bool pointerInKnownPrice = rt.CanvasMouseOver && knownPlotW > 40 && knownPriceH > 40 && mouse.X >= knownPlotLeft &&
+                                         mouse.X < knownPlotLeft + knownPlotW && mouse.Y >= knownPlotTop &&
+                                         mouse.Y <= knownPlotTop + knownPriceH;
+
+        const bool hoverDraggableLine =
+            !hoverInlineBtn && pointerInKnownPrice &&
+            FindNearestDraggablePriceLine(eng, vs, instIdx, knownPlotTop, knownPriceH, mouse.Y, nullptr, nullptr, nullptr);
+
+        UI::Cursor desiredCursor = UI::Cursor::Arrow;
+        if (rt.LineDrag.Kind != LineDragKind::None || hoverDraggableLine)
+            desiredCursor = UI::Cursor::SizeNS;
+        else if (hoverInlineBtn)
+            desiredCursor = UI::Cursor::Hand;
+        else if (vs->WasDragging)
+            desiredCursor = UI::Cursor::SizeWE;
+
+        return desiredCursor;
+    }
+
+    void HandleCanvasOrderLineInput(EngineState* eng, ViewState* vs, u32 instIdx, const InstrumentSpec& spec, const UI::Element& canvas,
+                                    const UI::ElementResult& canvasRes, Point32 mouse, i32 plotLeft, i32 plotTop, i32 plotW, i32 priceH)
+    {
+        ChartRuntimeState& rt = RuntimeState();
+
+        // Live pointer price tracking inside Main Price Plot (for Right-Click & Space key)
+        const bool inPricePlot = rt.CanvasMouseOver && mouse.X >= plotLeft && mouse.X < plotLeft + plotW && mouse.Y >= plotTop &&
+                                 mouse.Y <= plotTop + priceH && vs->ScaleInitialized;
+        vs->IsMouseInPricePlot = inPricePlot;
+
+        auto mouseYToSnappedPrice = [&](i32 my) -> f64
+        {
+            const f64 span = MaxF(1e-12, vs->AnimMaxPx - vs->AnimMinPx);
+            const f64 norm = ClampF64((f64)(my - plotTop) / (f64)MaxI32(1, priceH), 0.0, 1.0);
+            const f64 raw = vs->AnimMaxPx - norm * span;
+            return MaxF(spec.TickSize > 0.0 ? spec.TickSize : 1e-10, SnapPriceToTick(raw, spec.TickSize));
+        };
+
+        if (inPricePlot) vs->LastHoveredPrice = mouseYToSnappedPrice(mouse.Y);
+
+        // Default-on Right-Click Chart Order Entry (exact Y price inside main price plot, LastPrice fallback elsewhere on canvas)
+        if (canvasRes.MousePressed(::Input::PointerButton::Right))
+        {
+            const Point32 rp = canvasRes.PressPosition;
+            const bool pressInPrice =
+                vs->ScaleInitialized && rp.X >= plotLeft && rp.X < plotLeft + plotW && rp.Y >= plotTop && rp.Y <= plotTop + priceH;
+            const f64 targetPx = pressInPrice ? mouseYToSnappedPrice(rp.Y) : (inPricePlot ? vs->LastHoveredPrice : spec.LastPrice);
+            OpenChartOrderAtPrice(eng, vs, targetPx);
+        }
+
+        // Left-Press Hit Testing: Inline [x]/[+TP]/[+SL] Chips -> Draggable Horizontal Price Lines
+        if (canvasRes.MousePressed(::Input::PointerButton::Left))
+        {
+            bool handledInline = false;
+            if (rt.InlineHits.InstIdx == instIdx)
+            {
+                for (u32 i = 0; i < rt.InlineHits.Count; i++)
+                {
+                    const InlineBtnHit& hit = rt.InlineHits.Items[i];
+                    if (!PointInRect32(mouse, hit.Rect)) continue;
+
+                    if (hit.Action == InlineBtnAction::DismissDraft)
+                        DismissChartOrder(vs);
+                    else if (hit.Action == InlineBtnAction::ClearDraftTp)
+                    {
+                        vs->Draft.TpPrice = 0.0;
+                        vs->Draft.Revision++;
+                    }
+                    else if (hit.Action == InlineBtnAction::ClearDraftSl)
+                    {
+                        vs->Draft.SlPrice = 0.0;
+                        vs->Draft.Revision++;
+                    }
+                    else if (hit.Action == InlineBtnAction::SpawnDraftTp && vs->Draft.Active)
+                    {
+                        const f64 base = vs->Draft.Type == OrderType::Market ? spec.LastPrice : vs->Draft.Price;
+                        const f64 mult = vs->Draft.Side == OrderSide::Buy ? 1.015 : 0.985;
+                        vs->Draft.TpPrice = MaxF(spec.TickSize, SnapPriceToTick(base * mult, spec.TickSize));
+                        vs->Draft.Revision++;
+                    }
+                    else if (hit.Action == InlineBtnAction::SpawnDraftSl && vs->Draft.Active)
+                    {
+                        const f64 base = vs->Draft.Type == OrderType::Market ? spec.LastPrice : vs->Draft.Price;
+                        const f64 mult = vs->Draft.Side == OrderSide::Buy ? 0.990 : 1.010;
+                        vs->Draft.SlPrice = MaxF(spec.TickSize, SnapPriceToTick(base * mult, spec.TickSize));
+                        vs->Draft.Revision++;
+                    }
+                    else if (hit.Action == InlineBtnAction::CancelOpenOrder)
+                    {
+                        CancelSimOrder(eng, hit.TargetId);
+                    }
+
+                    handledInline = true;
+                    rt.SuppressPanUntilRelease = true;
+                    UI::CancelDrag(canvas.ID);
+                    break;
+                }
+            }
+
+            if (!handledInline && inPricePlot)
+            {
+                LineDragKind pickKind = LineDragKind::None;
+                u64 pickId = 0;
+                f64 pickPx = 0.0;
+                if (FindNearestDraggablePriceLine(eng, vs, instIdx, plotTop, priceH, mouse.Y, &pickKind, &pickId, &pickPx))
+                {
+                    rt.LineDrag.Kind = pickKind;
+                    rt.LineDrag.InstIdx = instIdx;
+                    rt.LineDrag.TargetId = pickId;
+                    rt.LineDrag.PreviewPx = pickPx;
+                    rt.SuppressPanUntilRelease = true;
+                    vs->PanVelocityF = 0.0f;
+                    UI::CancelDrag(canvas.ID);
+                }
+            }
+        }
+
+        // Update active price-line drag or commit amendment on mouse release
+        if (UI::IsMouseButtonDown(::Input::PointerButton::Left))
+        {
+            if (rt.LineDrag.Kind != LineDragKind::None && rt.LineDrag.InstIdx == instIdx && vs->ScaleInitialized)
+            {
+                UI::CancelDrag(canvas.ID);
+                const i32 clampedY = ClampI32(mouse.Y, plotTop + 2, plotTop + priceH - 2);
+                const f64 newPx = mouseYToSnappedPrice(clampedY);
+                const f64 tickEps = MaxF(1e-12, spec.TickSize * 0.25);
+
+                if (rt.LineDrag.Kind == LineDragKind::DraftEntry && vs->Draft.Active)
+                {
+                    if (fabs(newPx - vs->Draft.Price) > tickEps)
+                    {
+                        vs->Draft.Price = newPx;
+                        vs->Draft.Revision++;
+                    }
+                }
+                else if (rt.LineDrag.Kind == LineDragKind::DraftTp && vs->Draft.Active)
+                {
+                    if (fabs(newPx - vs->Draft.TpPrice) > tickEps)
+                    {
+                        vs->Draft.TpPrice = newPx;
+                        vs->Draft.Revision++;
+                    }
+                }
+                else if (rt.LineDrag.Kind == LineDragKind::DraftSl && vs->Draft.Active)
+                {
+                    if (fabs(newPx - vs->Draft.SlPrice) > tickEps)
+                    {
+                        vs->Draft.SlPrice = newPx;
+                        vs->Draft.Revision++;
+                    }
+                }
+                else
+                {
+                    rt.LineDrag.PreviewPx = newPx;
+                }
+            }
+        }
+        else
+        {
+            rt.SuppressPanUntilRelease = false;
+            if (rt.LineDrag.Kind != LineDragKind::None)
+            {
+                if (rt.LineDrag.InstIdx == instIdx)
+                {
+                    const PaperLedger& ledger = ActiveLedger(eng);
+                    const f64 halfTick = MaxF(1e-12, spec.TickSize * 0.45);
+                    const u64 nowSec = UI::GetFrameTimeUs() / 1000000ull;
+
+                    if (rt.LineDrag.Kind == LineDragKind::OpenOrderLimit)
+                    {
+                        for (u32 i = 0; i < ledger.OpenOrderCount; i++)
+                        {
+                            const PaperOrder& o = ledger.OpenOrders[i];
+                            if (o.OrderId == rt.LineDrag.TargetId && o.Status == OrderStatus::Open)
+                            {
+                                if (fabs(rt.LineDrag.PreviewPx - o.Price) > halfTick)
+                                    AmendSimOrder(eng, o.OrderId, rt.LineDrag.PreviewPx, o.TpPrice, o.SlPrice, nowSec);
+                                break;
+                            }
+                        }
+                    }
+                    else if (rt.LineDrag.Kind == LineDragKind::PositionTp)
+                    {
+                        for (u32 i = 0; i < ledger.PositionCount; i++)
+                        {
+                            const PaperPosition& p = ledger.Positions[i];
+                            if (p.Id == rt.LineDrag.TargetId)
+                            {
+                                if (fabs(rt.LineDrag.PreviewPx - p.TpPrice) > halfTick)
+                                    UpdatePositionTpSl(eng, p.Id, rt.LineDrag.PreviewPx, p.SlPrice);
+                                break;
+                            }
+                        }
+                    }
+                    else if (rt.LineDrag.Kind == LineDragKind::PositionSl)
+                    {
+                        for (u32 i = 0; i < ledger.PositionCount; i++)
+                        {
+                            const PaperPosition& p = ledger.Positions[i];
+                            if (p.Id == rt.LineDrag.TargetId)
+                            {
+                                if (fabs(rt.LineDrag.PreviewPx - p.SlPrice) > halfTick)
+                                    UpdatePositionTpSl(eng, p.Id, p.TpPrice, rt.LineDrag.PreviewPx);
+                                break;
+                            }
+                        }
+                    }
+                }
+                rt.LineDrag = {};
+            }
+        }
+    }
+} // namespace Trade::Charts::Internal
+
+namespace Trade::Charts
+{
+    void ZoomChart(ViewState* vs, f32 factor, u32 totalBars)
+    {
+        if (!vs || factor <= 0.0f) return;
+        const u32 safeTotal = totalBars > 2u ? totalBars : 64u;
+        const f32 minVis = Internal::MinZoomBarsForCount(safeTotal);
+        const f32 maxVis = Internal::MaxZoomBarsForCount(safeTotal);
+        const f32 baseVis = vs->TargetVisibleBarsF >= 2.0f ? vs->TargetVisibleBarsF : 64.0f;
+        const f32 newVis = Internal::ClampF32(baseVis * factor, minVis, maxVis);
+        const f32 maxPan = Internal::MaxF32(0.0f, (f32)safeTotal - newVis);
+
+        vs->TargetVisibleBarsF = newVis;
+        vs->TargetPanBarsF = Internal::ClampF32(vs->TargetPanBarsF, 0.0f, maxPan);
+        vs->PanVelocityF = 0.0f;
+
+        if (Internal::IsMotionReduced())
+        {
+            vs->VisibleBarsF = vs->TargetVisibleBarsF;
+            vs->PanBarsF = vs->TargetPanBarsF;
+        }
+        else
+        {
+            UI::RequestNextFrame(UI::FrameReason::Animation);
+        }
+        vs->VisibleBars = (u32)Internal::ClampI32((i32)roundf(vs->TargetVisibleBarsF), (i32)roundf(minVis), (i32)roundf(maxVis));
+        vs->PanBars = Internal::ClampI32((i32)roundf(vs->TargetPanBarsF), 0, Internal::MaxI32(0, (i32)safeTotal - (i32)vs->VisibleBars));
+        vs->SyncedVisibleBars = vs->VisibleBars;
+        vs->SyncedPanBars = vs->PanBars;
+    }
+
+    void ResetChartViewport(ViewState* vs)
+    {
+        if (!vs) return;
+        vs->TargetVisibleBarsF = 64.0f;
+        vs->TargetPanBarsF = 0.0f;
+        vs->PanVelocityF = 0.0f;
+        if (Internal::IsMotionReduced())
+        {
+            vs->VisibleBarsF = 64.0f;
+            vs->PanBarsF = 0.0f;
+        }
+        else
+        {
+            UI::RequestNextFrame(UI::FrameReason::Animation);
+        }
+        vs->VisibleBars = 64u;
+        vs->PanBars = 0;
+        vs->SyncedVisibleBars = 64u;
+        vs->SyncedPanBars = 0;
+    }
+
+    bool NeedsMoreHistory(const EngineState* eng, const ViewState* vs)
+    {
+        if (!eng || !vs || eng->InstrumentCount == 0) return false;
+        const u32 inst = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
+        const u32 totalBars = eng->CandleCounts[inst];
+        if (totalBars == 0 || totalBars >= MaxCandles) return false;
+        if (eng->CandleHistoryExhausted[inst] || eng->CandleHistoryLoading[inst]) return false;
+
+        const f32 vis = Internal::MaxF32(vs->VisibleBarsF, vs->TargetVisibleBarsF);
+        const f32 pan = Internal::MaxF32(vs->PanBarsF, vs->TargetPanBarsF);
+        const f32 leftBarIdx = (f32)totalBars - pan - vis;
+        return leftBarIdx < 48.0f;
+    }
+
+    void OpenChartOrderAtPrice(EngineState* eng, ViewState* vs, f64 rawPrice)
+    {
+        if (!eng || !vs || eng->InstrumentCount == 0) return;
+        const u32 instIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
+        const InstrumentSpec& spec = eng->Instruments[instIdx];
+        const f64 fallbackPx = spec.LastPrice > 0.0 ? spec.LastPrice : 100.0;
+        const f64 seedPx = rawPrice > 0.0 ? rawPrice : fallbackPx;
+        const f64 snappedPx = Internal::MaxF(spec.TickSize > 0.0 ? spec.TickSize : 1e-10, SnapPriceToTick(seedPx, spec.TickSize));
+
+        const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.001;
+        const f64 rawQty = 1000.0 / Internal::MaxF(1e-9, snappedPx);
+        f64 snappedQty = SnapQtyToLot(rawQty, lot);
+        if (snappedQty < lot) snappedQty = lot;
+
+        vs->Draft.Active = true;
+        vs->Draft.Type = OrderType::Limit;
+        vs->Draft.Side = (snappedPx <= spec.LastPrice) ? OrderSide::Buy : OrderSide::Sell;
+        vs->Draft.Price = snappedPx;
+        vs->Draft.Quantity = snappedQty;
+        vs->Draft.Leverage = (spec.Type == InstType::Swap) ? 5.0 : 1.0;
+        vs->Draft.TpPrice = 0.0;
+        vs->Draft.SlPrice = 0.0;
+        vs->Draft.Revision++;
+    }
+
+    void OpenChartOrderFromSpaceKey(EngineState* eng, ViewState* vs)
+    {
+        if (!eng || !vs || eng->InstrumentCount == 0) return;
+        const InstrumentSpec& spec = ActiveInstrument(eng);
+        const f64 targetPx = (vs->IsMouseInPricePlot && vs->LastHoveredPrice > 0.0) ? vs->LastHoveredPrice : spec.LastPrice;
+        OpenChartOrderAtPrice(eng, vs, targetPx);
+    }
+
+    void DismissChartOrder(ViewState* vs)
+    {
+        if (!vs) return;
+        vs->Draft.Active = false;
+        vs->Draft.TpPrice = 0.0;
+        vs->Draft.SlPrice = 0.0;
+        vs->Draft.Revision++;
+    }
+} // namespace Trade::Charts

@@ -37,12 +37,10 @@ src/
 2. **Header Hygiene**:
    - Public module contracts live in `<module>.h`; intra-module shared declarations live in `<module>_internal.h`; file-private helpers live in an anonymous `namespace {}`.
    - Keep headers lean (PODs, enums, function declarations). Never put multi-hundred-line string tables or business logic implementations in headers.
-3. **File-Size Budget & Monolith Ratchet**:
+3. **File-Size Budget & Modular Discipline**:
    - **Target size**: `300-600` lines per `.cpp` file.
-   - **Hard cap for new/refactored files**: `<= 800` lines.
-   - **Legacy monolith ratchet** (current baseline before phased decomposition):
-     - `src/chart_canvas.cpp` (3,755), `src/okx_bridge.cpp` (2,830), `src/app.cpp` (2,750), `src/paper_engine.cpp` (1,960), `src/i18n.h` (1,060), `src/endfield_theme.cpp` (1,005).
-     - Do not grow legacy monoliths with new features — extract new capabilities into dedicated modules under the target layer directory and ratchet monoliths strictly downward over time.
+   - **Hard cap**: `<= 800` lines for every `.cpp` file (`src/app.cpp <= 400` lines).
+   - **Decomposed 4-layer baseline**: All legacy root monoliths (`chart_canvas.cpp`, `okx_bridge.cpp`, `app.cpp`, `paper_engine.cpp`, `i18n.h`, `endfield_theme.cpp`) have been fully decomposed into `src/core/`, `src/engine/`, `src/services/{okx,ai}/`, `src/ui/{theme,chart,panels}/`, and thin `src/app.cpp`, using canonical `src/`-rooted `#include` paths. Do not reintroduce monoliths — split new capabilities into focused modules within the owning layer.
 
 ---
 

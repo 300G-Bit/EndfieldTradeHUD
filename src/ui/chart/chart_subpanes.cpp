@@ -1,0 +1,361 @@
+#include "ui/chart/chart_internal.h"
+
+namespace Trade::Charts::Internal
+{
+    u32 LayoutSubPanes(const ViewState* vs, Rect32 fullPlot, i32* outPriceH, SubPaneLayout outPanes[5])
+    {
+        const i32 fullPlotH = fullPlot.Bottom - fullPlot.Top;
+        SubPaneKind reqPanes[5] = {};
+        u32 reqCount = 0;
+        if (!vs->ChartMaximized)
+        {
+            if (vs->SubVol) reqPanes[reqCount++] = SubPaneKind::Vol;
+            if (vs->SubMacd) reqPanes[reqCount++] = SubPaneKind::Macd;
+            if (vs->SubRsi) reqPanes[reqCount++] = SubPaneKind::Rsi;
+            if (vs->SubKdj) reqPanes[reqCount++] = SubPaneKind::Kdj;
+            if (vs->SubAtr) reqPanes[reqCount++] = SubPaneKind::Atr;
+        }
+
+        i32 priceH = fullPlotH;
+        u32 subCount = 0;
+        if (reqCount > 0)
+        {
+            const i32 minMainH = fullPlotH >= 232 ? 180 : MaxI32(84, (fullPlotH * 58) / 100);
+            const i32 maxSubTotal = MaxI32(0, fullPlotH - minMainH);
+            const i32 fitCount = maxSubTotal >= 38 ? MinI32((i32)reqCount, maxSubTotal / 38) : 0;
+            if (fitCount > 0)
+            {
+                subCount = (u32)fitCount;
+                i32 desiredSubPct = 24;
+                if (subCount == 2)
+                    desiredSubPct = 34;
+                else if (subCount == 3)
+                    desiredSubPct = 40;
+                else if (subCount >= 4)
+                    desiredSubPct = 46;
+
+                const i32 totalSubH = ClampI32((fullPlotH * desiredSubPct) / 100, (i32)subCount * 38, maxSubTotal);
+                priceH = fullPlotH - totalSubH;
+
+                for (u32 s = 0; s < subCount; s++)
+                {
+                    const i32 y0 = fullPlot.Top + priceH + (totalSubH * (i32)s) / (i32)subCount;
+                    const i32 y1 = fullPlot.Top + priceH + (totalSubH * (i32)(s + 1u)) / (i32)subCount;
+                    outPanes[s] = {reqPanes[s], {fullPlot.Left, y0, fullPlot.Right, y1}};
+                }
+            }
+        }
+
+        if (outPriceH) *outPriceH = priceH;
+        return subCount;
+    }
+
+    void RenderSubChartPane(const ChartPlotFrame& f, const SubPaneLayout& pane, bool hoverInPane)
+    {
+        const Rect32 pr = pane.Bounds;
+        const i32 ph = pr.Bottom - pr.Top;
+        if (ph < 28 || pr.Right <= pr.Left || f.DrawEnd <= f.DrawStart) return;
+
+        const CandleBar* bars = f.Bars;
+        const IndicatorBank& ind = *f.Ind;
+        const InstrumentSpec& spec = *f.Spec;
+        const bool zh = f.Vs->UseChinese;
+        const f32 hoverCrossY = f.Vs->AnimCrossY;
+        const f32 hoverAlpha = f.Vs->CrosshairAlpha;
+
+        // Top 1px pane separator
+        Renderer::FillRect({pr.Left, pr.Top, pr.Right, pr.Top + 1}, Endfield::RingColor());
+
+        const i32 headerH = 14;
+        const i32 bodyTop = pr.Top + headerH;
+        const i32 bodyBot = pr.Bottom - 2;
+        const i32 bodyH = MaxI32(12, bodyBot - bodyTop);
+        const u32 dCount = f.DrawEnd - f.DrawStart;
+        const SChar* hdrFont = zh ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+
+        f32* xs = SArena_PushArray<f32>(f.Scratch, dCount);
+        for (u32 k = 0; k < dCount; k++)
+        {
+            const u32 idx = f.DrawStart + k;
+            xs[k] = (f32)pr.Left + (((f32)idx + 0.5f) - f.StartF) * f.StepX;
+        }
+
+        f64 paneMin = 0.0;
+        f64 paneMax = 1.0;
+
+        Renderer::PushClipRect({pr.Left, pr.Top + 1, pr.Right, pr.Bottom});
+
+        if (pane.Kind == SubPaneKind::Vol)
+        {
+            f64 maxVol = 1.0;
+            for (u32 i = f.VisStart; i < f.VisEnd; i++)
+            {
+                if (bars[i].Volume > maxVol) maxVol = bars[i].Volume;
+                if (ind.VolMa5[i] > maxVol) maxVol = ind.VolMa5[i];
+                if (ind.VolMa20[i] > maxVol) maxVol = ind.VolMa20[i];
+            }
+            paneMin = 0.0;
+            paneMax = maxVol * 1.08;
+
+            const f32 vHalfW = ClampF32(f.StepX * 0.32f, 0.8f, 7.5f);
+            const f32 vBotF = (f32)bodyBot;
+            Renderer::PathBuilder bullVol(UI::GetArena(), dCount * 5 + 4);
+            Renderer::PathBuilder bearVol(UI::GetArena(), dCount * 5 + 4);
+            f32* yMa5 = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* yMa20 = SArena_PushArray<f32>(f.Scratch, dCount);
+
+            for (u32 k = 0; k < dCount; k++)
+            {
+                const u32 idx = f.DrawStart + k;
+                const f32 cx = f.SubpixelHoriz ? xs[k] : (floorf(xs[k]) + 0.5f);
+                const bool bull = bars[idx].Close >= bars[idx].Open;
+                const f32 vh = MaxF32(1.5f, (f32)((bars[idx].Volume / paneMax) * (f64)bodyH));
+                Renderer::PathBuilder& pb = bull ? bullVol : bearVol;
+                pb.MoveTo(cx - vHalfW, vBotF - vh)
+                    .LineTo(cx + vHalfW, vBotF - vh)
+                    .LineTo(cx + vHalfW, vBotF)
+                    .LineTo(cx - vHalfW, vBotF)
+                    .Close();
+
+                yMa5[k] = vBotF - (f32)((ind.VolMa5[idx] / paneMax) * (f64)bodyH);
+                yMa20[k] = vBotF - (f32)((ind.VolMa20[idx] / paneMax) * (f64)bodyH);
+            }
+            Renderer::DrawPath(bullVol.View(), Renderer::PathStyle{}.Fill(f.BullCol.WithOpacity(0.32f)));
+            Renderer::DrawPath(bearVol.View(), Renderer::PathStyle{}.Fill(f.BearCol.WithOpacity(0.32f)));
+            DrawSmoothSeriesLine(f.Scratch, xs, yMa20, dCount, Endfield::CyanInk().WithOpacity(0.85f), 1.1f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yMa5, dCount, (f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600)).WithOpacity(0.90f),
+                                 1.15f);
+
+            SChar v0[24], v5[24], v20[24], hdr[120];
+            FormatCompactVolume(v0, 24, bars[f.InspectIdx].Volume);
+            FormatCompactVolume(v5, 24, ind.VolMa5[f.InspectIdx]);
+            FormatCompactVolume(v20, 24, ind.VolMa20[f.InspectIdx]);
+            if (zh)
+                SStr_Format(hdr, S("成交量 VOL %s   MA5 %s   MA20 %s"), v0, v5, v20);
+            else
+                SStr_Format(hdr, S("VOL %s   MA5 %s   MA20 %s"), v0, v5, v20);
+            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, Endfield::SteelText(),
+                                 {hdrFont, 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+        }
+        else if (pane.Kind == SubPaneKind::Macd)
+        {
+            f64 maxAbs = 1e-8;
+            for (u32 i = f.VisStart; i < f.VisEnd; i++)
+            {
+                maxAbs = MaxF(maxAbs, fabs(ind.MacdDif[i]));
+                maxAbs = MaxF(maxAbs, fabs(ind.MacdDea[i]));
+                maxAbs = MaxF(maxAbs, fabs(ind.MacdHist[i]));
+            }
+            paneMax = maxAbs * 1.15;
+            paneMin = -paneMax;
+            const f64 span = MaxF(1e-9, paneMax - paneMin);
+            auto mapM = [&](f64 val) -> f32 { return (f32)bodyTop + (f32)bodyH * (1.0f - (f32)((val - paneMin) / span)); };
+
+            const i32 zeroY = (i32)roundf(mapM(0.0));
+            Renderer::FillRect({pr.Left, zeroY, pr.Right, zeroY + 1}, f.GridCol);
+
+            const f32 hHalfW = ClampF32(f.StepX * 0.28f, 0.8f, 6.5f);
+            const f32 yZeroF = mapM(0.0);
+            Renderer::PathBuilder posStrong(UI::GetArena(), dCount * 5 + 4);
+            Renderer::PathBuilder posWeak(UI::GetArena(), dCount * 5 + 4);
+            Renderer::PathBuilder negStrong(UI::GetArena(), dCount * 5 + 4);
+            Renderer::PathBuilder negWeak(UI::GetArena(), dCount * 5 + 4);
+            f32* yDif = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* yDea = SArena_PushArray<f32>(f.Scratch, dCount);
+
+            for (u32 k = 0; k < dCount; k++)
+            {
+                const u32 idx = f.DrawStart + k;
+                const f32 cx = f.SubpixelHoriz ? xs[k] : (floorf(xs[k]) + 0.5f);
+                const f64 hv = ind.MacdHist[idx];
+                const f64 prevHv = idx > 0 ? ind.MacdHist[idx - 1] : 0.0;
+                const f32 yh = mapM(hv);
+                const f32 y0 = MinF32(yZeroF, yh);
+                const f32 y1 = MaxF32(yZeroF, yh);
+                const f32 yBotClamp = (y1 - y0 < 1.2f) ? (y0 + 1.2f) : y1;
+
+                Renderer::PathBuilder* targetPb = nullptr;
+                if (hv >= 0.0)
+                    targetPb = (hv >= prevHv) ? &posStrong : &posWeak;
+                else
+                    targetPb = (hv <= prevHv) ? &negStrong : &negWeak;
+
+                targetPb->MoveTo(cx - hHalfW, y0)
+                    .LineTo(cx + hHalfW, y0)
+                    .LineTo(cx + hHalfW, yBotClamp)
+                    .LineTo(cx - hHalfW, yBotClamp)
+                    .Close();
+
+                yDif[k] = mapM(ind.MacdDif[idx]);
+                yDea[k] = mapM(ind.MacdDea[idx]);
+            }
+
+            Renderer::DrawPath(posStrong.View(), Renderer::PathStyle{}.Fill(f.BullCol.WithOpacity(0.68f)));
+            Renderer::DrawPath(posWeak.View(), Renderer::PathStyle{}.Fill(f.BullCol.WithOpacity(0.36f)));
+            Renderer::DrawPath(negStrong.View(), Renderer::PathStyle{}.Fill(f.BearCol.WithOpacity(0.68f)));
+            Renderer::DrawPath(negWeak.View(), Renderer::PathStyle{}.Fill(f.BearCol.WithOpacity(0.36f)));
+            DrawSmoothSeriesLine(f.Scratch, xs, yDea, dCount, Endfield::CyanInk(), 1.15f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yDif, dCount, f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600), 1.25f);
+
+            SChar dS[24], eS[24], mS[24], hdr[128];
+            FormatPrice(dS, 24, ind.MacdDif[f.InspectIdx], spec.TickSize);
+            FormatPrice(eS, 24, ind.MacdDea[f.InspectIdx], spec.TickSize);
+            FormatPrice(mS, 24, ind.MacdHist[f.InspectIdx], spec.TickSize);
+            SStr_Format(hdr, S("MACD(12,26,9)   DIF %s   DEA %s   MACD %s"), dS, eS, mS);
+            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, Endfield::SteelText(),
+                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+        }
+        else if (pane.Kind == SubPaneKind::Rsi)
+        {
+            paneMin = 0.0;
+            paneMax = 100.0;
+            auto mapR = [&](f64 val) -> f32 { return (f32)bodyTop + (f32)bodyH * (1.0f - (f32)(val * 0.01)); };
+            const i32 y70 = (i32)roundf(mapR(70.0));
+            const i32 y30 = (i32)roundf(mapR(30.0));
+            Renderer::FillRect({pr.Left, y70, pr.Right, y30}, Endfield::CyanInk().WithOpacity(0.05f));
+            DrawDashedHorizRule(pr.Left, pr.Right, y70, f.GridCol, 5, 4);
+            DrawDashedHorizRule(pr.Left, pr.Right, y30, f.GridCol, 5, 4);
+
+            f32* yRsi = SArena_PushArray<f32>(f.Scratch, dCount);
+            for (u32 k = 0; k < dCount; k++)
+                yRsi[k] = mapR(ind.Rsi14[f.DrawStart + k]);
+
+            const Color rsiCol = f.Dark ? Color(0xD58BFF) : Color(0x7B35B8);
+            DrawSmoothSeriesLine(f.Scratch, xs, yRsi, dCount, rsiCol, 1.35f);
+
+            SChar hdr[72];
+            SStr_Format(hdr, S("RSI(14)   %.2f   [70 / 30]"), ind.Rsi14[f.InspectIdx]);
+            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, rsiCol,
+                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+        }
+        else if (pane.Kind == SubPaneKind::Kdj)
+        {
+            f64 lo = 0.0;
+            f64 hi = 100.0;
+            for (u32 i = f.VisStart; i < f.VisEnd; i++)
+            {
+                lo = MinF(lo, ind.KdjJ[i]);
+                hi = MaxF(hi, ind.KdjJ[i]);
+            }
+            paneMin = lo - 4.0;
+            paneMax = hi + 4.0;
+            const f64 span = MaxF(1.0, paneMax - paneMin);
+            auto mapK = [&](f64 val) -> f32 { return (f32)bodyTop + (f32)bodyH * (1.0f - (f32)((val - paneMin) / span)); };
+
+            const i32 y80 = (i32)roundf(mapK(80.0));
+            const i32 y20 = (i32)roundf(mapK(20.0));
+            DrawDashedHorizRule(pr.Left, pr.Right, y80, f.GridCol, 5, 4);
+            DrawDashedHorizRule(pr.Left, pr.Right, y20, f.GridCol, 5, 4);
+
+            f32* yK = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* yD = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* yJ = SArena_PushArray<f32>(f.Scratch, dCount);
+            for (u32 k = 0; k < dCount; k++)
+            {
+                const u32 idx = f.DrawStart + k;
+                yK[k] = mapK(ind.KdjK[idx]);
+                yD[k] = mapK(ind.KdjD[idx]);
+                yJ[k] = mapK(ind.KdjJ[idx]);
+            }
+
+            const Color jCol = f.Dark ? Color(0xFF6AD5) : Color(0xB52889);
+            DrawSmoothSeriesLine(f.Scratch, xs, yK, dCount, f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600), 1.2f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yD, dCount, Endfield::CyanInk(), 1.2f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yJ, dCount, jCol, 1.15f);
+
+            SChar hdr[96];
+            SStr_Format(hdr, S("KDJ(9,3,3)   K %.1f   D %.1f   J %.1f"), ind.KdjK[f.InspectIdx], ind.KdjD[f.InspectIdx],
+                        ind.KdjJ[f.InspectIdx]);
+            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, Endfield::SteelText(),
+                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+        }
+        else if (pane.Kind == SubPaneKind::Atr)
+        {
+            f64 lo = ind.Atr14[f.VisStart];
+            f64 hi = ind.Atr14[f.VisStart];
+            for (u32 i = f.VisStart; i < f.VisEnd; i++)
+            {
+                if (ind.Atr14[i] < lo) lo = ind.Atr14[i];
+                if (ind.Atr14[i] > hi) hi = ind.Atr14[i];
+            }
+            const f64 pad = MaxF(spec.TickSize, (hi - lo) * 0.15);
+            paneMin = MaxF(0.0, lo - pad);
+            paneMax = hi + pad;
+            const f64 span = MaxF(1e-9, paneMax - paneMin);
+            auto mapA = [&](f64 val) -> f32 { return (f32)bodyTop + (f32)bodyH * (1.0f - (f32)((val - paneMin) / span)); };
+
+            f32* yAtr = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* tangents = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32 minY = (f32)bodyBot;
+            for (u32 k = 0; k < dCount; k++)
+            {
+                yAtr[k] = mapA(ind.Atr14[f.DrawStart + k]);
+                if (yAtr[k] < minY) minY = yAtr[k];
+            }
+            ComputeMonotoneTangents(f.Scratch, xs, yAtr, dCount, tangents);
+
+            const Color atrCol = Endfield::WarningInk();
+            if (dCount >= 2)
+            {
+                Renderer::PathBuilder pbArea(UI::GetArena(), dCount * 2 + 8);
+                AppendMonotoneCubicForward(pbArea, xs, yAtr, tangents, dCount, true);
+                pbArea.LineTo(xs[dCount - 1], (f32)bodyBot).LineTo(xs[0], (f32)bodyBot).Close();
+                const i32 topY = ClampI32((i32)floorf(minY) - 1, bodyTop, bodyBot);
+                DrawLayeredAreaFill(pbArea.View(), {pr.Left, topY, pr.Right, bodyBot}, atrCol, 0.22f, 0.02f, true, 8);
+
+                Renderer::PathBuilder pbLine(UI::GetArena(), dCount * 2 + 4);
+                AppendMonotoneCubicForward(pbLine, xs, yAtr, tangents, dCount, true);
+                Renderer::DrawPath(pbLine.View(), Renderer::PathStyle{}.Stroke(atrCol, 1.35f).Join(Renderer::PathStrokeJoin::Round));
+            }
+
+            SChar aStr[24], hdr[72];
+            FormatPrice(aStr, 24, ind.Atr14[f.InspectIdx], spec.TickSize);
+            SStr_Format(hdr, S("ATR(14)   %s"), aStr);
+            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, atrCol,
+                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+        }
+
+        Renderer::PopClipRect();
+
+        // Right-axis peak / reference label + hovered sub-pane value badge
+        SChar hiLbl[24];
+        if (pane.Kind == SubPaneKind::Vol)
+            FormatCompactVolume(hiLbl, 24, paneMax);
+        else if (pane.Kind == SubPaneKind::Rsi)
+            SStr_Copy(hiLbl, 24, S("70 / 30"));
+        else if (pane.Kind == SubPaneKind::Kdj)
+            SStr_Copy(hiLbl, 24, S("80 / 20"));
+        else
+            FormatPrice(hiLbl, 24, paneMax, spec.TickSize);
+
+        const i32 topLblY = pr.Top + 10;
+        const i32 hy = (i32)roundf(hoverCrossY);
+        if (!hoverInPane || abs(hy - topLblY) >= 14)
+        {
+            Renderer::DrawString(FrameText(hiLbl), {pr.Right + 6, topLblY - 7, f.Box.Right - 4, topLblY + 7}, Endfield::SteelText(),
+                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Hidden);
+        }
+
+        if (hoverInPane && hoverAlpha > 0.02f)
+        {
+            const f64 norm = ClampF64((f64)(hoverCrossY - (f32)bodyTop) / (f64)MaxI32(1, bodyH), 0.0, 1.0);
+            const f64 hVal = paneMax - norm * (paneMax - paneMin);
+            SChar hStr[24];
+            if (pane.Kind == SubPaneKind::Vol)
+                FormatCompactVolume(hStr, 24, MaxF(0.0, hVal));
+            else if (pane.Kind == SubPaneKind::Rsi || pane.Kind == SubPaneKind::Kdj)
+                SStr_Format(hStr, 24, S("%.1f"), hVal);
+            else
+                FormatPrice(hStr, 24, hVal, spec.TickSize);
+
+            const i32 badgeY = ClampI32(hy, pr.Top + 9, pr.Bottom - 9);
+            const Rect32 bRect = {pr.Right + 2, badgeY - 8, f.Box.Right - 3, badgeY + 8};
+            Renderer::PushOpacity(hoverAlpha);
+            Renderer::FillRect(bRect, Endfield::Tokens::CounterBg);
+            Renderer::DrawRect(bRect, Endfield::CyanInk(), 1);
+            Renderer::DrawString(FrameText(hStr), bRect, Endfield::CyanInk(), {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::Center,
+                                 Renderer::TextOverflow::Hidden);
+            Renderer::PopOpacity();
+        }
+    }
+} // namespace Trade::Charts::Internal

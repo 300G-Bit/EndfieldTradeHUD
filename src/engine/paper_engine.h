@@ -1,5 +1,5 @@
 #pragma once
-#include "trade_types.h"
+#include "core/trade_types.h"
 
 namespace Trade
 {
@@ -64,13 +64,11 @@ namespace Trade
     f64 SnapQtyToLot(f64 qty, f64 lotSize);
 
     // Simulated order operations (100% local shadow ledger — NEVER calls live OKX order placement)
-    bool StageOrSubmitOrder(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType,
-        f64 limitPrice, f64 quantity, f64 leverage, f64 tpPrice, f64 slPrice,
-        bool reduceOnly, OrderSource source, bool requireConfirm, u64 nowSec);
+    bool StageOrSubmitOrder(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
+                            f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, bool requireConfirm, u64 nowSec);
 
-    bool ExecuteOrderNow(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType,
-        f64 limitPrice, f64 quantity, f64 leverage, f64 tpPrice, f64 slPrice,
-        bool reduceOnly, OrderSource source, u64 nowSec);
+    bool ExecuteOrderNow(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
+                         f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, u64 nowSec);
 
     bool AmendSimOrder(EngineState* eng, u64 orderId, f64 newLimitPrice, f64 newTpPrice, f64 newSlPrice, u64 nowSec);
     bool UpdatePositionTpSl(EngineState* eng, u64 posId, f64 newTpPrice, f64 newSlPrice);
@@ -89,4 +87,4 @@ namespace Trade
     void ToggleLanguage(EngineState* eng);
 
     const SChar* BarIntervalName(u32 barIndex);
-}
+} // namespace Trade

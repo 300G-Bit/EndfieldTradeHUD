@@ -1,0 +1,210 @@
+#pragma once
+#include "services/okx/okx_bridge.h"
+#include <type_traits>
+
+namespace Trade::Bridge::Detail
+{
+    struct WsPlatformState;
+
+    struct MarketPollContext
+    {
+        EngineState* Engine;
+        Http::RequestId TickerSwapReq;
+        Http::RequestId TickerSpotReq;
+        Http::RequestId BookReq;
+        Http::RequestId CandleReq;
+        Http::RequestId FundingReq;
+        Http::RequestId OpenInterestReq;
+        Http::RequestId CatalogSwapReq;
+        Http::RequestId CatalogSpotReq;
+
+        SChar BookReqInstId[32];
+        SChar CandleReqInstId[32];
+        u32 CandleReqBarIndex;
+        SChar FundingReqInstId[32];
+        SChar OiReqInstId[32];
+
+        bool HasLiveCandles[MaxInstruments];
+        bool HasLiveSwapAux[MaxInstruments];
+        u64 LastFastPollUs;
+        u64 LastCandlePollUs;
+        u32 LastPolledInst;
+        u32 LastPolledBar;
+    };
+
+    struct HistoryFetchContext
+    {
+        EngineState* Engine;
+        Http::RequestId ReqId;
+        u32 InstIndex;
+        u32 BarIndex;
+        SChar InstId[32];
+        u64 AfterTsMs;
+        bool TriedArchiveEndpoint;
+    };
+
+    enum class WsEventKind : u8
+    {
+        Ticker = 0,
+        Book5 = 1,
+        MarkPrice = 2,
+        IndexPrice = 3,
+        FundingRate = 4,
+        OpenInterest = 5,
+        Candle = 6,
+    };
+
+    struct WsEvent
+    {
+        WsEventKind Kind;
+        bool IsSwap;
+        bool HasAux2;
+        SChar InstId[32];
+        SChar BarName[8];
+        u64 TsMs;
+
+        union
+        {
+            struct
+            {
+                f64 Last;
+                f64 Open24h;
+                f64 High24h;
+                f64 Low24h;
+                f64 Vol24hRaw;
+                f64 VolCcy24hRaw;
+            } Ticker;
+
+            struct
+            {
+                f64 AskPx[5];
+                f64 AskRawSz[5];
+                u32 AskCount;
+                f64 BidPx[5];
+                f64 BidRawSz[5];
+                u32 BidCount;
+            } Book5;
+
+            struct
+            {
+                f64 Val1;
+                f64 Val2;
+                f64 Val3;
+                u64 TimeMs;
+            } Aux;
+
+            CandleBar Candle;
+        };
+    };
+
+    inline constexpr u32 MaxWsSubArgs = 64;
+    inline constexpr u32 MaxStagedWsEvents = 512;
+
+    struct WsSubArg
+    {
+        char Channel[24];
+        char InstId[32];
+    };
+
+    struct WsSubSet
+    {
+        WsSubArg Args[MaxWsSubArgs];
+        u32 Count;
+    };
+
+    struct WsBridgeState
+    {
+        EngineState* Engine;
+        EventQueue::Queue* UiQueue;
+        u32 StopRequested;
+        u32 WakePending;
+        u32 StatusChanged;
+
+        SLock QueueLock;
+        u32 QueueHead;
+        u32 QueueTail;
+        WsEvent Queue[MaxStagedWsEvents];
+
+        SLock SubLock;
+        u32 DesiredGen;
+        WsSubSet DesiredPub;
+        WsSubSet DesiredBiz;
+        WsSubSet CachedDesiredPub;
+        WsSubSet CachedDesiredBiz;
+        SEvent ControlWakeEvent;
+
+        WsPlatformState* Platform;
+    };
+
+    static_assert(std::is_trivially_destructible_v<MarketPollContext>, "MarketPollContext must remain POD");
+    static_assert(std::is_trivially_destructible_v<HistoryFetchContext>, "HistoryFetchContext must remain POD");
+    static_assert(std::is_trivially_destructible_v<WsEvent>, "WsEvent must remain POD");
+    static_assert(std::is_trivially_destructible_v<WsBridgeState>, "WsBridgeState must remain POD");
+
+    inline f64 MaxF64(f64 a, f64 b)
+    {
+        return a > b ? a : b;
+    }
+    inline f64 MinF64(f64 a, f64 b)
+    {
+        return a < b ? a : b;
+    }
+
+    // okx_parser.cpp — pure JSON, market, WebSocket & OKX account parsers (zero OS headers)
+    f64 ParseJsonNumberFlexible(const Json::Value* v, f64 fallback = 0.0);
+    bool TryParseJsonNumberFlexible(const Json::Value* v, f64* outValue);
+    u64 ParseJsonU64Flexible(const Json::Value* v, u64 fallback = 0);
+    u64 BarIntervalDurationMs(u32 barIndex);
+    bool StartsWithAscii(const SChar* str, const char* prefix);
+    void ExtractBaseBeforeDash(const SChar* instId, SChar* outBase, u32 outCap);
+    const Json::Value* UnwrapOkxData(const Json::Value* root);
+    void ParseUtf8HttpBody(Http::Response* resp, Json::Value* outRoot, bool* outOk);
+    void AppendAscii(char* dst, u32 cap, u32* ioLen, const char* src);
+    void CopySCharToSafeAscii(const SChar* src, char* dst, u32 cap);
+    void ParseAndStageWsMessage(SArena* scratchArena, const char* utf8, u32 utf8Len);
+
+    void ParseOkxAuthStatusJson(const Json::Value* authVal, OkxRealSnapshot* snap);
+    void ParseOkxBalanceAllJson(const Json::Value* balAll, OkxRealSnapshot* snap);
+    void ParseOkxPositionsJson(const Json::Value* posJson, OkxRealSnapshot* snap);
+    void ParseOkxSwapFeesJson(const Json::Value* feeSwapJson, OkxRealSnapshot* snap);
+    void ParseOkxSpotFeesJson(const Json::Value* feeSpotJson, OkxRealSnapshot* snap);
+    void FinalizeOkxSnapshotStatus(OkxRealSnapshot* snap);
+
+    // okx_bridge.cpp — subscription sets, WS ring buffer & UI wake coordination (zero OS headers)
+    bool SubArgEquals(const WsSubArg& a, const WsSubArg& b);
+    bool SubSetContains(const WsSubSet& set, const WsSubArg& arg);
+    bool SubSetEquals(const WsSubSet& a, const WsSubSet& b);
+    void BuildDesiredSubscriptions(const EngineState* eng, WsSubSet* outPub, WsSubSet* outBiz);
+    void NotifyWsUiThread(WsBridgeState* ws);
+    void EnqueueWsEvent(const WsEvent& ev);
+
+    // okx_cli_win32.cpp — Win32 Job Object read-only OKX CLI runner
+    void CliInitialize(SArena* permanentArena, EngineState* eng);
+    void CliBeginShutdownCancel();
+    void CliFinishShutdown();
+    void CliRequestReadOnlySync(EngineState* eng, bool cloneToMirrorOnFinish);
+    bool CliIsSyncInFlight();
+
+    // okx_ws_win32.cpp — WinHTTP WebSocket client (/ws/v5/public + /ws/v5/business)
+    void WsPlatformInitialize(SArena* permanentArena, WsBridgeState* ws);
+    void WsPlatformShutdown(WsBridgeState* ws);
+    bool WsPlatformIsPublicConnected(const WsBridgeState* ws);
+    bool WsPlatformIsBusinessConnected(const WsBridgeState* ws);
+
+    // okx_rest_market.cpp — public OKX REST tickers, orderbook, funding/OI, catalog & shared engine mutators
+    void RestInitialize(SArena* permanentArena, EngineState* eng);
+    void RestShutdown();
+    MarketPollContext* GetMarketPollContext();
+    HistoryFetchContext* GetHistoryFetchContext();
+    void ApplyTickerToEngine(EngineState* eng, const SChar* instId, bool isSwapHint, f64 last, f64 open24, f64 high24, f64 low24,
+                             f64 vol24Raw, f64 volCcy24Raw, bool fromWs, bool* outTouchedSelectedCandles);
+    void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid);
+    void RestRequestCatalogRefresh(EngineState* eng);
+    void RestRequestMarketRefresh(EngineState* eng, bool includeCandles);
+    bool RestIsMarketPollInFlight();
+    void RestOnBarChanged(EngineState* eng);
+
+    // okx_rest_candles.cpp — 300-bar REST snapshot & 2048-bar history pagination
+    void StartCandleSnapshotRequest(MarketPollContext* ctx, EngineState* eng, const InstrumentSpec& spec);
+    void RestRequestMoreHistory(EngineState* eng, u32 instIdx);
+} // namespace Trade::Bridge::Detail

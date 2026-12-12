@@ -1,17 +1,17 @@
 #pragma once
-#include "paper_engine.h"
+#include "engine/paper_engine.h"
 #include <type_traits>
 
 namespace Trade::Charts
 {
     enum class ChartMode : u8
     {
-        Candlestick = 0, // 实心蜡烛 / CNDL
-        HollowCandle = 1,// 空心蜡烛 / HLLW (hollow up-candles, filled down-candles)
-        HeikinAshi = 2,  // 平均K线 / HA
-        OhlcBar = 3,     // 美国线 / OHLC
-        SmoothArea = 4,  // 平滑面积 / AREA (Argus-style Fritsch-Carlson monotonic cubic Bezier + layered gradient fill)
-        Baseline = 5,    // 基准分界 / BASE (window VWAP baseline: green stroke+fill above, red stroke+fill below)
+        Candlestick = 0,  // 实心蜡烛 / CNDL
+        HollowCandle = 1, // 空心蜡烛 / HLLW (hollow up-candles, filled down-candles)
+        HeikinAshi = 2,   // 平均K线 / HA
+        OhlcBar = 3,      // 美国线 / OHLC
+        SmoothArea = 4,   // 平滑面积 / AREA (Argus-style Fritsch-Carlson monotonic cubic Bezier + layered gradient fill)
+        Baseline = 5,     // 基准分界 / BASE (window VWAP baseline: green stroke+fill above, red stroke+fill below)
         Count = 6
     };
 
@@ -98,10 +98,9 @@ namespace Trade::Charts
         bool WasDragging;
     };
 
-    static_assert(std::is_trivially_destructible_v<ChartDraftOrder>,
-        "ChartDraftOrder must remain trivially destructible");
+    static_assert(std::is_trivially_destructible_v<ChartDraftOrder>, "ChartDraftOrder must remain trivially destructible");
     static_assert(std::is_trivially_destructible_v<ViewState>,
-        "ViewState is stored inside SArena_Push<AppState> and must remain trivially destructible");
+                  "ViewState is stored inside SArena_Push<AppState> and must remain trivially destructible");
 
     const SChar* ChartModeShortName(ChartMode mode, bool zh = true);
     const SChar* ChartModeFullName(ChartMode mode, bool zh = true);
@@ -126,4 +125,4 @@ namespace Trade::Charts
 
     // Renders interactive Bid/Ask depth ladder + OBI cell bar with damped depth bars. Returns > 0 price when clicked.
     f64 BuildOrderBookPanel(const SChar* id, const EngineState* eng, bool useChinese = true);
-}
+} // namespace Trade::Charts

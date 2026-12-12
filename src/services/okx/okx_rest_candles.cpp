@@ -1,0 +1,320 @@
+#include "loopui/loopui.h"
+#include "services/okx/okx_internal.h"
+
+#include <cmath>
+#include <stdint.h>
+#include <string.h>
+
+namespace Trade::Bridge::Detail
+{
+    namespace
+    {
+        void OnCandlesResponse(Http::Response* resp)
+        {
+            MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
+            ctx->CandleReq = Http::InvalidRequestId;
+            Json::Value root = {};
+            bool ok = false;
+            ParseUtf8HttpBody(resp, &root, &ok);
+            if (!ok) return;
+
+            const Json::Value* arr = UnwrapOkxData(&root);
+            if (!Json::IsArray(arr) || arr->ArrayValue.Count < 5) return;
+
+            EngineState* eng = ctx->Engine;
+            if (ctx->CandleReqBarIndex != eng->SelectedBarIndex) return;
+
+            const i32 foundIdx = FindInstrumentIndex(eng, ctx->CandleReqInstId);
+            if (foundIdx < 0) return;
+            const u32 instIdx = (u32)foundIdx;
+
+            const u32 rawCount = arr->ArrayValue.Count < MaxCandles ? arr->ArrayValue.Count : MaxCandles;
+            CandleBar* incoming = SArena_PushArrayRaw<CandleBar>(resp->Arena, rawCount);
+            u32 inCount = 0;
+
+            // OKX returns newest first; reverse into chronological oldest -> newest
+            for (i32 i = (i32)rawCount - 1; i >= 0; i--)
+            {
+                const Json::Value* row = &arr->ArrayValue.Items[i];
+                if (!Json::IsArray(row) || row->ArrayValue.Count < 6) continue;
+                CandleBar b = {};
+                b.TimestampMs = ParseJsonU64Flexible(&row->ArrayValue.Items[0], 0);
+                b.Open = ParseJsonNumberFlexible(&row->ArrayValue.Items[1], 0.0);
+                b.High = ParseJsonNumberFlexible(&row->ArrayValue.Items[2], 0.0);
+                b.Low = ParseJsonNumberFlexible(&row->ArrayValue.Items[3], 0.0);
+                b.Close = ParseJsonNumberFlexible(&row->ArrayValue.Items[4], 0.0);
+                b.Volume = ParseJsonNumberFlexible(&row->ArrayValue.Items[5], 0.0);
+                if (b.TimestampMs > 0 && b.Close > 0.0) incoming[inCount++] = b;
+            }
+
+            if (inCount < 5) return;
+
+            if (!ctx->HasLiveCandles[instIdx] || eng->CandleCounts[instIdx] == 0)
+            {
+                memcpy(&eng->Candles[instIdx][0], incoming, inCount * sizeof(CandleBar));
+                eng->CandleCounts[instIdx] = inCount;
+                ctx->HasLiveCandles[instIdx] = true;
+                eng->CandleHistoryExhausted[instIdx] = false;
+            }
+            else
+            {
+                // Preserve older deep-paginated history strictly preceding incoming[0].TimestampMs
+                const u64 firstIncomingTs = incoming[0].TimestampMs;
+                const u32 oldCount = eng->CandleCounts[instIdx];
+                u32 keepOlder = 0;
+                while (keepOlder < oldCount && eng->Candles[instIdx][keepOlder].TimestampMs < firstIncomingTs)
+                    keepOlder++;
+
+                if (keepOlder + inCount <= MaxCandles)
+                {
+                    memcpy(&eng->Candles[instIdx][keepOlder], incoming, inCount * sizeof(CandleBar));
+                    eng->CandleCounts[instIdx] = keepOlder + inCount;
+                }
+                else
+                {
+                    const u32 maxKeep = MaxCandles > inCount ? (MaxCandles - inCount) : 0;
+                    const u32 dropPrefix = keepOlder > maxKeep ? (keepOlder - maxKeep) : 0;
+                    if (maxKeep > 0 && dropPrefix > 0)
+                        memmove(&eng->Candles[instIdx][0], &eng->Candles[instIdx][dropPrefix], maxKeep * sizeof(CandleBar));
+                    memcpy(&eng->Candles[instIdx][maxKeep], incoming, inCount * sizeof(CandleBar));
+                    eng->CandleCounts[instIdx] = maxKeep + inCount;
+                }
+            }
+
+            const u32 finalCount = eng->CandleCounts[instIdx];
+            if (finalCount > 0)
+            {
+                eng->Instruments[instIdx].LastPrice = eng->Candles[instIdx][finalCount - 1].Close;
+                if (eng->Instruments[instIdx].Type == InstType::Spot || eng->Instruments[instIdx].MarkPrice <= 0.0)
+                    eng->Instruments[instIdx].MarkPrice = eng->Instruments[instIdx].LastPrice;
+                eng->LastMarketUpdateMs = eng->Candles[instIdx][finalCount - 1].TimestampMs;
+                RecomputeTechnicals(eng, instIdx);
+                UI::RequestNextFrame(UI::FrameReason::Animation);
+            }
+        }
+
+        void StartHistoryHttpRequest(HistoryFetchContext* hctx)
+        {
+            if (!hctx || !hctx->Engine) return;
+            SChar url[256];
+            const SChar* endpoint = hctx->TriedArchiveEndpoint ? S("https://www.okx.com/api/v5/market/history-candles")
+                                                               : S("https://www.okx.com/api/v5/market/candles");
+            SStr_Format(url, S("%s?instId=%s&bar=%s&after=%llu&limit=100"), endpoint, hctx->InstId, BarIntervalName(hctx->BarIndex),
+                        (unsigned long long)hctx->AfterTsMs);
+
+            Http::Request req = {};
+            req.Method = Http::Method::Get;
+            req.Url = url;
+            req.UserData = hctx;
+            req.ResponseCallback = [](Http::Response* resp)
+            {
+                HistoryFetchContext* hc = (HistoryFetchContext*)resp->UserData;
+                hc->ReqId = Http::InvalidRequestId;
+                EngineState* eng = hc->Engine;
+                if (!eng) return;
+
+                const u32 instIdx = hc->InstIndex;
+                if (instIdx >= eng->InstrumentCount || hc->BarIndex != eng->SelectedBarIndex ||
+                    SStr_CompareIgnoreCaseAscii(eng->Instruments[instIdx].InstId, hc->InstId) != 0)
+                {
+                    if (instIdx < MaxInstruments) eng->CandleHistoryLoading[instIdx] = false;
+                    return;
+                }
+
+                if (!resp->Succeeded())
+                {
+                    eng->CandleHistoryLoading[instIdx] = false;
+                    UI::RequestNextFrame(UI::FrameReason::Animation);
+                    return;
+                }
+
+                Json::Value root = {};
+                bool ok = false;
+                ParseUtf8HttpBody(resp, &root, &ok);
+                if (!ok)
+                {
+                    eng->CandleHistoryLoading[instIdx] = false;
+                    UI::RequestNextFrame(UI::FrameReason::Animation);
+                    return;
+                }
+
+                const Json::Value* arr = UnwrapOkxData(&root);
+                const u32 rawCount = Json::IsArray(arr) ? arr->ArrayValue.Count : 0;
+                const u32 curCount = eng->CandleCounts[instIdx];
+                const u64 oldestExistingTs = curCount > 0 ? eng->Candles[instIdx][0].TimestampMs : UINT64_MAX;
+
+                CandleBar* parsed = rawCount > 0 ? SArena_PushArrayRaw<CandleBar>(resp->Arena, rawCount) : nullptr;
+                u32 parsedCount = 0;
+
+                // OKX returns newest first; reverse into oldest -> newest and keep strictly < oldestExistingTs
+                for (i32 i = (i32)rawCount - 1; i >= 0; i--)
+                {
+                    const Json::Value* row = &arr->ArrayValue.Items[i];
+                    if (!Json::IsArray(row) || row->ArrayValue.Count < 6) continue;
+                    CandleBar b = {};
+                    b.TimestampMs = ParseJsonU64Flexible(&row->ArrayValue.Items[0], 0);
+                    b.Open = ParseJsonNumberFlexible(&row->ArrayValue.Items[1], 0.0);
+                    b.High = ParseJsonNumberFlexible(&row->ArrayValue.Items[2], 0.0);
+                    b.Low = ParseJsonNumberFlexible(&row->ArrayValue.Items[3], 0.0);
+                    b.Close = ParseJsonNumberFlexible(&row->ArrayValue.Items[4], 0.0);
+                    b.Volume = ParseJsonNumberFlexible(&row->ArrayValue.Items[5], 0.0);
+                    if (b.TimestampMs > 0 && b.TimestampMs < oldestExistingTs && b.Close > 0.0) parsed[parsedCount++] = b;
+                }
+
+                if (parsedCount == 0)
+                {
+                    if (!hc->TriedArchiveEndpoint)
+                    {
+                        hc->TriedArchiveEndpoint = true;
+                        StartHistoryHttpRequest(hc);
+                        return;
+                    }
+                    eng->CandleHistoryLoading[instIdx] = false;
+                    eng->CandleHistoryExhausted[instIdx] = true;
+                    UI::RequestNextFrame(UI::FrameReason::Animation);
+                    return;
+                }
+
+                const u32 room = curCount < MaxCandles ? (MaxCandles - curCount) : 0;
+                const u32 take = parsedCount <= room ? parsedCount : room;
+                if (take > 0)
+                {
+                    memmove(&eng->Candles[instIdx][take], &eng->Candles[instIdx][0], curCount * sizeof(CandleBar));
+                    memcpy(&eng->Candles[instIdx][0], parsed + (parsedCount - take), take * sizeof(CandleBar));
+                    eng->CandleCounts[instIdx] = curCount + take;
+                }
+
+                eng->CandleHistoryLoading[instIdx] = false;
+                if (eng->CandleCounts[instIdx] >= MaxCandles) eng->CandleHistoryExhausted[instIdx] = true;
+
+                RecomputeTechnicals(eng, instIdx);
+                UI::RequestNextFrame(UI::FrameReason::Animation);
+            };
+
+            hctx->ReqId = Http::Start(req);
+            if (hctx->ReqId == Http::InvalidRequestId && hctx->InstIndex < MaxInstruments)
+                hctx->Engine->CandleHistoryLoading[hctx->InstIndex] = false;
+        }
+    } // namespace
+
+    void StartCandleSnapshotRequest(MarketPollContext* ctx, EngineState* eng, const InstrumentSpec& spec)
+    {
+        if (!ctx || !eng) return;
+
+        if (ctx->CandleReq != Http::InvalidRequestId &&
+            (SStr_CompareIgnoreCaseAscii(ctx->CandleReqInstId, spec.InstId) != 0 || ctx->CandleReqBarIndex != eng->SelectedBarIndex))
+        {
+            Http::Cancel(ctx->CandleReq);
+            ctx->CandleReq = Http::InvalidRequestId;
+        }
+
+        if (ctx->CandleReq == Http::InvalidRequestId)
+        {
+            SStr_Copy(ctx->CandleReqInstId, spec.InstId);
+            ctx->CandleReqBarIndex = eng->SelectedBarIndex;
+            SChar url[192];
+            SStr_Format(url, S("https://www.okx.com/api/v5/market/candles?instId=%s&bar=%s&limit=300"), spec.InstId,
+                        BarIntervalName(eng->SelectedBarIndex));
+            Http::Request req = {};
+            req.Method = Http::Method::Get;
+            req.Url = url;
+            req.ResponseCallback = OnCandlesResponse;
+            req.UserData = ctx;
+            ctx->CandleReq = Http::Start(req);
+        }
+    }
+
+    void RestRequestMoreHistory(EngineState* eng, u32 instIdx)
+    {
+        if (!eng || instIdx >= eng->InstrumentCount) return;
+
+        const u32 curCount = eng->CandleCounts[instIdx];
+        if (curCount == 0) return;
+        if (curCount >= MaxCandles)
+        {
+            eng->CandleHistoryLoading[instIdx] = false;
+            eng->CandleHistoryExhausted[instIdx] = true;
+            return;
+        }
+        if (eng->CandleHistoryLoading[instIdx] || eng->CandleHistoryExhausted[instIdx]) return;
+
+        if (UI::IsAutomated())
+        {
+            const u32 room = MaxCandles - curCount;
+            const u32 addCount = room < 160u ? room : 160u;
+            const u64 stepMs = (curCount >= 2 && eng->Candles[instIdx][1].TimestampMs > eng->Candles[instIdx][0].TimestampMs)
+                                   ? (eng->Candles[instIdx][1].TimestampMs - eng->Candles[instIdx][0].TimestampMs)
+                                   : BarIntervalDurationMs(eng->SelectedBarIndex);
+
+            memmove(&eng->Candles[instIdx][addCount], &eng->Candles[instIdx][0], curCount * sizeof(CandleBar));
+
+            u32 rng = 0xA5A5F00Du ^ (instIdx * 2654435761u) ^ (curCount * 2246822519u);
+            auto nextRand = [&]() -> f64
+            {
+                rng ^= rng << 13;
+                rng ^= rng >> 17;
+                rng ^= rng << 5;
+                return (f64)(rng & 0xFFFFu) / 65535.0;
+            };
+
+            const f64 anchorPrice =
+                eng->Instruments[instIdx].LastPrice > 0.0 ? eng->Instruments[instIdx].LastPrice : eng->Candles[instIdx][addCount].Close;
+
+            for (i32 i = (i32)addCount - 1; i >= 0; i--)
+            {
+                const CandleBar& newer = eng->Candles[instIdx][i + 1];
+                CandleBar& b = eng->Candles[instIdx][i];
+                b.TimestampMs = newer.TimestampMs > stepMs ? (newer.TimestampMs - stepMs) : 0ull;
+                b.Close = newer.Open;
+
+                const f64 volStep = MaxF64(eng->Instruments[instIdx].TickSize, b.Close * 0.0038);
+                const f64 drift = (nextRand() - 0.495) * volStep;
+                const f64 wave = sin((f64)(curCount + (u32)i) * 0.14 + (f64)instIdx) * (volStep * 0.32);
+                b.Open = MaxF64(anchorPrice * 0.25, b.Close - drift - wave);
+
+                const f64 hiBase = MaxF64(b.Open, b.Close);
+                const f64 loBase = MinF64(b.Open, b.Close);
+                b.High = hiBase + nextRand() * volStep * 0.72;
+                b.Low = MaxF64(anchorPrice * 0.15, loBase - nextRand() * volStep * 0.72);
+                b.Volume = (45.0 + nextRand() * 240.0) * (1000.0 / MaxF64(1.0, anchorPrice * 0.01));
+            }
+
+            eng->CandleCounts[instIdx] = curCount + addCount;
+            eng->CandleHistoryLoading[instIdx] = false;
+            eng->CandleHistoryExhausted[instIdx] = (eng->CandleCounts[instIdx] >= MaxCandles);
+            RecomputeTechnicals(eng, instIdx);
+            UI::RequestNextFrame(UI::FrameReason::Animation);
+            return;
+        }
+
+        MarketPollContext* mkt = GetMarketPollContext();
+        HistoryFetchContext* hist = GetHistoryFetchContext();
+        if (!hist || !mkt) return;
+
+        // Wait for initial 300-bar live snapshot before paginating backwards from synthetic seed timestamps
+        if (!mkt->HasLiveCandles[instIdx])
+        {
+            if (mkt->CandleReq == Http::InvalidRequestId && instIdx == eng->SelectedInstrument) RequestMarketRefresh(eng, true);
+            return;
+        }
+
+        if (hist->ReqId != Http::InvalidRequestId)
+        {
+            if (hist->InstIndex == instIdx && hist->BarIndex == eng->SelectedBarIndex) return;
+            const u32 prevIdx = hist->InstIndex;
+            Http::Cancel(hist->ReqId);
+            hist->ReqId = Http::InvalidRequestId;
+            if (prevIdx < MaxInstruments) eng->CandleHistoryLoading[prevIdx] = false;
+        }
+
+        hist->Engine = eng;
+        hist->InstIndex = instIdx;
+        hist->BarIndex = eng->SelectedBarIndex;
+        SStr_Copy(hist->InstId, eng->Instruments[instIdx].InstId);
+        hist->AfterTsMs = eng->Candles[instIdx][0].TimestampMs;
+        hist->TriedArchiveEndpoint = false;
+        eng->CandleHistoryLoading[instIdx] = true;
+
+        StartHistoryHttpRequest(hist);
+    }
+} // namespace Trade::Bridge::Detail

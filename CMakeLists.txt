@@ -8,9 +8,61 @@ loopui_add_app(EndfieldTradeHUD
     HARNESS
     TESTS
     SOURCES
+        # App orchestrator
         src/app.cpp
-        src/endfield_theme.cpp
-        src/paper_engine.cpp
-        src/okx_bridge.cpp
-        src/chart_canvas.cpp
-        src/ai_copilot.cpp)
+
+        # Core layer
+        src/core/i18n.cpp
+        src/core/i18n_en.cpp
+        src/core/i18n_format.cpp
+        src/core/i18n_zh.cpp
+
+        # Engine layer
+        src/engine/paper_engine.cpp
+        src/engine/paper_ledger.cpp
+        src/engine/paper_matching.cpp
+        src/engine/paper_storage.cpp
+        src/engine/paper_technicals.cpp
+
+        # Services layer — OKX
+        src/services/okx/okx_bridge.cpp
+        src/services/okx/okx_cli_win32.cpp
+        src/services/okx/okx_parser.cpp
+        src/services/okx/okx_rest_candles.cpp
+        src/services/okx/okx_rest_market.cpp
+        src/services/okx/okx_ws_win32.cpp
+
+        # Services layer — AI
+        src/services/ai/ai_llm_client.cpp
+        src/services/ai/ai_quant_local.cpp
+
+        # UI layer — Theme
+        src/ui/theme/theme_definitions.cpp
+        src/ui/theme/theme_geometry.cpp
+        src/ui/theme/theme_widgets.cpp
+
+        # UI layer — Chart & Market Depth
+        src/ui/chart/chart_canvas.cpp
+        src/ui/chart/chart_indicators.cpp
+        src/ui/chart/chart_interaction.cpp
+        src/ui/chart/chart_order_lines.cpp
+        src/ui/chart/chart_patterns.cpp
+        src/ui/chart/chart_render.cpp
+        src/ui/chart/chart_series.cpp
+        src/ui/chart/chart_subpanes.cpp
+        src/ui/chart/equity_sparkline.cpp
+        src/ui/chart/orderbook_panel.cpp
+
+        # UI layer — Panels
+        src/ui/panels/ai_panel.cpp
+        src/ui/panels/app_bar.cpp
+        src/ui/panels/blotter_panel.cpp
+        src/ui/panels/chart_order_card.cpp
+        src/ui/panels/chart_stage.cpp
+        src/ui/panels/kpi_strip.cpp
+        src/ui/panels/order_ticket.cpp
+        src/ui/panels/overlays.cpp
+        src/ui/panels/panel_helpers.cpp
+        src/ui/panels/watchlist_panel.cpp)
+
+target_include_directories(EndfieldTradeHUD PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

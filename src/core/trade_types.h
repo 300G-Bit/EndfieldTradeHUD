@@ -184,7 +184,7 @@ namespace Trade
         SChar InstId[32];
         InstType Type;
         PosSide Side;
-        f64 Quantity;     // Base qty (converted via ctVal if SWAP)
+        f64 Quantity; // Base qty (converted via ctVal if SWAP)
         f64 AvgEntry;
         f64 MarkPrice;
         f64 UnrealizedPnl;
@@ -217,17 +217,17 @@ namespace Trade
         SChar InstId[32];
         InstType Type;
         PosSide Side;
-        f64 Quantity;      // Base asset amount (e.g. 0.25 BTC)
-        f64 RealBaseQty;   // Portion cloned from real OKX account (for Mirror delta display)
+        f64 Quantity;    // Base asset amount (e.g. 0.25 BTC)
+        f64 RealBaseQty; // Portion cloned from real OKX account (for Mirror delta display)
         f64 AvgEntry;
         f64 MarkPrice;
-        f64 Leverage;      // 1.0 for SPOT, 1..20 for SWAP
+        f64 Leverage; // 1.0 for SPOT, 1..20 for SWAP
         f64 MarginUsed;
         f64 UnrealizedPnl;
         f64 UnrealizedRoePct;
         f64 EstLiqPrice;
-        f64 TpPrice;       // 0 = none
-        f64 SlPrice;       // 0 = none
+        f64 TpPrice; // 0 = none
+        f64 SlPrice; // 0 = none
     };
 
     struct PaperOrder
@@ -239,8 +239,8 @@ namespace Trade
         OrderType OrdType;
         OrderStatus Status;
         OrderSource Source;
-        f64 Price;         // Limit price (or reference price for Market)
-        f64 Quantity;      // Base asset quantity
+        f64 Price;    // Limit price (or reference price for Market)
+        f64 Quantity; // Base asset quantity
         f64 FilledPrice;
         f64 FeeUsdt;
         f64 RealizedPnl;
@@ -256,7 +256,7 @@ namespace Trade
         LedgerKind Kind;
         SChar Name[32];
         f64 InitialEquityUsdt;
-        f64 CashUsdt;          // Free/available USDT balance
+        f64 CashUsdt; // Free/available USDT balance
         f64 RealizedPnlUsdt;
         f64 TotalFeesUsdt;
         u32 WinningTrades;
@@ -343,6 +343,20 @@ namespace Trade
         u64 UpdatedSec;
     };
 
+    static_assert(__is_trivially_destructible(InstrumentSpec), "InstrumentSpec must stay trivially destructible");
+    static_assert(__is_trivially_destructible(CatalogInstrument), "CatalogInstrument must stay trivially destructible");
+    static_assert(__is_trivially_destructible(CandleBar), "CandleBar must stay trivially destructible");
+    static_assert(__is_trivially_destructible(OrderBookSnapshot), "OrderBookSnapshot must stay trivially destructible");
+    static_assert(__is_trivially_destructible(TechnicalSnapshot), "TechnicalSnapshot must stay trivially destructible");
+    static_assert(__is_trivially_destructible(OkxRealSnapshot), "OkxRealSnapshot must stay trivially destructible");
+    static_assert(__is_trivially_destructible(PaperPosition), "PaperPosition must stay trivially destructible");
+    static_assert(__is_trivially_destructible(PaperOrder), "PaperOrder must stay trivially destructible");
+    static_assert(__is_trivially_destructible(PaperLedger), "PaperLedger must stay trivially destructible");
+    static_assert(__is_trivially_destructible(PendingConfirmOrder), "PendingConfirmOrder must stay trivially destructible");
+    static_assert(__is_trivially_destructible(AiConfig), "AiConfig must stay trivially destructible");
+    static_assert(__is_trivially_destructible(AiSignalCard), "AiSignalCard must stay trivially destructible");
+    static_assert(__is_trivially_destructible(AiCopilotState), "AiCopilotState must stay trivially destructible");
+
     // Price formatting helper tailored to tick precision (including micro-priced tokens like PEPE)
     inline void FormatPrice(SChar* out, u32 cap, f64 price, f64 tickSize = 0.01)
     {
@@ -380,4 +394,4 @@ namespace Trade
     {
         return SString_FromCStr(UI::GetArena(), cstr ? cstr : S(""));
     }
-}
+} // namespace Trade
