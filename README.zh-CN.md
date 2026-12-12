@@ -9,8 +9,8 @@
 ## 核心特性与架构
 
 ### 1. 100% 物理级实盘交易隔离（`纯本地模拟 // 零实盘写入`）
-- **OKX 只读账户桥接（`src/okx_bridge.cpp`）**：
-  仅通过编译期与运行期双重硬编码只读白名单调用本地 `okx` CLI，同步实盘资产估值、现货持仓、永续合约仓位及手续费等级，**物理杜绝任何实盘下单、撤单或资金划转指令**：
+- **OKX 只读账户桥接（`src/services/okx/`）**：
+  仅通过编译期与运行期双重硬编码只读白名单调用本地 `okx` CLI（并在 `okx_cli_win32.cpp` 中托管于 Win32 Job Object 以支持应用退出时毫秒级清理），同步实盘资产估值、现货持仓、永续合约仓位及手续费等级，**物理杜绝任何实盘下单、撤单或资金划转指令**：
   - `okx auth status --json`
   - `okx account balance-all --json`
   - `okx account positions --json`
@@ -20,7 +20,7 @@
   - 使用 Windows 原生 `WinHTTP` 双连接直连 OKX v5 公开实时通道（`wss://ws.okx.com:8443/ws/v5/public` 与 `/ws/v5/business`），推送全自选 `tickers`、毫秒级 `books5` 盘口、实时 K 线（`candle1m..1D`）、`mark-price`、`index-tickers`、`funding-rate`（含资金费率倒计时）与 `open-interest`（持仓量 OI），断线自动回退 REST 轮询并在顶栏显示 `WS 实时 / REST 轮询 / 模拟流` 状态徽章。
   - 支持最多 **2,048 根历史 K 线** 无感左滑自动分页加载（离线与自动化测试预置 **360 根** 多周期种子 K 线），并动态拉取最多 **512 个 OKX USDT 永续与现货标的目录**，支持搜索添加（如 `DOGE`、`PEPE`、`SUI`、`TRUMP`、`HYPE`）、星标收藏（`★ 自选`）与本地持久化。
 
-### 2. 双轨本地模拟账本与盘口扫单撮合（`src/paper_engine.cpp`）
+### 2. 双轨本地模拟账本与盘口扫单撮合（`src/engine/`）
 1. **`01 / OKX 实盘镜像`（`LedgerKind::Mirror`）**：
    一键将只读同步到的 OKX 真实资产与合约仓位克隆至本地影子账本，可在零实盘风险的前提下推演现货对冲、加减仓与止盈止损方案。
 2. **`02 / 100K 独立沙盒`（`LedgerKind::Sandbox`）**：
@@ -30,7 +30,7 @@
   - **市价单（`MARKET`）** 按实时 L2 盘口深度逐档吃单计算 VWAP 成交均价、真实滑点与 Taker 手续费；**限价单（`LIMIT`）** 进入挂单队列冻结对应保证金/资金，盘口触价自动按 Maker 费率撮合，撤单全额释放占资。
   - 内置自动 **止盈（`TP`）/ 止损（`SL`）** 触发平仓、预估强平价计算，以及原子化 JSON 状态持久化（`%LOCALAPPDATA%/EndfieldTradeHUD/endfield_paper_state.json`，包含当前账本、语言偏好 `"lang"`、挂单/持仓与 AI 配置）。
 
-### 3. Argus 级丝滑 6 模式 K 线与形态识别（`src/chart_canvas.cpp`）
+### 3. Argus 级丝滑 6 模式 K 线与形态识别（`src/ui/chart/`）
 - **亚像素阻尼交互与零空闲 CPU 占用**：
   - 支持鼠标滚轮与触控板锚定光标位置的连续缩放（Fractional Zoom）、拖拽平移与惯性滑行（Flick Inertia）、Y 轴价格区间指数阻尼过渡、实时最新价平滑游标以及亚像素十字准星悬浮详情卡。
   - 动画收敛后立即停止请求重绘帧（`RequestNextFrame`），静止状态下保持 **0% 空闲 CPU 占用**，并自动适配系统 `ReducedMotion` 无障碍设置。
@@ -48,7 +48,7 @@
 - **默认开启的图上快捷开单与拖拽改单（右键 / `Space`）**：
   - 无需切换任何模式，在主图任意价位**点击鼠标右键**或按下 **`Space` 空格键**即可呼出悬浮图上委托卡，实时在 K 线上绘制入场虚线及止盈（`TP`）/ 止损（`SL`）盈亏比预览线；支持鼠标直接上下拖拽草稿线、已有挂单线（`AmendSimOrder`，严格保持资金与保证金守恒）及持仓止盈止损线（`UpdatePositionTpSl`）。
 
-### 4. OpenAI / Gemini 双协议 AI 战术副驾（`src/ai_copilot.cpp`）
+### 4. OpenAI / Gemini 双协议 AI 战术副驾（`src/services/ai/`）
 - **多协议云端与本地大模型接入**：
   - 支持 **OpenAI 兼容协议**（`/chat/completions`，兼容 OpenAI、DeepSeek、OpenRouter 及本地 Ollama / vLLM / Qwen 等端点）与 **Google Gemini 原生协议**（`:generateContent`）。
   - 启动时自动探测环境变量 `GEMINI_API_KEY` 或 `OPENAI_API_KEY`（及 `OPENAI_BASE_URL`），也可在应用顶部点击 **`AI 配置`** 随时在线修改协议、Base URL、模型名称与密钥。
@@ -56,24 +56,26 @@
   - 离线、未配置密钥或自动化测试环境下，内置量化战术引擎基于 `EMA9/21` 趋势排列、`RSI14` 超买超卖、`ATR14` 波动率定仓、盘口失衡度（`OBI`）及当前账本净敞口（自动检测现货底仓并生成永续合约 Delta 对冲方案），即时生成终末地风格**矿物策略卡（Mineral Action Cards）**。
   - 每张策略卡支持一键 **`填入委托`** 或 **`模拟执行`**（配合全宽斜纹 **`二次确认横幅 ConfirmBand`**）。
 
-### 5. 终末地工业视觉与中英双语系统（`src/endfield_theme.cpp`、`src/i18n.h`）
+### 5. 终末地工业视觉与中英双语系统（`src/ui/theme/`、`src/core/i18n*`）
 - **标志性视觉语言**：信号黄（`#FFFA00`）高对比焦点、矿物灰渐变策略卡（`#E4E5E0 → #D3D4CF`）、单角 `45°` 切角面板、`-45°` 警示斜纹确认横幅，以及 `Noto Sans SC` + `HarmonyOS Sans` + `Consolas` 等宽数字排版。
 - **双语与双主题即时切换**：默认启动为**简体中文（`UiLang::ZhCN`）**，点击顶栏 `中 / EN`（或 `EN` / `中文`）即可零延迟切换全界面文案、状态提示与本地 AI 策略卡语言；点击 `纸白 / 墨黑` 可在深色终端与矿物纸白主题间无缝切换。
 
 ---
 
-## 目录结构
+## 目录结构（四层单向架构）
 
-| 文件 | 职责说明 |
+严格遵循 `app.cpp -> ui/ -> services/ -> engine/ -> core/` 四层单向依赖，OS 头文件（`<windows.h>` / `<winhttp.h>`）仅限 `src/services/**/*_win32.cpp`，所有 `.cpp` 控制在 `<= 800` 行内（详见 [`AGENTS.md`](./AGENTS.md)）：
+
+| 路径 | 职责说明 |
 | :--- | :--- |
-| `src/app.cpp` | 顶栏、4 块 KPI 遥测铭牌、自选列表、K 线工具栏、底部账本工作台、右侧模拟委托单、AI 副驾与弹窗编排 |
-| `src/trade_types.h` | 核心 POD 数据结构、双账本/订单枚举、`UiLang` 语言枚举与价格/数量格式化工具 |
-| `src/i18n.h` | 零开销 Header-Only 中英双语词典（`Trade::Tr` 与 `Trade::I18n` 全模块文案接口） |
-| `src/paper_engine.{h,cpp}` | 双轨模拟账本估值、盘口扫单撮合、限价挂单冻结、止盈止损触发与 JSON 状态持久化 |
-| `src/okx_bridge.{h,cpp}` | OKX CLI 只读白名单同步线程 + OKX v5 公开行情异步 HTTP 轮询器 |
-| `src/chart_canvas.{h,cpp}` | 6 模式丝滑 K 线画布、BOLL/EMA 叠加、K 线形态识别、净值双轨迷你图与盘口深度阶梯 |
-| `src/ai_copilot.{h,cpp}` | OpenAI / Gemini 双协议异步请求、严格 JSON 解析与本地多因子量化策略生成器 |
-| `src/endfield_theme.{h,cpp}` | 终末地深色/浅色双主题定义、字体注册与自定义几何切角/矿物卡片渲染器 |
+| `src/app.cpp` | 薄应用生命周期编排器（`Configure` / `Initialize` / `Begin` / `Build` / `End` / `Shutdown`） |
+| `src/core/` | 核心 POD 类型与格式化工具（`trade_types.h`）及双语词典模块（`i18n.{h,cpp}`、`i18n_zh.cpp`、`i18n_en.cpp`、`i18n_format.cpp`） |
+| `src/engine/` | 纯本地双轨模拟交易引擎：账本与估值（`paper_ledger.cpp`）、盘口扫单撮合与 TP/SL（`paper_matching.cpp`）、技术指标种子（`paper_technicals.cpp`）、JSON 持久化（`paper_storage.cpp`）与核心编排（`paper_engine.{h,cpp}`） |
+| `src/services/okx/` | OKX 只读桥接：Win32 Job Object CLI 只读白名单（`okx_cli_win32.cpp`）、WinHTTP WebSocket 实时行情（`okx_ws_win32.cpp`）、公开 REST 行情/历史分页（`okx_rest_market.cpp`、`okx_rest_candles.cpp`）、纯解析器（`okx_parser.cpp`）与服务协调（`okx_bridge.{h,cpp}`） |
+| `src/services/ai/` | AI 战术副驾：OpenAI / Gemini 双协议异步客户端（`ai_llm_client.cpp`）与本地多因子量化策略引擎（`ai_quant_local.cpp`） |
+| `src/ui/theme/` | 终末地墨黑/纸白双主题定义（`theme_definitions.cpp`）、切角与矿物几何绘制（`theme_geometry.cpp`）及定制控件原语（`theme_widgets.cpp`） |
+| `src/ui/chart/` | 6 模式丝滑 K 线画布（`chart_canvas.{h,cpp}`、`chart_series.cpp`、`chart_indicators.cpp`、`chart_patterns.cpp`、`chart_subpanes.cpp`、`chart_order_lines.cpp`、`chart_render.cpp`、`chart_interaction.cpp`）、净值迷你图（`equity_sparkline.cpp`）与盘口深度阶梯（`orderbook_panel.cpp`） |
+| `src/ui/panels/` | 各工作区面板与共享状态（`ui_state.h`、`app_bar.cpp`、`kpi_strip.cpp`、`watchlist_panel.cpp`、`chart_stage.cpp`、`chart_order_card.cpp`、`blotter_panel.cpp`、`order_ticket.cpp`、`ai_panel.cpp`、`overlays.cpp`、`panel_helpers.cpp`） |
 | `tests/app.test` | LoopUI 自动化端到端回归测试脚本（双账本净值守恒、K 线模式切换、模拟成交、中英与主题切换） |
 
 ---
