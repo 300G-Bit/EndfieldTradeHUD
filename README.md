@@ -1,53 +1,58 @@
-# EndfieldTradeHUD — AI-Assisted OKX Paper Trading Terminal (LoopUI C++20)
+# EndfieldTradeHUD
 
 **English** | [简体中文](./README.zh-CN.md)
 
-Native GPU (`Direct3D 11` + `DirectWrite`) AI-assisted simulated crypto trading dashboard built on **LoopUI**, styled strictly after **`D:\github\EndfieldHUD`** (primary Arknights: Endfield in-game menu reference) and **`arkfield-design-atlas`**. Boots in **Simplified Chinese (`简体中文`)** by default with instant **Chinese / English (`中 / EN`)** bilingual switching and **Ink (`墨黑`) / Mineral Paper (`纸白`)** dual themes.
+A Windows desktop paper-trading terminal for OKX market data built with C++20 and **LoopUI** (`Direct3D 11` + `DirectWrite`). It runs in Simplified Chinese (`简体中文`) by default, with runtime switching between Chinese / English (`中 / EN`) and Ink (`墨黑`) / Paper (`纸白`) themes.
 
-## Key Features
+## Features
 
-- **100% Physical Live-Order Isolation (`SIM-ONLY // ZERO LIVE WRITE`)**:
-  - **OKX Account Read-Only Bridge (`src/services/okx/`)**: Uses local `okx` CLI strictly via a hardcoded compile/runtime read-only allowlist (`auth status`, `account balance-all`, `account positions`, `account fees`) inside a Win32 Job Object (`okx_cli_win32.cpp`) for instant teardown, inspecting live OAuth holdings, swap positions, and fee tiers without ever issuing live trading or transfer calls.
-  - **Native WinHTTP WebSocket Live Stream & 2,048-Bar History (`src/services/okx/`)**: Streams real-time public OKX v5 WebSocket feeds (`okx_ws_win32.cpp`: `/ws/v5/public` & `/ws/v5/business` for `tickers`, `books5`, `candle1m..1D`, `mark-price`, `index-tickers`, `funding-rate` with countdown, and `open-interest`) with automatic REST fallback (`okx_rest_market.cpp`, `okx_rest_candles.cpp`), jump-free pagination up to **2,048 historical bars** (360-bar offline seed), and a **512-symbol OKX SWAP/SPOT catalog** with searchable `+ ADD`, `★ FAV` starring, and persistent custom watchlists.
-  - **Dual Local Paper Ledgers (`src/engine/`)**:
-    1. **`01 / OKX 实盘镜像` (`01 / OKX MIRROR`)**: Clones read-only real OKX holdings & positions into a local shadow ledger to simulate hedges, adds, and TP/SL scenarios safely.
-    2. **`02 / 100K 独立沙盒` (`02 / SANDBOX 100K`)**: Standalone 100,000 USDT virtual capital sandbox (resettable anytime).
-  - **Orderbook-Walk Matching & Risk Engine**: Supports `SPOT` & `SWAP` (`1x–20x`), `MARKET` (VWAP depth walk with real slippage + taker fee) & `LIMIT` (resting maker queue with cash/margin reservation & cancel refund), automatic `TP` / `SL` triggers, liquidation price estimation, and atomic JSON persistence (`%LOCALAPPDATA%/EndfieldTradeHUD/endfield_paper_state.json` including active ledger, `"lang"` preference, positions/orders, and AI endpoint config).
-- **Argus-Grade 6-Mode K-Line Chart & Pattern Recognition (`src/ui/chart/`)**:
-  - **Subpixel Damped Motion & 0% Idle CPU**: Cursor-anchored continuous fractional wheel/pinch zoom, drag pan with flick inertia, exponentially damped Y-axis range transitions, smooth live-price tip & subpixel crosshair hover HUD, sleeping cleanly at 0% idle CPU once animations settle (and respecting OS `ReducedMotion`).
-  - **6 Chart Modes**: `Candlestick` (`蜡烛` / `CNDL`), `HollowCandle` (`空心` / `HLLW`), `HeikinAshi` (`平均K` / `HA`), `OhlcBar` (`美国线` / `OHLC`), `SmoothArea` (`面积` / `AREA`, Fritsch-Carlson monotonic cubic Bezier + layered gradient), and `Baseline` (`基准` / `BASE`).
-  - **Multi-Overlay, Synchronized Sub-Charts & Chart-Direct Trading**: Multi-select main overlays (**`EMA 9/21/55`**, **`MA 20/60/120`**, **`BOLL(20,2)`**, **`VWAP`**, **`SAR`**, **`PAT`** candlestick pattern scanner), stacked synchronized sub-panes (**`VOL`**, **`MACD`**, **`RSI`**, **`KDJ`**, **`ATR`**), `[ - ] [ + ] [ RST ]` zoom (`16..640` bars) + **`MAX / RESTORE`** chart expansion, and default-on **Right-Click / `Space` chart-direct order entry** with live draggable draft, open limit order (`AmendSimOrder`), and position `TP`/`SL` (`UpdatePositionTpSl`) price lines.
-- **OpenAI / Gemini Dual-Protocol AI Tactical Copilot (`src/services/ai/`)**:
-  - Supports **OpenAI-compatible** (`/chat/completions`, OpenAI / DeepSeek / OpenRouter / local Ollama & vLLM) and **Google Gemini Native** (`:generateContent`) endpoints, auto-detecting `GEMINI_API_KEY` or `OPENAI_API_KEY` and editable live via **`AI 配置` (`AI CONFIG`)**.
-  - Includes an instant **Bilingual Local Multi-Factor Quant Tactical Engine** (`EMA9/21` + `RSI14` + `ATR14` stop sizing + Orderbook Imbalance + portfolio delta-hedge detection) producing Endfield **Mineral Action Cards** in institutional Simplified Chinese or English with 1-click **`填入委托` (`FILL TICKET`)** and **`模拟执行` (`SIM EXECUTE`)**.
-- **Endfield Visual System & Bilingual Localization (`src/ui/theme/`, `src/core/i18n*`)**:
-  - Authored Signal Yellow (`#FFFA00` / `#FFFC6B` / `#E9CF12`), mineral cards (`#E4E5E0 → #D3D4CF`), single-corner `45°` chamfers, `-45°` diagonal hatches, `Noto Sans SC` + `HarmonyOS Sans` + `Consolas` tabular typography, tactile micro-motion, full-width `ConfirmBand`, instant `中 / EN` localization (`UiLang::ZhCN` default), and `INK` / `PAPER` dual-theme switching.
+- **Local-Only Simulation (`SIM-ONLY // ZERO LIVE WRITE`)**
+  - **Read-Only OKX Account Bridge (`src/services/okx/`)**: Supports two read-only authentication paths from Settings -> OKX Account:
+    1. **In-App Read-Only API Key (`okx_api_win32.cpp`)**: Signs strictly read-only `GET` requests (`/api/v5/asset/asset-valuation`, `/api/v5/account/balance`, `/api/v5/asset/balances`, `/api/v5/account/positions`, `/api/v5/account/trade-fee`) using native Windows `BCrypt` HMAC-SHA256 + `WinHTTP` against the selected regional endpoint (`Global` / `EEA` / `US` / `TR`), with credentials encrypted at rest via Windows DPAPI (`%LOCALAPPDATA%/EndfieldTradeHUD/okx_api_cred.bin`).
+    2. **In-App OKX CLI Browser OAuth (`okx_cli_win32.cpp`)**: Initiates `okx auth login --manual --site <global|eea|us|tr>` directly from Settings and runs read-only CLI queries (`auth status`, `account balance-all`, `account positions`, `account fees`) inside a Win32 Job Object so child processes terminate cleanly on exit.
+    No live order placement, cancellation, leverage mutation, or fund transfer calls exist in the codebase.
+  - **Public Market Data Feeds & Full Catalog (`src/services/okx/`)**: Connects to public OKX v5 WebSocket channels (`okx_ws_win32.cpp`: `/ws/v5/public` and `/ws/v5/business` for `tickers`, `books5`, `candle1m..1D`, `mark-price`, `index-tickers`, `funding-rate`, and `open-interest`) with REST fallback (`okx_rest_market.cpp`, `okx_rest_candles.cpp`). Supports historical candle pagination up to 2,048 bars (360-bar offline seed) and indexes up to 2,048 live OKX USDT `SWAP`/`SPOT` instruments including US stock tokens (`instCategory=3`) and metals, with category filters (`US Stock` / `SWAP` / `SPOT`) and Chinese/English ticker alias search.
+- **Simulation Mode & Live Account Mode (`src/engine/`)**
+  - **Simulation Mode (Custom Capital)**: Local paper ledger with arbitrary user-configurable initial USDT capital (adjustable and resettable anytime in Settings).
+  - **Live Mode (Read-Only Shell)**: Displays connected OKX live balances and positions in read-only mode; live order routing is deferred to a dedicated risk-guarded phase.
+  - **Orderbook Matching & Risk**: Supports `SPOT` and `SWAP` (`1x–20x`), `MARKET` orders (L2 orderbook VWAP walk with slippage and taker fee), `LIMIT` orders (resting queue with cash/margin reservation and refund on cancel), `TP`/`SL` triggers, estimated liquidation price, and JSON state persistence (`%LOCALAPPDATA%/EndfieldTradeHUD/endfield_paper_state.json`).
+- **K-Line Chart, OrderBook & Chart-Direct Trading (`src/ui/chart/`)**
+  - **6 Chart Modes**: `Candlestick` (`CNDL`), `HollowCandle` (`HLLW`), `HeikinAshi` (`HA`), `OhlcBar` (`OHLC`), `SmoothArea` (`AREA`, monotone cubic spline), and `Baseline` (`BASE`).
+  - **Visible High/Low Callouts & Redraw Discipline**: Annotates the visible highest and lowest candle prices for the active timeframe, with cursor-anchored zoom (`16..640` bars), drag pan with inertia, damped Y-axis transitions, crosshair hover readout, and `MAX / RESTORE` chart expansion. Redraw requests stop once transitions converge, and OS `ReducedMotion` is respected.
+  - **Overlays & Sub-Panes**: Main overlays (`EMA 9/21/55`, `MA 20/60/120`, `BOLL(20,2)`, `VWAP`, `SAR`) and synchronized sub-panes (`VOL`, `MACD`, `RSI`, `KDJ`, `ATR`).
+  - **Chart-Direct Orders & OrderBook Telemetry**: Right-click or press `Space` on the chart (or click an orderbook depth level) to open a floating order card with draggable draft, open limit (`AmendSimOrder`), and position `TP`/`SL` (`UpdatePositionTpSl`) price lines. The side order ticket rail is off by default and toggleable in Settings. Enlarged 24h market telemetry sits directly below the orderbook.
+- **Full-Page Settings, Theme & Localization (`src/ui/panels/settings_page.cpp`, `settings_okx.cpp`, `src/ui/theme/`, `src/core/i18n*`)**
+  - Minimal top bar (`SIM / LIVE` mode switch + `SETTINGS` / `BACK` toggle) paired with a centered 4-category full-page Settings view (`Appearance`, `Simulation`, `OKX Account`, `Chart & Trade`).
+  - Dark (`Ink`) and Light (`Paper`) themes with runtime Chinese / English switching across all UI surfaces.
 
 ## Architecture & Directory Layout
 
-Strictly layered downward dependencies (`app.cpp -> ui/ -> services/ -> engine/ -> core/`), with OS headers (`<windows.h>`, `<winhttp.h>`) isolated to `src/services/**/*_win32.cpp` and every `.cpp` capped at `<= 800` lines (see [`AGENTS.md`](./AGENTS.md)):
+Source files follow a four-layer downward dependency order (`app.cpp -> ui/ -> services/ -> engine/ -> core/`). Win32/WinHTTP headers are isolated to `src/services/**/*_win32.cpp`, and each `.cpp` file is kept within `<= 800` lines (see [`AGENTS.md`](./AGENTS.md)):
 
 | Path | Responsibility |
 | :--- | :--- |
-| `src/app.cpp` | Thin LoopUI lifecycle orchestrator (`Configure` / `Initialize` / `Begin` / `Build` / `End` / `Shutdown`) |
-| `src/core/` | Core POD types & formatters (`trade_types.h`) and compiled bilingual localization (`i18n.{h,cpp}`, `i18n_en.cpp`, `i18n_zh.cpp`, `i18n_format.cpp`) |
-| `src/engine/` | Pure local paper-trading engine (`paper_engine.{h,cpp}`, `paper_ledger.cpp`, `paper_matching.cpp`, `paper_technicals.cpp`, `paper_storage.cpp`) |
-| `src/services/okx/` | Read-only OKX bridge: Win32 Job Object CLI allowlist (`okx_cli_win32.cpp`), WinHTTP WS stream (`okx_ws_win32.cpp`), public REST market/candles (`okx_rest_*.cpp`), pure JSON parsers (`okx_parser.cpp`), and coordinator (`okx_bridge.{h,cpp}`) |
-| `src/services/ai/` | AI tactical copilot: OpenAI/Gemini HTTP client (`ai_llm_client.cpp`) and local multi-factor quant engine (`ai_quant_local.cpp`) |
-| `src/ui/theme/` | Endfield Ink/Paper themes (`theme_definitions.cpp`), chamfer/mineral geometry (`theme_geometry.cpp`), and custom controls (`theme_widgets.cpp`) |
-| `src/ui/chart/` | 6-mode K-line canvas (`chart_canvas.{h,cpp}`, `chart_series.cpp`, `chart_indicators.cpp`, `chart_patterns.cpp`, `chart_subpanes.cpp`, `chart_order_lines.cpp`, `chart_render.cpp`, `chart_interaction.cpp`), equity sparkline (`equity_sparkline.cpp`), and orderbook (`orderbook_panel.cpp`) |
-| `src/ui/panels/` | Workspace panels & state (`ui_state.h`, `app_bar.cpp`, `kpi_strip.cpp`, `watchlist_panel.cpp`, `chart_stage.cpp`, `chart_order_card.cpp`, `blotter_panel.cpp`, `order_ticket.cpp`, `ai_panel.cpp`, `overlays.cpp`, `panel_helpers.cpp`) |
-| `tests/app.test` | LoopUI automated end-to-end regression suite (dual-ledger conservation, K-line modes, chart trading, bilingual & theme switching) |
+| `src/app.cpp` | LoopUI lifecycle entrypoints (`Configure` / `Initialize` / `Begin` / `Build` / `End` / `Shutdown`) |
+| `src/core/` | POD types & formatters (`trade_types.h`) and bilingual string tables (`i18n.{h,cpp}`, `i18n_en.cpp`, `i18n_zh.cpp`, `i18n_format.cpp`) |
+| `src/engine/` | Local paper-trading engine (`paper_engine.{h,cpp}`, `paper_ledger.cpp`, `paper_matching.cpp`, `paper_technicals.cpp`, `paper_storage.cpp`) |
+| `src/services/okx/` | Read-only OKX bridge: Win32 DPAPI + BCrypt API Key client (`okx_api_win32.cpp`), Win32 Job Object CLI/OAuth runner (`okx_cli_win32.cpp`), WinHTTP WebSocket client (`okx_ws_win32.cpp`), public REST clients (`okx_rest_market.cpp`, `okx_rest_candles.cpp`), JSON parsers (`okx_parser.cpp`), and coordinator (`okx_bridge.{h,cpp}`) |
+| `src/ui/theme/` | Ink/Paper theme definitions (`theme_definitions.cpp`), chamfer/card geometry (`theme_geometry.cpp`), and custom widgets (`theme_widgets.cpp`) |
+| `src/ui/chart/` | K-line canvas (`chart_canvas.{h,cpp}`, `chart_series.cpp`, `chart_indicators.cpp`, `chart_subpanes.cpp`, `chart_order_lines.cpp`, `chart_render.cpp`, `chart_interaction.cpp`), equity sparkline (`equity_sparkline.cpp`), and orderbook (`orderbook_panel.cpp`) |
+| `src/ui/panels/` | UI panels & full-page Settings (`ui_state.h`, `app_bar.cpp`, `kpi_strip.cpp`, `watchlist_panel.cpp`, `chart_stage.cpp`, `chart_order_card.cpp`, `blotter_panel.cpp`, `order_ticket.cpp`, `settings_page.cpp`, `settings_okx.cpp`, `overlays.cpp`, `panel_helpers.cpp`) |
+| `tests/app.test` | LoopUI automated regression test script |
 
-## Quick Run & Agent Automation
+## Build & Run
 
 ```powershell
-# Launch standalone native Release window:
+# Build (if needed) and launch standalone Release executable:
 .\run.ps1
 
-# Run automated LoopUI CLI regression tests:
+# Run automated LoopUI regression tests:
 loopui test
 
-# Start offscreen with live agent viewer window:
+# Start offscreen session with LoopUI viewer window:
 .\run.ps1 -DebugView
+
+# Manually rebuild standalone Release executable:
+loopui stop
+loopui build --config Release
 ```

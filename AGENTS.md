@@ -1,6 +1,6 @@
 # EndfieldTradeHUD — Engineering & Agent Guidelines
 
-EndfieldTradeHUD is a native C++20 (`Direct3D 11` + `DirectWrite`) AI-assisted OKX paper trading terminal built on **LoopUI**.
+EndfieldTradeHUD is a native C++20 (`Direct3D 11` + `DirectWrite`) OKX paper trading terminal built on **LoopUI**.
 Its local SDK path lives in `loopui.json`. Make application changes under `src/` and `tests/`, not inside the SDK.
 
 ---
@@ -8,12 +8,21 @@ Its local SDK path lives in `loopui.json`. Make application changes under `src/`
 ## 1. Hard Safety Invariant (`SIM-ONLY // ZERO LIVE WRITE`)
 
 - **Physical Live-Order Isolation**: This application is strictly a **local paper-trading simulator**. Never add live trading, order placement/cancellation, leverage mutation, or fund transfer calls against OKX or any exchange.
-- **Read-Only OKX CLI Allowlist**: Subprocess calls to `okx` are restricted by a compile/runtime allowlist to read-only inspection only:
-  - `auth status --json`
-  - `account balance-all --json`
-  - `account positions --json`
-  - `account fees --instType SPOT --json`
-  - `account fees --instType SWAP --json`
+- **Read-Only OKX CLI & REST API Allowlists**:
+  - Subprocess calls to `okx` (`okx_cli_win32.cpp`) are restricted by a compile/runtime allowlist to read-only inspection and browser OAuth device login only:
+    - `auth status --json`
+    - `auth login --manual --site <global|eea|us|tr>`
+    - `account balance-all --json`
+    - `account positions --json`
+    - `account fees --instType SPOT --json`
+    - `account fees --instType SWAP --json`
+  - Signed OKX API Key calls (`okx_api_win32.cpp`, DPAPI-encrypted at rest) are restricted to strictly read-only `GET` paths only:
+    - `/api/v5/asset/asset-valuation?ccy=USDT`
+    - `/api/v5/account/balance`
+    - `/api/v5/asset/balances`
+    - `/api/v5/account/positions`
+    - `/api/v5/account/trade-fee?instType=SPOT`
+    - `/api/v5/account/trade-fee?instType=SWAP`
 - All public market feeds (WebSocket `/ws/v5/public`, `/ws/v5/business`, REST `/api/v5/market/*`, `/api/v5/public/*`) are strictly read-only.
 
 ---
@@ -26,7 +35,7 @@ Follow LoopUI's strict downward layering (`app.cpp` -> `ui/` -> `services/` -> `
 src/
 ├── core/        # Pure POD types, math/formatters, i18n (.h + .cpp); zero UI/network/OS deps
 ├── engine/      # Pure paper-trading ledger, matching, risk, technicals, persistence; zero UI/network deps
-├── services/    # External I/O & platform backends (okx/, ai/); OS headers isolated to *_win32.cpp
+├── services/    # External I/O & platform backends (okx/); OS headers isolated to *_win32.cpp
 ├── ui/          # Endfield theme (theme/), charts/orderbook (chart/), UI panels (panels/)
 └── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~250-350 lines)
 ```
@@ -40,7 +49,7 @@ src/
 3. **File-Size Budget & Modular Discipline**:
    - **Target size**: `300-600` lines per `.cpp` file.
    - **Hard cap**: `<= 800` lines for every `.cpp` file (`src/app.cpp <= 400` lines).
-   - **Decomposed 4-layer baseline**: All legacy root monoliths (`chart_canvas.cpp`, `okx_bridge.cpp`, `app.cpp`, `paper_engine.cpp`, `i18n.h`, `endfield_theme.cpp`) have been fully decomposed into `src/core/`, `src/engine/`, `src/services/{okx,ai}/`, `src/ui/{theme,chart,panels}/`, and thin `src/app.cpp`, using canonical `src/`-rooted `#include` paths. Do not reintroduce monoliths — split new capabilities into focused modules within the owning layer.
+   - **Decomposed 4-layer baseline**: All legacy root monoliths (`chart_canvas.cpp`, `okx_bridge.cpp`, `app.cpp`, `paper_engine.cpp`, `i18n.h`, `endfield_theme.cpp`) have been fully decomposed into `src/core/`, `src/engine/`, `src/services/okx/`, `src/ui/{theme,chart,panels}/`, and thin `src/app.cpp`, using canonical `src/`-rooted `#include` paths. Do not reintroduce monoliths — split new capabilities into focused modules within the owning layer.
 
 ---
 
@@ -98,7 +107,9 @@ loopui stop                                # 1. Stop any active session on Windo
 loopui test                                # 2. Build Debug + run all tests in tests/*.test
 loopui start --no-build --size 1480x920    # 3. Spot-check layout diagnostics in both themes
 loopui query --diagnostics                 #    Must return []
-loopui click btn_toggle_theme --wait
+loopui click btn_open_settings --wait
+loopui click btn_set_theme_light --wait
+loopui click btn_open_settings --wait
 loopui query --diagnostics                 #    Must return []
 loopui stop                                # 4. Always stop when done
 loopui build --config Release              # 5. Build clean Release (no harness, LOOPUI_RELEASE_HARNESS=OFF)
