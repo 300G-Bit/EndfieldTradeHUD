@@ -30,7 +30,6 @@ namespace Trade::Charts::Internal
         out->KdjD = SArena_PushArray<f64>(arena, totalBars);
         out->KdjJ = SArena_PushArray<f64>(arena, totalBars);
         out->Atr14 = SArena_PushArray<f64>(arena, totalBars);
-        out->Patterns = SArena_PushArray<CandlePattern>(arena, totalBars);
 
         if (totalBars == 0) return;
 
@@ -202,8 +201,6 @@ namespace Trade::Charts::Internal
             out->SarVal[i] = sarCur;
             out->SarBull[i] = sarBull ? 1u : 0u;
         }
-
-        DetectCandlestickPatterns(bars, totalBars, out->Patterns);
     }
 
     void DrawBollingerOverlay(const ChartPlotFrame& f, const f32* dxs, u32 dCount)

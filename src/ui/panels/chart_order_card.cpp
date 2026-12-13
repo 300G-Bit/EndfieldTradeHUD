@@ -316,6 +316,7 @@ namespace Trade::Panels
                 UI::BeginButton(S("chart_ord_submit"), UI::ButtonOptions{}
                                                            .FlexGrow(1)
                                                            .Height(UI::SizePixels(28))
+                                                           .Border(UI::Border(0))
                                                            .JustifyContent(UI::JustifyContent::Center)
                                                            .AlignItems(UI::AlignItems::Center)
                                                            .KeyboardFocusable(false)

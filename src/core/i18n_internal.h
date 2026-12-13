@@ -5,63 +5,66 @@ namespace Trade::I18nDetail
 {
     struct StringTable
     {
-        // 1. Top Industrial AppBar
+        // 1. Minimal Top AppBar
         const SChar* BrandTitle;
-        const SChar* SimGuardBadge;
-        const SChar* LedgerMirror;
-        const SChar* LedgerSandbox;
-        const SChar* SyncOkxSyncing;
-        const SChar* SyncOkxIdle;
-        const SChar* CloneMirrorBtn;
-        const SChar* ResetSandboxBtn;
-        const SChar* AiConfigBtn;
-        const SChar* ThemeTogglePaper;
-        const SChar* ThemeToggleInk;
-        const SChar* LangToggleBtn;
-        const SChar* LangSwitchTarget;
-        const SChar* QuantMirrorNote;
-        const SChar* QuantSandboxNote;
+        const SChar* ModeSimBtn;
+        const SChar* ModeLiveBtn;
+        const SChar* SettingsBtn;
+        const SChar* SettingsBackBtn;
 
         // 2. Top KPI Telemetry StatPlates
         const SChar* KpiEquityTitle;
         const SChar* KpiCashTitle;
         const SChar* KpiUpnlTitle;
         const SChar* KpiRpnlTitle;
+        const SChar* KpiLiveNetTitle;
+        const SChar* KpiLiveTradeTitle;
+        const SChar* KpiLiveFundTitle;
+        const SChar* KpiLivePosTitle;
 
-        // 3. Left Rail: Watchlist & Read-Only OKX Bridge Status
+        // 3. Left Rail: Watchlist
         const SChar* WatchLead;
         const SChar* WatchTitle;
         const SChar* WatchFilterAll;
+        const SChar* WatchFilterStock;
         const SChar* WatchFilterSwap;
         const SChar* WatchFilterSpot;
         const SChar* InstPerp;
         const SChar* InstSwap;
         const SChar* InstSpot;
-        const SChar* OkxStatusSynced;
-        const SChar* OkxStatusSeed;
+        const SChar* CatUsStock;
+        const SChar* CatMetals;
+        const SChar* CatCommodity;
+        const SChar* CatForex;
+        const SChar* CatBonds;
 
-        // 4. Chart Toolbar (6 Modes + Overlays)
+        // 4. Chart Toolbar
         const SChar* ChartModes[6];
         const SChar* ChartOverlayEma;
         const SChar* ChartOverlayBoll;
-        const SChar* ChartOverlayPat;
-        const SChar* ChartModeGroup;
-        const SChar* ChartIndGroup;
-        const SChar* ChartTfGroup;
+        const SChar* SubChartGroup;
+        const SChar* SubChartVol;
+        const SChar* ZoomResetBtn;
+        const SChar* ChartExpandRestore;
+        const SChar* ChartExpandMax;
+        const SChar* HistoryLoadingPill;
 
-        // 5. OrderBook Panel Labels
-        const SChar* OrderBookLead;
-        const SChar* OrderBookTitle;
-        const SChar* OrderBookPriceCol;
-        const SChar* OrderBookSizeCol;
-        const SChar* OrderBookSpread;
-        const SChar* OrderBookImbalance;
+        // 5. Stream & 24h Market Telemetry
+        const SChar* StreamModeWsLive;
+        const SChar* StreamModeRestPoll;
+        const SChar* StreamModeSimFeed;
+        const SChar* TelemetryHigh24h;
+        const SChar* TelemetryLow24h;
+        const SChar* TelemetryVolUsd24h;
+        const SChar* TelemetryFunding;
+        const SChar* TelemetryOpenInterest;
+        const SChar* TelemetryMarkIndex;
 
         // 6. Blotter Tabs, Empty States & Row Labels
         const SChar* EmptyPositions;
         const SChar* EmptyOrders;
         const SChar* EmptyFills;
-        const SChar* EmptyRealOkxHint;
+        const SChar* EmptyLiveAccountHint;
         const SChar* PosDirSpot;
         const SChar* PosDirLong;
         const SChar* PosDirShort;
@@ -73,11 +76,10 @@ namespace Trade::I18nDetail
         const SChar* OrdTypeLimitFull;
         const SChar* OrderSourceTpSl;
         const SChar* OrderSourceManual;
-        const SChar* MirrorSuffix;
         const SChar* MktCloseBtn;
         const SChar* CancelOrderBtn;
 
-        // 7. Right Rail: Simulated Order Ticket
+        // 7. Optional Right Rail: Order Ticket
         const SChar* TicketLead;
         const SChar* TicketTitle;
         const SChar* TicketBuySwap;
@@ -92,63 +94,20 @@ namespace Trade::I18nDetail
         const SChar* TicketSlLabel;
         const SChar* TicketConfirmBandChk;
 
-        // 8. Right Rail: AI Tactical Copilot
-        const SChar* AiLead;
-        const SChar* AiTitle;
-        const SChar* AiProtocolQuant;
-        const SChar* AiPromptPlaceholder;
-        const SChar* AiAnalyzeIdle;
-        const SChar* AiFillTicketBtn;
-        const SChar* AiSimExecuteBtn;
-
-        // 9. Endfield ConfirmBand Overlay
+        // 8. Endfield ConfirmBand Overlay
         const SChar* ConfirmCancelBtn;
         const SChar* ConfirmAcceptBtn;
 
-        // 10. AI Config Modal
-        const SChar* AiModalTitle;
-        const SChar* AiModalProtoLabel;
-        const SChar* AiModalProtoOpenAi;
-        const SChar* AiModalProtoGemini;
-        const SChar* AiModalProtoLocalQuant;
-        const SChar* AiModalBaseUrlLabel;
-        const SChar* AiModalModelLabel;
-        const SChar* AiModalApiKeyLabel;
-        const SChar* AiModalCancelBtn;
-        const SChar* AiModalSaveBtn;
-
-        // 11. v3 Main Overlays, Multi-Pane Sub-Charts, Zoom & Expand Controls
-        const SChar* SubChartGroup;
-        const SChar* SubChartVol;
-        const SChar* ZoomResetBtn;
-        const SChar* ChartExpandRestore;
-        const SChar* ChartExpandMax;
-        const SChar* HistoryLoadingPill;
-
-        // 12. v3 Live Stream Badge & Rich 24h / Derivatives Telemetry
-        const SChar* StreamModeWsLive;
-        const SChar* StreamModeRestPoll;
-        const SChar* StreamModeSimFeed;
-        const SChar* TelemetryHigh24h;
-        const SChar* TelemetryLow24h;
-        const SChar* TelemetryVolBase24h;
-        const SChar* TelemetryVolUsd24h;
-        const SChar* TelemetryFunding;
-        const SChar* TelemetryCountdown;
-        const SChar* TelemetryOpenInterest;
-        const SChar* TelemetryMarkIndex;
-
-        // 13. v3 Watchlist Favorites, Search & Catalog Add Modal
+        // 9. Watchlist Favorites & Catalog
         const SChar* WatchFilterFav;
         const SChar* WatchAddBtn;
         const SChar* WatchSearchPlaceholder;
-        const SChar* WatchAddModalTitle;
         const SChar* WatchRemoveBtn;
         const SChar* WatchAddedBadge;
         const SChar* WatchAddActionBtn;
         const SChar* WatchEmptyFavHint;
 
-        // 14. v3 Chart-Direct Order Entry Card (Right-Click / Space) & Handles
+        // 10. Chart-Direct Order Entry Card
         const SChar* ChartOrderCardTitle;
         const SChar* ChartOrderHintTag;
         const SChar* ChartOrderBuySwap;
@@ -161,9 +120,44 @@ namespace Trade::I18nDetail
         const SChar* ChartOrderQty;
         const SChar* ChartOrderTp;
         const SChar* ChartOrderSl;
-        const SChar* ChartOrderRr;
         const SChar* ChartOrderSubmit;
         const SChar* ChartOrderCancel;
+
+        // 11. Full-Page Settings
+        const SChar* SettingsTitle;
+        const SChar* SettingsTabGeneral;
+        const SChar* SettingsTabSim;
+        const SChar* SettingsTabLive;
+        const SChar* SettingsTabChart;
+        const SChar* SettingsThemeLabel;
+        const SChar* SettingsThemeDesc;
+        const SChar* SettingsThemeDark;
+        const SChar* SettingsThemeLight;
+        const SChar* SettingsLangLabel;
+        const SChar* SettingsLangDesc;
+        const SChar* SettingsLangZh;
+        const SChar* SettingsLangEn;
+        const SChar* SettingsLayoutLabel;
+        const SChar* SettingsShowRightRailChk;
+        const SChar* SettingsShowRightRailDesc;
+        const SChar* SettingsConfirmBandChk;
+        const SChar* SettingsConfirmBandDesc;
+        const SChar* SettingsSimCapitalLabel;
+        const SChar* SettingsSimApplyBtn;
+        const SChar* SettingsSimHint;
+        const SChar* SettingsLiveStatusLabel;
+        const SChar* SettingsLiveCheckIdle;
+        const SChar* SettingsLiveCheckBusy;
+        const SChar* SettingsLiveNotice;
+        const SChar* SettingsChartExtremesChk;
+        const SChar* SettingsChartExtremesDesc;
+        const SChar* SettingsChartPosLinesChk;
+        const SChar* SettingsChartPosLinesDesc;
+        const SChar* SettingsChartCrosshairChk;
+        const SChar* SettingsChartCrosshairDesc;
+        const SChar* SettingsChartModeLabel;
+        const SChar* SettingsChartModeDesc;
+        const SChar* SettingsCloseBtn;
     };
 
     static_assert(__is_trivially_destructible(StringTable), "StringTable must stay trivially destructible");

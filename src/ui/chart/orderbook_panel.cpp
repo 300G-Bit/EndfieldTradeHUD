@@ -110,7 +110,8 @@ namespace Trade::Charts
         const InstrumentSpec& spec = eng->Instruments[instIdx];
         const OrderBookSnapshot& book = eng->Books[instIdx];
 
-        const u32 levels = 7;
+        // 5 live depth levels match OKX /ws/v5/public books5 stream 1:1 and leave clean breathing room for 24h stats below
+        const u32 levels = 5;
         const u32 askShow = book.AskCount < levels ? book.AskCount : levels;
         const u32 bidShow = book.BidCount < levels ? book.BidCount : levels;
         const f64 maxCum =
@@ -154,11 +155,12 @@ namespace Trade::Charts
         const SChar* labelFont = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
 
         UI::BeginContainer(id, UI::ElementOptions{}
-                                   .Width(UI::SizePixels(216))
-                                   .Height(UI::SizeFill())
+                                   .Width(UI::SizeFill())
+                                   .FlexGrow(1)
+                                   .MinHeight(UI::SizePixels(0))
                                    .Column()
                                    .Gap(2)
-                                   .Padding(UI::Padding(6))
+                                   .Padding(UI::Padding(6, 8))
                                    .BackgroundColor(Endfield::WellBg())
                                    .Border(UI::Border(1))
                                    .BorderColor(Endfield::RingColor()));

@@ -1,7 +1,5 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
-#include "services/okx/okx_bridge.h"
-#include "services/ai/ai_copilot.h"
 #include "ui/theme/endfield_theme.h"
 
 namespace Trade::Panels
@@ -15,127 +13,111 @@ namespace Trade::Panels
         {
             Endfield::DrawTriStrip(el->Geometry.BorderRect);
         }
+
+        void RenderAppBarAccentEdge(UI::Element* el)
+        {
+            const Rect32 r = el->Geometry.BorderRect;
+            Renderer::FillRect(r, Endfield::AppBarBg());
+            Renderer::FillRect({r.Left, r.Bottom - 1, r.Right, r.Bottom}, Endfield::RingColor());
+        }
     } // namespace
 
     // =========================================================================
-    // 1. Top Industrial AppBar
+    // 1. Minimal Industrial Top AppBar
+    //    Left: Brand + SIM/LIVE switcher | Center: Native Drag Gap | Right: Settings
     // =========================================================================
     void BuildTopAppBar(AppState* state)
     {
         const Trade::UiLang lang = state->Engine.Language;
+        const bool isSim = (state->Engine.Mode == Trade::TradingMode::Sim);
 
-        UI::BeginAppBar(
-            S("app_bar"),
-            UI::AppBarOptions{}.BackgroundColor(Endfield::AppBarBg()).Border(UI::Border(0, 0, 1, 0)).BorderColor(Endfield::RingColor()));
+        UI::BeginAppBar(S("app_bar"), UI::AppBarOptions{}
+                                          .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                          .PixelSnapping(false)
+                                          .RenderBackground(RenderAppBarAccentEdge));
         {
-            UI::BeginContainer(S("bar_inner"), UI::ElementOptions{}
-                                                   .Width(UI::SizeFill())
-                                                   .Height(UI::SizeFill())
-                                                   .Row()
-                                                   .AlignItems(UI::AlignItems::Center)
-                                                   .Gap(6)
-                                                   .Padding(UI::Padding(0, 10)));
+            // Left cluster: Brand identity + structural divider + SIM/LIVE mode switcher
+            UI::BeginContainer(S("bar_left"),
+                               UI::ElementOptions{}.FlexShrink(0).Height(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(10));
             {
-                // Signature Endfield 3-band hardware strip + localized brand title
-                UI::MakeElement(
-                    S("tri_strip"),
-                    UI::ElementOptions{}.Width(UI::SizePixels(5)).Height(UI::SizePixels(18)).RenderForeground(RenderTriStripLogo));
-
-                const SChar* brandTxt = I18n::BrandTitle(lang);
-                UI::Text(S("brand"), FrameText(brandTxt),
-                         UI::TextOptions{}
-                             .FontSize(13)
-                             .Bold()
-                             .FontFamily(Endfield::FontForText(brandTxt, false))
-                             .FontColor(Endfield::TitleText())
-                             .TextWrap(UI::TextWrap::NoWrap));
-
-                UI::Badge(S("paper_guard"), FrameText(I18n::SimGuardBadge(lang)), UI::BadgeOptions{}.Small().Accent());
-
-                // Dual Ledger Switcher: 01 MIRROR vs 02 SANDBOX
-                const bool isMirror = state->Engine.ActiveLedger == Trade::LedgerKind::Mirror;
-                if (BuildToolbarPill(S("btn_ledger_mirror"), I18n::LedgerMirror(lang), isMirror, false, 24, 9, 11))
+                UI::BeginContainer(S("brand_cluster"), UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(7));
                 {
-                    state->Engine.ActiveLedger = Trade::LedgerKind::Mirror;
-                    Trade::Ai::RunLocalQuantAnalysis(&state->Engine, I18n::QuantMirrorNote(lang));
-                    Trade::SaveEngineState(&state->Engine);
+                    UI::MakeElement(
+                        S("tri_strip"),
+                        UI::ElementOptions{}.Width(UI::SizePixels(4)).Height(UI::SizePixels(16)).RenderForeground(RenderTriStripLogo));
+
+                    const SChar* brandTxt = I18n::BrandTitle(lang);
+                    UI::Text(S("brand"), FrameText(brandTxt),
+                             UI::TextOptions{}
+                                 .FontSize(13)
+                                 .Bold()
+                                 .FontFamily(Endfield::FontForText(brandTxt, false))
+                                 .FontColor(Endfield::TitleText())
+                                 .TextWrap(UI::TextWrap::NoWrap));
                 }
-                if (BuildToolbarPill(S("btn_ledger_sandbox"), I18n::LedgerSandbox(lang), !isMirror, false, 24, 9, 11))
-                {
-                    state->Engine.ActiveLedger = Trade::LedgerKind::Sandbox;
-                    Trade::Ai::RunLocalQuantAnalysis(&state->Engine, I18n::QuantSandboxNote(lang));
-                    Trade::SaveEngineState(&state->Engine);
-                }
+                UI::EndContainer();
 
-                // Spacer drag area
-                UI::Element& dragSpacer =
-                    UI::MakeElement(S("drag_spacer"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(6)).Height(UI::SizeFill()));
-                UI::AppBarDragArea(dragSpacer.ID);
+                UI::MakeElement(S("bar_sep"), UI::ElementOptions{}
+                                                  .FlexShrink(0)
+                                                  .Width(UI::SizePixels(1))
+                                                  .Height(UI::SizePixels(14))
+                                                  .BackgroundColor(Endfield::RingColor()));
 
-                // OKX Read-Only Sync & Ledger Actions
-                const bool syncing = Trade::Bridge::IsOkxSyncInFlight();
-                if (UI::Button(S("btn_sync_okx"), FrameText(I18n::SyncOkxBtn(lang, syncing)),
-                               UI::ButtonOptions{}
-                                   .Small()
-                                   .Outline()
-                                   .KeyboardFocusable(false)
-                                   .Leading(UI::ButtonAffix{}.Icon(Icons::Id::Sync))
-                                   .Disabled(syncing))
-                        .Activated())
+                UI::BeginContainer(S("mode_switch"), UI::ElementOptions{}
+                                                         .FlexShrink(0)
+                                                         .Row()
+                                                         .AlignItems(UI::AlignItems::Center)
+                                                         .Gap(3)
+                                                         .Padding(UI::Padding(2))
+                                                         .BackgroundColor(Endfield::WellBg())
+                                                         .Border(UI::Border(1))
+                                                         .BorderColor(Endfield::SubtleRingColor()));
                 {
-                    Trade::Bridge::RequestOkxCliReadOnlySync(&state->Engine, false);
-                }
-
-                if (UI::Button(S("btn_clone_mirror"), FrameText(I18n::CloneMirrorBtn(lang)),
-                               UI::ButtonOptions{}.Small().Secondary().KeyboardFocusable(false).Disabled(syncing))
-                        .Activated())
-                {
-                    if (state->Engine.RealOkx.Synced)
-                        Trade::CloneRealAccountToMirror(&state->Engine, NowSeconds());
-                    else
-                        Trade::Bridge::RequestOkxCliReadOnlySync(&state->Engine, true);
-                    state->Engine.ActiveLedger = Trade::LedgerKind::Mirror;
-                }
-
-                if (!isMirror)
-                {
-                    if (UI::Button(S("btn_reset_sandbox"), FrameText(I18n::ResetSandboxBtn(lang)),
-                                   UI::ButtonOptions{}.Small().Ghost().KeyboardFocusable(false))
-                            .Activated())
+                    if (BuildToolbarPill(S("btn_mode_sim"), I18n::ModeSimBtn(lang), isSim && !state->SettingsOpen, false, 22, 12, 11))
                     {
-                        Trade::ResetSandboxLedger(&state->Engine, 100000.0, NowSeconds());
+                        state->SettingsOpen = false;
+                        if (!isSim)
+                        {
+                            state->Engine.Mode = Trade::TradingMode::Sim;
+                            state->BlotterTab = 0;
+                            Trade::SaveEngineState(&state->Engine);
+                        }
+                    }
+                    if (BuildToolbarPill(S("btn_mode_live"), I18n::ModeLiveBtn(lang), !isSim && !state->SettingsOpen, true, 22, 12, 11))
+                    {
+                        state->SettingsOpen = false;
+                        if (isSim)
+                        {
+                            state->Engine.Mode = Trade::TradingMode::Live;
+                            state->BlotterTab = 0;
+                            Trade::SaveEngineState(&state->Engine);
+                        }
                     }
                 }
+                UI::EndContainer();
+            }
+            UI::EndContainer();
 
-                // AI Config Modal trigger
-                if (UI::Button(
-                        S("btn_ai_settings"), FrameText(I18n::AiConfigBtn(lang)),
-                        UI::ButtonOptions{}.Small().Outline().KeyboardFocusable(false).Leading(UI::ButtonAffix{}.Icon(Icons::Id::Settings)))
-                        .Activated())
+            // Right cluster: Single Settings toggle (switches smoothly between full-page Settings and Terminal)
+            UI::BeginContainer(S("bar_right"),
+                               UI::ElementOptions{}.FlexShrink(0).Height(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(6));
+            {
+                const SChar* setLbl = state->SettingsOpen ? I18n::SettingsBackBtn(lang) : I18n::SettingsBtn(lang);
+                const Icons::Id setIcon = state->SettingsOpen ? Icons::Id::Back : Icons::Id::Settings;
+                UI::ButtonOptions setBtnOpts =
+                    UI::ButtonOptions{}.Small().KeyboardFocusable(false).Leading(UI::ButtonAffix{}.Icon(setIcon));
+                if (state->SettingsOpen)
+                    setBtnOpts.Secondary();
+                else
+                    setBtnOpts.Outline();
+                if (UI::Button(S("btn_open_settings"), FrameText(setLbl), setBtnOpts).Activated())
                 {
-                    UI::TextInput::SetText(state->AiBaseUrlInput, state->Engine.AiCfg.BaseUrl, SStr_Length(state->Engine.AiCfg.BaseUrl));
-                    UI::TextInput::SetText(state->AiModelInput, state->Engine.AiCfg.ModelName, SStr_Length(state->Engine.AiCfg.ModelName));
-                    UI::TextInput::SetText(state->AiApiKeyInput, state->Engine.AiCfg.ApiKey, SStr_Length(state->Engine.AiCfg.ApiKey));
-                    UI::Modal::Open(state->AiConfigModal);
-                }
-
-                // Ink Dark <-> Mineral Paper Theme Toggle
-                if (UI::Button(
-                        S("btn_toggle_theme"), FrameText(I18n::ThemeToggleBtn(lang, Endfield::IsDark())),
-                        UI::ButtonOptions{}.Small().Ghost().KeyboardFocusable(false).Leading(UI::ButtonAffix{}.Icon(Icons::Id::Brightness)))
-                        .Activated())
-                {
-                    UI::Settings::SetThemeMode(Endfield::IsDark() ? UI::Settings::ThemeMode::Light : UI::Settings::ThemeMode::Dark);
-                }
-
-                // Bilingual Chinese (简体中文) <-> English (EN) Toggle
-                if (BuildToolbarPill(S("btn_toggle_lang"), I18n::LangToggleBtn(lang), false, false, 24, 8, 11))
-                {
-                    Trade::ToggleLanguage(&state->Engine);
-                    state->ChartView.UseChinese = Trade::IsZh(state->Engine.Language);
-                    Endfield::SetLanguageTypography(state->ChartView.UseChinese);
-                    Trade::Ai::RunLocalQuantAnalysis(&state->Engine);
-                    Trade::SaveEngineState(&state->Engine);
+                    state->SettingsOpen = !state->SettingsOpen;
+                    if (state->SettingsOpen)
+                    {
+                        state->SimCapitalDraft = state->Engine.Prefs.SimInitialUsdt;
+                    }
+                    UI::ClearKeyboardFocus();
                 }
             }
             UI::EndContainer();

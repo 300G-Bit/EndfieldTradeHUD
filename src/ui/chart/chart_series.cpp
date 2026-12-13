@@ -206,7 +206,8 @@ namespace Trade::Charts::Internal
             const f64 lvlPx = f.MaxPx - (f.SpanPx * (f64)g) / 4.0;
             SChar pxLbl[32];
             FormatPrice(pxLbl, 32, lvlPx, f.Spec->TickSize);
-            Renderer::DrawString(FrameText(pxLbl), {f.PricePlot.Right + 6, gy - 8, f.Box.Right - 4, gy + 8}, f.AxisTextCol,
+            const i32 lblY = ClampI32(gy, f.PricePlot.Top + 10, f.PricePlot.Bottom - 9);
+            Renderer::DrawString(FrameText(pxLbl), {f.PricePlot.Right + 6, lblY - 8, f.Box.Right - 4, lblY + 8}, f.AxisTextCol,
                                  {Endfield::MonoFontFamily(), 10}, Renderer::TextAlign::MiddleLeft);
         }
         for (i32 gv = 1; gv <= 4; gv++)

@@ -1,7 +1,6 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
 #include "services/okx/okx_bridge.h"
-#include "services/ai/ai_copilot.h"
 #include "ui/theme/endfield_theme.h"
 
 namespace Trade::Panels
@@ -10,10 +9,50 @@ namespace Trade::Panels
     {
         using Trade::FrameText;
         namespace I18n = Trade::I18n;
+
+        bool MatchesCatalogQuery(const Trade::CatalogInstrument& cat, const SChar* query)
+        {
+            if (!query || query[0] == u'\0') return true;
+            if (ContainsSubstringIgnoreCase(cat.InstId, query) || ContainsSubstringIgnoreCase(cat.BaseCcy, query)) return true;
+
+            // Category keyword shortcuts
+            if (cat.Category == Trade::InstCategory::UsStock &&
+                (ContainsSubstringIgnoreCase(query, S("美股")) || ContainsSubstringIgnoreCase(query, S("stock")) ||
+                 ContainsSubstringIgnoreCase(query, S("us"))))
+                return true;
+            if (cat.Category == Trade::InstCategory::Metals &&
+                (ContainsSubstringIgnoreCase(query, S("金属")) || ContainsSubstringIgnoreCase(query, S("metal"))))
+                return true;
+
+            // Bilingual stock / commodity / crypto alias table
+            struct AliasPair
+            {
+                const SChar* Keyword;
+                const SChar* Ticker;
+            };
+            constexpr AliasPair c_aliases[] = {
+                {S("英伟达"), S("NVDA")}, {S("特斯拉"), S("TSLA")}, {S("苹果"), S("AAPL")},    {S("微软"), S("MSFT")},
+                {S("谷歌"), S("GOOG")},   {S("亚马逊"), S("AMZN")}, {S("脸书"), S("META")},    {S("超威"), S("AMD")},
+                {S("奈飞"), S("NFLX")},   {S("微策略"), S("MSTR")}, {S("黄金"), S("XAU")},     {S("白银"), S("XAG")},
+                {S("原油"), S("OIL")},    {S("比特币"), S("BTC")},  {S("以太坊"), S("ETH")},   {S("狗狗币"), S("DOGE")},
+                {S("nvidia"), S("NVDA")}, {S("tesla"), S("TSLA")},  {S("apple"), S("AAPL")},   {S("microsoft"), S("MSFT")},
+                {S("google"), S("GOOG")}, {S("amazon"), S("AMZN")}, {S("netflix"), S("NFLX")}, {S("gold"), S("XAU")},
+                {S("silver"), S("XAG")},
+            };
+            for (u32 i = 0; i < (u32)(sizeof(c_aliases) / sizeof(c_aliases[0])); i++)
+            {
+                if (ContainsSubstringIgnoreCase(query, c_aliases[i].Keyword) &&
+                    ContainsSubstringIgnoreCase(cat.BaseCcy, c_aliases[i].Ticker))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
     } // namespace
 
     // =========================================================================
-    // 3. Left Rail: True Custom Watchlist (Favorites, Catalog Search/Add) + OKX Status
+    // 3. Left Rail: True Custom Watchlist (Favorites, US Stocks, Catalog Search/Add)
     // =========================================================================
     void BuildLeftWatchlistRail(AppState* state)
     {
@@ -26,7 +65,7 @@ namespace Trade::Panels
         }
 
         UI::BeginContainer(S("left_rail"), UI::ElementOptions{}
-                                               .Width(UI::SizePixels(238))
+                                               .Width(UI::SizePixels(260))
                                                .Height(UI::SizeFill())
                                                .Column()
                                                .Gap(6)
@@ -38,7 +77,7 @@ namespace Trade::Panels
             I18n::FormatWatchCount(cntBuf, 24, lang, activeWatchCount);
             Endfield::BuildSectionHeader(S("hdr_watch"), I18n::WatchLead(lang), I18n::WatchTitle(lang), S("OKX V5"), cntBuf);
 
-            // Filter tabs: wf_all | wf_fav | wf_swap | wf_spot + btn_watch_add
+            // Filter tabs: wf_all | wf_fav | wf_stock | wf_swap | wf_spot + btn_watch_add
             UI::BeginContainer(S("watch_filter_row"),
                                UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(3));
             {
@@ -46,10 +85,12 @@ namespace Trade::Panels
                     state->WatchFilter = 0;
                 if (BuildToolbarPill(S("wf_fav"), I18n::WatchFilterFav(lang), state->WatchFilter == 1, false, 21, 5, 10))
                     state->WatchFilter = 1;
-                if (BuildToolbarPill(S("wf_swap"), I18n::WatchFilterSwap(lang), state->WatchFilter == 2, false, 21, 5, 10))
+                if (BuildToolbarPill(S("wf_stock"), I18n::WatchFilterStock(lang), state->WatchFilter == 2, true, 21, 5, 10))
                     state->WatchFilter = 2;
-                if (BuildToolbarPill(S("wf_spot"), I18n::WatchFilterSpot(lang), state->WatchFilter == 3, false, 21, 5, 10))
+                if (BuildToolbarPill(S("wf_swap"), I18n::WatchFilterSwap(lang), state->WatchFilter == 3, false, 21, 5, 10))
                     state->WatchFilter = 3;
+                if (BuildToolbarPill(S("wf_spot"), I18n::WatchFilterSpot(lang), state->WatchFilter == 4, false, 21, 5, 10))
+                    state->WatchFilter = 4;
 
                 UI::MakeElement(S("wf_sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(1)).Height(UI::SizePixels(1)));
 
@@ -64,35 +105,98 @@ namespace Trade::Panels
             }
             UI::EndContainer();
 
-            // Inline OKX Catalog Search & Add Drawer
+            // Inline OKX Full Catalog Search & Add Drawer (Crypto + 251 US Stock Tokens + Metals)
             if (state->WatchAddOpen)
             {
+                u32 stockCount = 0;
+                for (u32 c = 0; c < state->Engine.CatalogCount; c++)
+                {
+                    if (state->Engine.Catalog[c].Category == Trade::InstCategory::UsStock) stockCount++;
+                }
+
                 UI::BeginContainer(S("watch_add_drawer"), UI::ElementOptions{}
                                                               .Width(UI::SizeFill())
                                                               .Padding(UI::Padding(6))
                                                               .Column()
-                                                              .Gap(4)
+                                                              .Gap(5)
                                                               .BackgroundColor(Endfield::WellBg())
                                                               .Border(UI::Border(1, 1, 1, 2))
                                                               .BorderColor(Endfield::Tokens::Cyan));
                 {
-                    const UI::TextInput::Result sRes = UI::TextInput::Build(
-                        S("watch_search_input"), state->WatchSearchInput,
-                        UI::TextInput::Options{}.Small().Width(UI::SizeFill()).Placeholder(I18n::WatchSearchPlaceholder(lang)));
+                    const UI::TextInput::Result sRes = UI::TextInput::Build(S("watch_search_input"), state->WatchSearchInput,
+                                                                            UI::TextInput::Options{}
+                                                                                .Small()
+                                                                                .Width(UI::SizeFill())
+                                                                                .LeadingIcon(Icons::Id::Search)
+                                                                                .Clearable()
+                                                                                .Placeholder(I18n::WatchSearchPlaceholder(lang)));
 
                     const SString qStr = UI::TextInput::Text(state->WatchSearchInput);
                     const SChar* query = qStr.Data ? qStr.Data->Base : S("");
 
+                    // Category filter pills inside search drawer + live catalog telemetry count
+                    UI::BeginContainer(S("cat_filter_row"), UI::ElementOptions{}
+                                                                .Width(UI::SizeFill())
+                                                                .Row()
+                                                                .AlignItems(UI::AlignItems::Center)
+                                                                .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                .Gap(3));
+                    {
+                        UI::BeginContainer(S("cat_pills"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(3));
+                        {
+                            if (BuildToolbarPill(S("cat_f_all"), I18n::WatchFilterAll(lang), state->CatalogFilter == 0, false, 19, 5, 9))
+                                state->CatalogFilter = 0;
+                            if (BuildToolbarPill(S("cat_f_stock"), I18n::WatchFilterStock(lang), state->CatalogFilter == 1, true, 19, 5, 9))
+                                state->CatalogFilter = 1;
+                            if (BuildToolbarPill(S("cat_f_swap"), I18n::WatchFilterSwap(lang), state->CatalogFilter == 2, false, 19, 5, 9))
+                                state->CatalogFilter = 2;
+                            if (BuildToolbarPill(S("cat_f_spot"), I18n::WatchFilterSpot(lang), state->CatalogFilter == 3, false, 19, 5, 9))
+                                state->CatalogFilter = 3;
+                        }
+                        UI::EndContainer();
+
+                        SChar catStat[32];
+                        if (Trade::IsZh(lang))
+                            SStr_Format(catStat, S("%u 美股/%u"), stockCount, state->Engine.CatalogCount);
+                        else
+                            SStr_Format(catStat, S("%u STK/%u"), stockCount, state->Engine.CatalogCount);
+                        UI::Text(S("cat_cnt"), FrameText(catStat),
+                                 UI::TextOptions{}
+                                     .FlexShrink(0)
+                                     .Margin(UI::Margin(0, 4, 0, 0))
+                                     .FontSize(9)
+                                     .FontFamily(Endfield::FontForText(catStat, true))
+                                     .FontColor(Endfield::SteelText())
+                                     .TextWrap(UI::TextWrap::NoWrap));
+                    }
+                    UI::EndContainer();
+
                     if (sRes.Submitted && query[0] != u'\0')
                     {
-                        const i32 addedByEnter = Trade::AddSymbolByIdToWatchlist(&state->Engine, query, true, true);
+                        // If user typed a Chinese alias or partial query, prefer first matching catalog entry
+                        i32 firstCatMatch = -1;
+                        for (u32 cIdx = 0; cIdx < state->Engine.CatalogCount; cIdx++)
+                        {
+                            const Trade::CatalogInstrument& cat = state->Engine.Catalog[cIdx];
+                            if (state->CatalogFilter == 1 && cat.Category != Trade::InstCategory::UsStock) continue;
+                            if (state->CatalogFilter == 2 && cat.Type != Trade::InstType::Swap) continue;
+                            if (state->CatalogFilter == 3 && cat.Type != Trade::InstType::Spot) continue;
+                            if (MatchesCatalogQuery(cat, query))
+                            {
+                                firstCatMatch = (i32)cIdx;
+                                break;
+                            }
+                        }
+
+                        const i32 addedByEnter =
+                            firstCatMatch >= 0 ? Trade::AddCatalogInstrumentToWatchlist(&state->Engine, (u32)firstCatMatch, true, true)
+                                               : Trade::AddSymbolByIdToWatchlist(&state->Engine, query, true, true);
                         if (addedByEnter >= 0)
                         {
                             state->WatchAddOpen = false;
                             state->ChartView.PanBars = 0;
                             Trade::Charts::DismissChartOrder(&state->ChartView);
                             SyncTicketToInstrument(state, (u32)addedByEnter);
-                            Trade::Ai::RunLocalQuantAnalysis(&state->Engine);
                             Trade::Bridge::RequestMarketRefresh(&state->Engine, true);
                             UI::TextInput::Clear(state->WatchSearchInput);
                             UI::ClearKeyboardFocus();
@@ -101,7 +205,7 @@ namespace Trade::Panels
 
                     UI::BeginContainer(S("watch_cat_list"), UI::ElementOptions{}
                                                                 .Width(UI::SizeFill())
-                                                                .MaxHeight(UI::SizePixels(156))
+                                                                .MaxHeight(UI::SizePixels(216))
                                                                 .Column()
                                                                 .Gap(3)
                                                                 .Overflow(UI::Overflow::Auto));
@@ -109,30 +213,34 @@ namespace Trade::Panels
                         i32 pendingAddCat = -1;
                         u32 shown = 0;
                         // Pass 0: unadded matches first so `+ 自选` buttons appear immediately at top; Pass 1: already-added matches
-                        for (u32 pass = 0; pass < 2 && shown < 14; pass++)
+                        for (u32 pass = 0; pass < 2 && shown < 32; pass++)
                         {
-                            for (u32 cIdx = 0; cIdx < state->Engine.CatalogCount && shown < 14; cIdx++)
+                            for (u32 cIdx = 0; cIdx < state->Engine.CatalogCount && shown < 32; cIdx++)
                             {
                                 const Trade::CatalogInstrument& cat = state->Engine.Catalog[cIdx];
-                                if (query[0] != u'\0' && !ContainsSubstringIgnoreCase(cat.InstId, query) &&
-                                    !ContainsSubstringIgnoreCase(cat.BaseCcy, query))
-                                {
-                                    continue;
-                                }
+                                if (state->CatalogFilter == 1 && cat.Category != Trade::InstCategory::UsStock) continue;
+                                if (state->CatalogFilter == 2 && cat.Type != Trade::InstType::Swap) continue;
+                                if (state->CatalogFilter == 3 && cat.Type != Trade::InstType::Spot) continue;
+                                if (!MatchesCatalogQuery(cat, query)) continue;
 
                                 const i32 existingIdx = Trade::FindInstrumentIndex(&state->Engine, cat.InstId);
                                 const bool alreadyIn = (existingIdx >= 0 && state->Engine.Instruments[(u32)existingIdx].InWatchlist);
                                 if ((pass == 0 && alreadyIn) || (pass == 1 && !alreadyIn)) continue;
 
                                 shown++;
-                                SChar rowId[28], btnId[28], pxStr[28];
+                                SChar rowId[28], btnId[28], pxStr[28], metaStr[48];
                                 SStr_Format(rowId, S("cat_row_%u"), cIdx);
                                 SStr_Format(btnId, S("add_cat_%u"), cIdx);
                                 Trade::FormatPrice(pxStr, 28, cat.LastPrice, cat.TickSize);
+                                const SChar* catTag = I18n::InstCategoryTag(lang, cat.Category);
+                                if (catTag[0])
+                                    SStr_Format(metaStr, S("[%s]  %s"), catTag, pxStr);
+                                else
+                                    SStr_Format(metaStr, S("%s  ·  %s"), I18n::InstPerpOrSpot(lang, cat.Type), pxStr);
 
                                 UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
                                                                                  .Width(UI::SizeFill())
-                                                                                 .Padding(UI::Padding(3, 5))
+                                                                                 .Padding(UI::Padding(4, 6))
                                                                                  .Row()
                                                                                  .AlignItems(UI::AlignItems::Center)
                                                                                  .JustifyContent(UI::JustifyContent::SpaceBetween)
@@ -152,12 +260,14 @@ namespace Trade::Panels
                                                      .FontColor(Endfield::TitleText())
                                                      .TextWrap(UI::TextWrap::NoWrap)
                                                      .TextOverflow(Renderer::TextOverflow::Ellipsis));
-                                        UI::Text(S("px"), FrameText(pxStr),
+                                        UI::Text(S("px"), FrameText(metaStr),
                                                  UI::TextOptions{}
                                                      .FontSize(9)
-                                                     .FontFamily(Endfield::MonoFontFamily())
-                                                     .FontColor(Endfield::SteelText())
-                                                     .TextWrap(UI::TextWrap::NoWrap));
+                                                     .FontFamily(Endfield::FontForText(metaStr, true))
+                                                     .FontColor(cat.Category == Trade::InstCategory::UsStock ? Endfield::CyanInk()
+                                                                                                             : Endfield::SteelText())
+                                                     .TextWrap(UI::TextWrap::NoWrap)
+                                                     .TextOverflow(Renderer::TextOverflow::Ellipsis));
                                     }
                                     UI::EndContainer();
 
@@ -181,6 +291,19 @@ namespace Trade::Panels
                             }
                         }
 
+                        if (shown == 0)
+                        {
+                            const SChar* noMatch = Trade::Tr(lang, S("未找到匹配标的 — 按 Enter 可尝试直接添加"),
+                                                             S("No catalog match — press Enter to add symbol"));
+                            UI::Text(S("cat_empty"), FrameText(noMatch),
+                                     UI::TextOptions{}
+                                         .Width(UI::SizeFill())
+                                         .FontSize(10)
+                                         .FontFamily(Endfield::FontForText(noMatch, false))
+                                         .FontColor(Endfield::SteelText())
+                                         .TextWrap(UI::TextWrap::Wrap));
+                        }
+
                         if (pendingAddCat >= 0)
                         {
                             const i32 addedIdx = Trade::AddCatalogInstrumentToWatchlist(&state->Engine, (u32)pendingAddCat, true, true);
@@ -190,7 +313,6 @@ namespace Trade::Panels
                                 state->ChartView.PanBars = 0;
                                 Trade::Charts::DismissChartOrder(&state->ChartView);
                                 SyncTicketToInstrument(state, (u32)addedIdx);
-                                Trade::Ai::RunLocalQuantAnalysis(&state->Engine);
                                 Trade::Bridge::RequestMarketRefresh(&state->Engine, true);
                                 UI::TextInput::Clear(state->WatchSearchInput);
                                 UI::ClearKeyboardFocus();
@@ -221,8 +343,9 @@ namespace Trade::Panels
                     const Trade::InstrumentSpec& s = state->Engine.Instruments[i];
                     if (!s.InWatchlist) continue;
                     if (state->WatchFilter == 1 && !s.IsFavorite) continue;
-                    if (state->WatchFilter == 2 && s.Type != Trade::InstType::Swap) continue;
-                    if (state->WatchFilter == 3 && s.Type != Trade::InstType::Spot) continue;
+                    if (state->WatchFilter == 2 && s.Category != Trade::InstCategory::UsStock) continue;
+                    if (state->WatchFilter == 3 && s.Type != Trade::InstType::Swap) continue;
+                    if (state->WatchFilter == 4 && s.Type != Trade::InstType::Spot) continue;
 
                     visibleRows++;
                     const bool active = (i == state->Engine.SelectedInstrument);
@@ -338,12 +461,17 @@ namespace Trade::Panels
                                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                         .AlignItems(UI::AlignItems::Center));
                         {
-                            const SChar* tpLbl = I18n::InstPerpOrSpot(lang, s.Type);
-                            UI::Text(S("tp"), FrameText(tpLbl),
-                                     UI::TextOptions{}
-                                         .FontSize(10)
-                                         .FontFamily(Endfield::FontForText(tpLbl, true))
-                                         .FontColor(active ? Endfield::AccentInk() : Endfield::SteelText()));
+                            const SChar* catTag = I18n::InstCategoryTag(lang, s.Category);
+                            SChar tpBuf[28];
+                            if (catTag[0])
+                                SStr_Format(tpBuf, S("%s · %s"), catTag, I18n::InstPerpOrSpot(lang, s.Type));
+                            else
+                                SStr_Copy(tpBuf, I18n::InstPerpOrSpot(lang, s.Type));
+                            const Color tpCol = (s.Category == Trade::InstCategory::UsStock)
+                                                    ? Endfield::CyanInk()
+                                                    : (active ? Endfield::AccentInk() : Endfield::SteelText());
+                            UI::Text(S("tp"), FrameText(tpBuf),
+                                     UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(tpBuf, true)).FontColor(tpCol));
                             UI::Text(S("px"), FrameText(pxTxt),
                                      UI::TextOptions{}
                                          .FontSize(11)
@@ -363,14 +491,17 @@ namespace Trade::Panels
                         pendingSelectInst = (i32)i;
                 }
 
-                if (visibleRows == 0 && state->WatchFilter == 1)
+                if (visibleRows == 0 && (state->WatchFilter == 1 || state->WatchFilter == 2))
                 {
-                    const SChar* emptyFav = I18n::WatchEmptyFavHint(lang);
-                    UI::Text(S("empty_fav"), FrameText(emptyFav),
+                    const SChar* emptyTxt = state->WatchFilter == 2
+                                                ? Trade::Tr(lang, S("[ 自选中暂无美股代币 // 点击 `+ 添加` 搜索添加美股代币 ]"),
+                                                            S("[ NO US STOCK TOKENS YET // CLICK `+ ADD` TO SEARCH US STOCKS ]"))
+                                                : I18n::WatchEmptyFavHint(lang);
+                    UI::Text(S("empty_fav"), FrameText(emptyTxt),
                              UI::TextOptions{}
                                  .Width(UI::SizeFill())
                                  .FontSize(10)
-                                 .FontFamily(Endfield::FontForText(emptyFav, true))
+                                 .FontFamily(Endfield::FontForText(emptyTxt, true))
                                  .FontColor(Endfield::SteelText())
                                  .TextWrap(UI::TextWrap::Wrap));
                 }
@@ -388,7 +519,6 @@ namespace Trade::Panels
                         state->ChartView.PanBars = 0;
                         Trade::Charts::DismissChartOrder(&state->ChartView);
                         SyncTicketToInstrument(state, state->Engine.SelectedInstrument);
-                        Trade::Ai::RunLocalQuantAnalysis(&state->Engine);
                     }
                 }
                 if (pendingSelectInst >= 0)
@@ -397,41 +527,7 @@ namespace Trade::Panels
                     state->ChartView.PanBars = 0;
                     Trade::Charts::DismissChartOrder(&state->ChartView);
                     SyncTicketToInstrument(state, (u32)pendingSelectInst);
-                    Trade::Ai::RunLocalQuantAnalysis(&state->Engine);
                 }
-            }
-            UI::EndContainer();
-
-            // Read-Only OKX Account Bridge Status Box
-            UI::BeginContainer(S("okx_status_box"),
-                               UI::ElementOptions{}
-                                   .Width(UI::SizeFill())
-                                   .Padding(UI::Padding(6, 8, 6, 10))
-                                   .Column()
-                                   .Gap(3)
-                                   .BackgroundColor(Endfield::WellBg())
-                                   .Border(UI::Border(1, 1, 1, 3))
-                                   .BorderColor(state->Engine.RealOkx.Synced ? Endfield::Tokens::Green : Endfield::Tokens::Cyan));
-            {
-                const SChar* hdrTxt = I18n::OkxStatusHeader(lang, state->Engine.RealOkx.Synced);
-                UI::Text(S("st_hdr"), FrameText(hdrTxt),
-                         UI::TextOptions{}
-                             .FontSize(10)
-                             .Bold()
-                             .FontFamily(Endfield::FontForText(hdrTxt, true))
-                             .FontColor(state->Engine.RealOkx.Synced ? Endfield::PositiveInk() : Endfield::CyanInk())
-                             .TextWrap(UI::TextWrap::NoWrap)
-                             .TextOverflow(Renderer::TextOverflow::Ellipsis));
-
-                SChar valLine[80];
-                I18n::FormatOkxNetLine(valLine, 80, lang, state->Engine.RealOkx.TotalValuationUsdt, state->Engine.RealOkx.BalanceCount);
-                UI::Text(S("st_val"), FrameText(valLine),
-                         UI::TextOptions{}
-                             .FontSize(10)
-                             .FontFamily(Endfield::FontForText(valLine, true))
-                             .FontColor(Endfield::BodyText())
-                             .TextWrap(UI::TextWrap::NoWrap)
-                             .TextOverflow(Renderer::TextOverflow::Ellipsis));
             }
             UI::EndContainer();
         }

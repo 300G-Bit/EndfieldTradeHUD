@@ -4,6 +4,7 @@
 #include "ui/theme/endfield_theme.h"
 #include "ui/chart/chart_canvas.h"
 #include <cmath>
+#include <time.h>
 
 namespace Trade::Panels
 {
@@ -12,9 +13,50 @@ namespace Trade::Panels
         using Trade::FrameText;
         namespace I18n = Trade::I18n;
 
-        // Updated each frame during BuildCenterStage before render callbacks execute
+        constexpr u64 c_minValidEpochMs = 1000000000000ull; // 2001-09-09 UTC (rejects relative uptime ms)
+        constexpr u64 c_maxFundingCountdownMs = (99ull * 3600ull + 59ull * 60ull + 59ull) * 1000ull;
+
         f32 s_activeRangeFrac = 0.5f;
         Trade::StreamMode s_streamMode = Trade::StreamMode::OfflineSim;
+        u64 s_lastFundingNowMs = 0;
+        i64 s_clockOffsetMs = 0;
+        bool s_clockOffsetLatched = false;
+
+        u64 ResolveFundingCountdownNowMs(const Trade::EngineState& eng, u32 instIdx)
+        {
+            if (UI::IsAutomated()) return eng.LastMarketUpdateMs;
+
+            const time_t utcSec = time(nullptr);
+            if (utcSec <= 0) return eng.LastMarketUpdateMs;
+            const u64 wallNowMs = (u64)utcSec * 1000ull;
+
+            if (!s_clockOffsetLatched && instIdx < eng.InstrumentCount)
+            {
+                const u64 refExchangeMs = eng.Books[instIdx].UpdatedMs;
+                if (refExchangeMs >= c_minValidEpochMs)
+                {
+                    const i64 diffMs = (i64)refExchangeMs - (i64)wallNowMs;
+                    // Latch a coarse whole-second offset only when local PC clock is skewed >30s from OKX server time.
+                    s_clockOffsetMs = (diffMs > 30000 || diffMs < -30000) ? ((diffMs / 1000) * 1000) : 0;
+                    s_clockOffsetLatched = true;
+                    if (s_clockOffsetMs != 0) s_lastFundingNowMs = 0;
+                }
+            }
+
+            const i64 adjusted = (i64)wallNowMs + s_clockOffsetMs;
+            u64 nowMs = adjusted > 0 ? (u64)adjusted : wallNowMs;
+
+            // Clamp minor backward NTP clock adjustments (<=60s) so displayed countdown seconds never jump backwards.
+            if (s_lastFundingNowMs > 0 && nowMs < s_lastFundingNowMs && (s_lastFundingNowMs - nowMs) <= 60000ull)
+            {
+                nowMs = s_lastFundingNowMs;
+            }
+            else
+            {
+                s_lastFundingNowMs = nowMs;
+            }
+            return nowMs;
+        }
 
         void RenderIntradayRangeBarBg(UI::Element* el)
         {
@@ -25,16 +67,16 @@ namespace Trade::Panels
 
             const bool dark = Endfield::IsDark();
             const Color track = dark ? Color(0x282B32) : Color(0xD2D1C9);
-            Renderer::FillRect({r.Left, r.Top + h / 2 - 1, r.Right, r.Top + h / 2 + 2}, track);
+            Renderer::FillRect({r.Left, r.Top + h / 2 - 2, r.Right, r.Top + h / 2 + 2}, track);
 
             const f32 t = s_activeRangeFrac < 0.0f ? 0.0f : (s_activeRangeFrac > 1.0f ? 1.0f : s_activeRangeFrac);
             const i32 fillW = (i32)roundf((f32)w * t);
             if (fillW > 0)
             {
                 const Color fillCol = t >= 0.5f ? Endfield::PositiveInk() : Endfield::Tokens::Cyan;
-                Renderer::FillRect({r.Left, r.Top + h / 2 - 1, r.Left + fillW, r.Top + h / 2 + 2}, fillCol);
+                Renderer::FillRect({r.Left, r.Top + h / 2 - 2, r.Left + fillW, r.Top + h / 2 + 2}, fillCol);
             }
-            const i32 pipX = r.Left + (fillW < 1 ? 1 : (fillW > w - 2 ? w - 2 : fillW));
+            const i32 pipX = r.Left + (fillW < 2 ? 2 : (fillW > w - 3 ? w - 3 : fillW));
             Renderer::FillRect({pipX - 1, r.Top, pipX + 2, r.Bottom}, dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack);
         }
 
@@ -51,26 +93,175 @@ namespace Trade::Panels
             Renderer::FillEllipse(cx, cy, 3.2f, 3.2f, dotCol);
         }
 
-        void BuildTelemetryCell(const SChar* id, const SChar* label, const SChar* value, Color valCol)
+        void BuildSideStatRow(const SChar* id, const SChar* label, const SChar* value, Color valCol)
         {
-            UI::BeginContainer(id, UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(4));
+            UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(2));
             {
                 UI::Text(S("l"), FrameText(label),
                          UI::TextOptions{}
-                             .FontSize(9)
+                             .FontSize(10)
                              .FontFamily(Endfield::FontForText(label, true))
                              .FontColor(Endfield::SteelText())
                              .TextWrap(UI::TextWrap::NoWrap));
-                UI::Text(
-                    S("v"), FrameText(value),
-                    UI::TextOptions{}.FontSize(10).FontFamily(Endfield::MonoFontFamily()).FontColor(valCol).TextWrap(UI::TextWrap::NoWrap));
+                UI::Text(S("v"), FrameText(value),
+                         UI::TextOptions{}
+                             .Width(UI::SizeFill())
+                             .FontSize(12)
+                             .Bold()
+                             .FontFamily(Endfield::MonoFontFamily())
+                             .FontColor(valCol)
+                             .TextWrap(UI::TextWrap::NoWrap)
+                             .TextOverflow(Renderer::TextOverflow::Ellipsis));
+            }
+            UI::EndContainer();
+        }
+
+        // Enlarged 24h Market Telemetry Card placed cleanly below OrderBook for effortless reading
+        void BuildOrderBookTelemetryCard(AppState* state, u32 instIdx, const Trade::InstrumentSpec& spec)
+        {
+            const Trade::UiLang lang = state->Engine.Language;
+            const f64 span24 = spec.High24h - spec.Low24h;
+            state->ActiveRangeFrac = span24 > 1e-12 ? (f32)((spec.LastPrice - spec.Low24h) / span24) : 0.5f;
+            s_activeRangeFrac = state->ActiveRangeFrac;
+
+            UI::BeginContainer(S("mkt_telemetry_card"), UI::ElementOptions{}
+                                                            .FlexShrink(0)
+                                                            .Width(UI::SizeFill())
+                                                            .Padding(UI::Padding(9, 11))
+                                                            .Column()
+                                                            .Gap(7)
+                                                            .BackgroundColor(Endfield::WellBg())
+                                                            .Border(UI::Border(1))
+                                                            .BorderColor(Endfield::RingColor()));
+            {
+                // Crisp mini section header
+                const SChar* cardHdr = Trade::Tr(lang, S("24H 市场概况"), S("24H MARKET STATS"));
+                UI::BeginContainer(S("tm_hdr"), UI::ElementOptions{}
+                                                    .Width(UI::SizeFill())
+                                                    .Row()
+                                                    .AlignItems(UI::AlignItems::Center)
+                                                    .JustifyContent(UI::JustifyContent::SpaceBetween));
+                {
+                    UI::Text(S("t"), FrameText(cardHdr),
+                             UI::TextOptions{}
+                                 .FontSize(10)
+                                 .Bold()
+                                 .FontFamily(Endfield::FontForText(cardHdr, true))
+                                 .FontColor(Endfield::SecondaryText())
+                                 .TextWrap(UI::TextWrap::NoWrap));
+                    UI::Text(S("sym"), FrameText(spec.BaseCcy),
+                             UI::TextOptions{}
+                                 .FontSize(10)
+                                 .Bold()
+                                 .FontFamily(Endfield::MonoFontFamily())
+                                 .FontColor(Endfield::AccentInk())
+                                 .TextWrap(UI::TextWrap::NoWrap));
+                }
+                UI::EndContainer();
+
+                // 24h High / Low + Full-Width Intraday Position Bar
+                SChar hiStr[28], loStr[28];
+                Trade::FormatPrice(hiStr, 28, spec.High24h, spec.TickSize);
+                Trade::FormatPrice(loStr, 28, spec.Low24h, spec.TickSize);
+
+                UI::BeginContainer(S("tm_hl"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(3));
+                {
+                    UI::BeginContainer(S("hl_lbls"),
+                                       UI::ElementOptions{}.Width(UI::SizeFill()).Row().JustifyContent(UI::JustifyContent::SpaceBetween));
+                    {
+                        const SChar* loLbl = I18n::TelemetryLow24h(lang);
+                        const SChar* hiLbl = I18n::TelemetryHigh24h(lang);
+                        UI::Text(S("lo_l"), FrameText(loLbl),
+                                 UI::TextOptions{}
+                                     .FontSize(10)
+                                     .FontFamily(Endfield::FontForText(loLbl, true))
+                                     .FontColor(Endfield::SteelText())
+                                     .TextWrap(UI::TextWrap::NoWrap));
+                        UI::Text(S("hi_l"), FrameText(hiLbl),
+                                 UI::TextOptions{}
+                                     .FontSize(10)
+                                     .FontFamily(Endfield::FontForText(hiLbl, true))
+                                     .FontColor(Endfield::SteelText())
+                                     .TextWrap(UI::TextWrap::NoWrap));
+                    }
+                    UI::EndContainer();
+
+                    UI::BeginContainer(
+                        S("hl_vals"),
+                        UI::ElementOptions{}.Width(UI::SizeFill()).Row().JustifyContent(UI::JustifyContent::SpaceBetween).Gap(4));
+                    {
+                        UI::Text(S("lo_v"), FrameText(loStr),
+                                 UI::TextOptions{}
+                                     .FontSize(12)
+                                     .Bold()
+                                     .FontFamily(Endfield::MonoFontFamily())
+                                     .FontColor(Endfield::NegativeInk())
+                                     .TextWrap(UI::TextWrap::NoWrap));
+                        UI::Text(S("hi_v"), FrameText(hiStr),
+                                 UI::TextOptions{}
+                                     .FontSize(12)
+                                     .Bold()
+                                     .FontFamily(Endfield::MonoFontFamily())
+                                     .FontColor(Endfield::PositiveInk())
+                                     .TextWrap(UI::TextWrap::NoWrap));
+                    }
+                    UI::EndContainer();
+
+                    UI::MakeElement(S("range_bar"), UI::ElementOptions{}
+                                                        .Width(UI::SizeFill())
+                                                        .Height(UI::SizePixels(8))
+                                                        .PixelSnapping(false)
+                                                        .RenderForeground(RenderIntradayRangeBarBg));
+                }
+                UI::EndContainer();
+
+                // Hairline divider
+                UI::MakeElement(
+                    S("tm_div"),
+                    UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(1)).BackgroundColor(Endfield::SubtleRingColor()));
+
+                // 24h Volume & Turnover
+                SChar vbStr[24], vuStr[24], volCombo[72];
+                I18n::FormatCompactAmount(vbStr, 24, spec.VolBase24h);
+                I18n::FormatCompactUsd(vuStr, 24, spec.VolUsd24h);
+                SStr_Format(volCombo, S("%s  ·  %s %s"), vuStr, vbStr, spec.BaseCcy);
+                BuildSideStatRow(S("tm_vol"), I18n::TelemetryVolUsd24h(lang), volCombo, Endfield::TitleText());
+
+                // Mark / Index Price
+                SChar mkStr[28], ixStr[28], miCombo[64];
+                Trade::FormatPrice(mkStr, 28, spec.MarkPrice > 0.0 ? spec.MarkPrice : spec.LastPrice, spec.TickSize);
+                Trade::FormatPrice(ixStr, 28, spec.IndexPrice > 0.0 ? spec.IndexPrice : spec.LastPrice, spec.TickSize);
+                SStr_Format(miCombo, S("%s / %s"), mkStr, ixStr);
+                BuildSideStatRow(S("tm_mark"), I18n::TelemetryMarkIndex(lang), miCombo, Endfield::BodyText());
+
+                // SWAP Derivatives Telemetry (Funding Rate + Open Interest)
+                if (spec.Type == Trade::InstType::Swap)
+                {
+                    const u64 fundingNowMs = ResolveFundingCountdownNowMs(state->Engine, instIdx);
+                    SChar fundStr[48];
+                    I18n::FormatFundingRateAndCountdown(fundStr, 48, spec.FundingRate, spec.NextFundingTimeMs, fundingNowMs);
+                    const Color fundCol = (spec.FundingRate > -0.0000005) ? Endfield::AccentInk() : Endfield::CyanInk();
+                    BuildSideStatRow(S("tm_funding"), I18n::TelemetryFunding(lang), fundStr, fundCol);
+
+                    if (!UI::IsAutomated() && fundingNowMs >= c_minValidEpochMs && spec.NextFundingTimeMs > fundingNowMs &&
+                        (spec.NextFundingTimeMs - fundingNowMs) <= c_maxFundingCountdownMs)
+                    {
+                        const Time::DateTime localDt = Time::GetLocalDateTime();
+                        const u64 msUntilNextSec = (u64)(1000u - (u32)(localDt.Milliseconds % 1000u)) + 25ull;
+                        UI::RequestFrameAfter(msUntilNextSec * 1000ull);
+                    }
+
+                    SChar oiStr[28];
+                    I18n::FormatCompactUsd(oiStr, 28, spec.OpenInterestUsd);
+                    BuildSideStatRow(S("tm_oi"), I18n::TelemetryOpenInterest(lang), oiStr, Endfield::TitleText());
+                }
             }
             UI::EndContainer();
         }
     } // namespace
 
     // =========================================================================
-    // 4. Center Column: Extended Telemetry + Chart + Inline Chart Order Card + Blotter
+    // 4. Center Column: Pure K-Line Stage + OrderBook/24h Stats Rail + Blotter
     // =========================================================================
     void BuildCenterStage(AppState* state)
     {
@@ -84,7 +275,7 @@ namespace Trade::Panels
         UI::BeginContainer(S("center_stage"),
                            UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(0)).Height(UI::SizeFill()).Column().Gap(8));
         {
-            // Upper Market Stage: Extended Header + Multi-Pane K-Line Stage + OrderBook Depth Pane
+            // Upper Market Stage: Pure K-Line Workspace (Left) + OrderBook & Enlarged 24h Telemetry Column (Right)
             UI::BeginContainer(S("market_upper"), UI::ElementOptions{}
                                                       .Width(UI::SizeFill())
                                                       .FlexGrow(1)
@@ -118,6 +309,26 @@ namespace Trade::Panels
                                          .FontFamily(Endfield::DisplayFontFamily())
                                          .FontColor(Endfield::TitleText())
                                          .TextWrap(UI::TextWrap::NoWrap));
+
+                            const SChar* catTag = I18n::InstCategoryTag(lang, spec.Category);
+                            if (catTag[0])
+                            {
+                                UI::BeginContainer(S("sym_cat_pill"), UI::ElementOptions{}
+                                                                          .Padding(UI::Padding(1, 5))
+                                                                          .BackgroundColor(Endfield::WellBg())
+                                                                          .Border(UI::Border(1))
+                                                                          .BorderColor(Endfield::Tokens::Cyan));
+                                {
+                                    UI::Text(S("t"), FrameText(catTag),
+                                             UI::TextOptions{}
+                                                 .FontSize(9)
+                                                 .Bold()
+                                                 .FontFamily(Endfield::FontForText(catTag, true))
+                                                 .FontColor(Endfield::CyanInk())
+                                                 .TextWrap(UI::TextWrap::NoWrap));
+                                }
+                                UI::EndContainer();
+                            }
 
                             const SChar* instTag = I18n::InstPerpOrSpot(lang, spec.Type);
                             UI::BeginContainer(S("sym_type_pill"), UI::ElementOptions{}
@@ -218,84 +429,10 @@ namespace Trade::Panels
                     }
                     UI::EndContainer();
 
-                    // Row 2: Rich Intraday 24h High/Low Range + Volume/Turnover + Mark/Index + Funding/Countdown/OI Strip
-                    const f64 span24 = spec.High24h - spec.Low24h;
-                    state->ActiveRangeFrac = span24 > 1e-12 ? (f32)((spec.LastPrice - spec.Low24h) / span24) : 0.5f;
-                    s_activeRangeFrac = state->ActiveRangeFrac;
-
-                    UI::BeginContainer(S("mkt_telemetry_strip"), UI::ElementOptions{}
-                                                                     .Width(UI::SizeFill())
-                                                                     .Padding(UI::Padding(3, 8))
-                                                                     .Row()
-                                                                     .FlexWrap(true)
-                                                                     .AlignItems(UI::AlignItems::Center)
-                                                                     .Gap(3, 10)
-                                                                     .BackgroundColor(Endfield::WellBg())
-                                                                     .Border(UI::Border(1))
-                                                                     .BorderColor(Endfield::SubtleRingColor()));
-                    {
-                        SChar hiStr[28], loStr[28], hlCombo[64];
-                        Trade::FormatPrice(hiStr, 28, spec.High24h, spec.TickSize);
-                        Trade::FormatPrice(loStr, 28, spec.Low24h, spec.TickSize);
-                        SStr_Format(hlCombo, S("%s / %s"), hiStr, loStr);
-
-                        UI::BeginContainer(S("tm_hl"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(4));
-                        {
-                            const SChar* hlLbl = Trade::Tr(lang, S("24h高/低"), S("24H H/L"));
-                            UI::Text(S("l"), FrameText(hlLbl),
-                                     UI::TextOptions{}
-                                         .FlexShrink(0)
-                                         .FontSize(9)
-                                         .FontFamily(Endfield::FontForText(hlLbl, true))
-                                         .FontColor(Endfield::SteelText())
-                                         .TextWrap(UI::TextWrap::NoWrap));
-                            UI::Text(S("v"), FrameText(hlCombo),
-                                     UI::TextOptions{}
-                                         .FlexShrink(0)
-                                         .FontSize(10)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::BodyText())
-                                         .TextWrap(UI::TextWrap::NoWrap));
-                            UI::MakeElement(S("range_bar"), UI::ElementOptions{}
-                                                                .FlexShrink(0)
-                                                                .Width(UI::SizePixels(30))
-                                                                .Height(UI::SizePixels(7))
-                                                                .PixelSnapping(false)
-                                                                .RenderForeground(RenderIntradayRangeBarBg));
-                        }
-                        UI::EndContainer();
-
-                        SChar vbStr[24], vuStr[24], volCombo[64];
-                        I18n::FormatCompactAmount(vbStr, 24, spec.VolBase24h);
-                        I18n::FormatCompactUsd(vuStr, 24, spec.VolUsd24h);
-                        SStr_Format(volCombo, S("%s %s · %s"), vbStr, spec.BaseCcy, vuStr);
-                        BuildTelemetryCell(S("tm_vol"), I18n::TelemetryVolUsd24h(lang), volCombo, Endfield::BodyText());
-
-                        SChar mkStr[28], ixStr[28], miCombo[64];
-                        Trade::FormatPrice(mkStr, 28, spec.MarkPrice > 0.0 ? spec.MarkPrice : spec.LastPrice, spec.TickSize);
-                        Trade::FormatPrice(ixStr, 28, spec.IndexPrice > 0.0 ? spec.IndexPrice : spec.LastPrice, spec.TickSize);
-                        SStr_Format(miCombo, S("%s / %s"), mkStr, ixStr);
-                        BuildTelemetryCell(S("tm_mark"), I18n::TelemetryMarkIndex(lang), miCombo, Endfield::SecondaryText());
-
-                        if (spec.Type == Trade::InstType::Swap)
-                        {
-                            SChar fundStr[48];
-                            I18n::FormatFundingRateAndCountdown(fundStr, 48, spec.FundingRate, spec.NextFundingTimeMs,
-                                                                state->Engine.LastMarketUpdateMs);
-                            BuildTelemetryCell(S("tm_funding"), I18n::TelemetryFunding(lang), fundStr,
-                                               spec.FundingRate >= 0.0 ? Endfield::AccentInk() : Endfield::CyanInk());
-
-                            SChar oiStr[28];
-                            I18n::FormatCompactUsd(oiStr, 28, spec.OpenInterestUsd);
-                            BuildTelemetryCell(S("tm_oi"), I18n::TelemetryOpenInterest(lang), oiStr, Endfield::BodyText());
-                        }
-                    }
-                    UI::EndContainer();
-
-                    // Row 3: Two-Band Chart Toolbar — Modes & Main Overlays + Sub-Charts, Zoom & Expand
+                    // Row 2: Two-Band Chart Toolbar — Modes & Overlays + Sub-Charts, Zoom & Expand (pure look, zero pattern text)
                     UI::BeginContainer(S("chart_toolbar"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(3));
                     {
-                        // Band A: 6 Chart Modes + 6 Main-Chart Overlays
+                        // Band A: 6 Chart Modes + 5 Main-Chart Technical Overlays
                         UI::BeginContainer(
                             S("ct_row_main"),
                             UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(3));
@@ -336,10 +473,6 @@ namespace Trade::Panels
                             if (BuildToolbarPill(S("btn_toggle_sar"), I18n::ChartOverlaySar(lang), state->ChartView.ShowSar, true, 20, 6,
                                                  10))
                                 state->ChartView.ShowSar = !state->ChartView.ShowSar;
-
-                            if (BuildToolbarPill(S("btn_toggle_pat"), I18n::ChartOverlayPat(lang), state->ChartView.ShowPatterns, true, 20,
-                                                 6, 10))
-                                state->ChartView.ShowPatterns = !state->ChartView.ShowPatterns;
                         }
                         UI::EndContainer();
 
@@ -437,14 +570,25 @@ namespace Trade::Panels
                 }
                 UI::EndContainer();
 
-                // Right inside Center: Visual OrderBook Depth Ladder (bilingual)
-                const f64 pickedBookPx =
-                    Trade::Charts::BuildOrderBookPanel(S("orderbook_panel"), &state->Engine, state->ChartView.UseChinese);
-                if (pickedBookPx > 0.0)
+                // Right inside Center: OrderBook Depth Ladder + Enlarged 24h Market Telemetry Card Below
+                UI::BeginContainer(S("market_side_col"),
+                                   UI::ElementOptions{}.FlexShrink(0).Width(UI::SizePixels(252)).Height(UI::SizeFill()).Column().Gap(6));
                 {
-                    state->TicketType = Trade::OrderType::Limit;
-                    state->TicketPrice = pickedBookPx;
+                    const f64 pickedBookPx =
+                        Trade::Charts::BuildOrderBookPanel(S("orderbook_panel"), &state->Engine, state->ChartView.UseChinese);
+                    if (pickedBookPx > 0.0)
+                    {
+                        state->TicketType = Trade::OrderType::Limit;
+                        state->TicketPrice = pickedBookPx;
+                        if (!state->Engine.Prefs.ShowRightOrderRail)
+                        {
+                            Trade::Charts::OpenChartOrderAtPrice(&state->Engine, &state->ChartView, pickedBookPx);
+                        }
+                    }
+
+                    BuildOrderBookTelemetryCard(state, instIdx, spec);
                 }
+                UI::EndContainer();
             }
             UI::EndContainer();
 

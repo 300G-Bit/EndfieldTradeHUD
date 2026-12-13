@@ -36,6 +36,14 @@ namespace Trade
     bool StageOrSubmitOrder(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
                             f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, bool requireConfirm, u64 nowSec)
     {
+        if (eng->Mode == TradingMode::Live)
+        {
+            EngineDetail::PushToast(
+                eng, 3, EngineDetail::PickLang(eng, S("实盘下单尚未开放"), S("LIVE EXECUTION PENDING")),
+                EngineDetail::PickLang(eng, S("当前版本实盘模式仅提供账户只读视图；请切换回「模拟盘」或等待后续实盘风控接入。"),
+                                       S("Live mode is currently read-only; switch to SIM mode or wait for live order routing phase.")));
+            return false;
+        }
         if (instIdx >= eng->InstrumentCount || quantity <= 0.0)
         {
             EngineDetail::PushToast(eng, 4, EngineDetail::PickLang(eng, S("委托被拒绝"), S("ORDER REJECTED")),
@@ -113,6 +121,14 @@ namespace Trade
     bool ExecuteOrderNow(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
                          f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, u64 nowSec)
     {
+        if (eng->Mode == TradingMode::Live)
+        {
+            EngineDetail::PushToast(
+                eng, 3, EngineDetail::PickLang(eng, S("实盘下单尚未开放"), S("LIVE EXECUTION PENDING")),
+                EngineDetail::PickLang(eng, S("当前版本实盘模式仅提供账户只读视图；请切换回「模拟盘」进行委托操作。"),
+                                       S("Live mode is currently read-only; switch to SIM mode to place simulated orders.")));
+            return false;
+        }
         if (instIdx >= eng->InstrumentCount || quantity <= 0.0) return false;
         const InstrumentSpec& spec = eng->Instruments[instIdx];
         const OrderBookSnapshot& book = eng->Books[instIdx];
@@ -407,102 +423,98 @@ namespace Trade
     void StepMarketAndMatching(EngineState* eng, u64 nowSec)
     {
         bool changed = false;
+        PaperLedger& ledger = eng->SimLedger;
 
-        for (u32 lIdx = 0; lIdx < (u32)LedgerKind::Count; lIdx++)
+        // 1. Check resting open limit orders
+        for (i32 i = (i32)ledger.OpenOrderCount - 1; i >= 0; i--)
         {
-            PaperLedger& ledger = eng->Ledgers[lIdx];
+            PaperOrder ord = ledger.OpenOrders[i];
+            const i32 instIdx = FindInstrumentIndex(eng, ord.InstId);
+            if (instIdx < 0) continue;
 
-            // 1. Check resting open limit orders
-            for (i32 i = (i32)ledger.OpenOrderCount - 1; i >= 0; i--)
+            const InstrumentSpec& spec = eng->Instruments[instIdx];
+            const OrderBookSnapshot& book = eng->Books[instIdx];
+            const f64 ask = (book.AskCount > 0 && book.Asks[0].Price > 0.0) ? book.Asks[0].Price : spec.LastPrice;
+            const f64 bid = (book.BidCount > 0 && book.Bids[0].Price > 0.0) ? book.Bids[0].Price : spec.LastPrice;
+
+            const bool hit = (ord.Side == OrderSide::Buy && ask > 0.0 && ask <= ord.Price) ||
+                             (ord.Side == OrderSide::Sell && bid > 0.0 && bid >= ord.Price);
+            if (!hit) continue;
+
+            // Remove from open orders and unlock reserved cash before applying fill
+            ledger.CashUsdt += EngineDetail::OrderLockedCash(ord);
+            for (u32 k = (u32)i + 1; k < ledger.OpenOrderCount; k++)
+                ledger.OpenOrders[k - 1] = ledger.OpenOrders[k];
+            ledger.OpenOrderCount--;
+
+            ord.FilledPrice = ord.Price;
+            ord.FeeUsdt = ord.Price * ord.Quantity * EngineDetail::LookupFeeRate(eng, ord.Type, true);
+            ord.Status = OrderStatus::Filled;
+            ord.CreatedSec = nowSec;
+            EngineDetail::ApplyFillToPositions(eng, &ledger, &ord);
+            EngineDetail::RecordFill(&ledger, ord);
+            changed = true;
+
+            if (eng->Mode == TradingMode::Sim)
+                EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("限价挂单已成交"), S("LIMIT ORDER FILLED")), ord.InstId);
+        }
+
+        // 2. Check TP / SL triggers on open positions
+        for (i32 i = (i32)ledger.PositionCount - 1; i >= 0; i--)
+        {
+            const PaperPosition p = ledger.Positions[i];
+            const i32 instIdx = FindInstrumentIndex(eng, p.InstId);
+            if (instIdx < 0) continue;
+            const f64 px = eng->Instruments[instIdx].LastPrice;
+            if (px <= 0.0) continue;
+
+            bool tpHit = false;
+            bool slHit = false;
+            if (p.Type == InstType::Spot || p.Side == PosSide::Long)
             {
-                PaperOrder ord = ledger.OpenOrders[i];
-                const i32 instIdx = FindInstrumentIndex(eng, ord.InstId);
-                if (instIdx < 0) continue;
+                if (p.TpPrice > 0.0 && px >= p.TpPrice) tpHit = true;
+                if (p.SlPrice > 0.0 && px <= p.SlPrice) slHit = true;
+            }
+            else
+            {
+                if (p.TpPrice > 0.0 && px <= p.TpPrice) tpHit = true;
+                if (p.SlPrice > 0.0 && px >= p.SlPrice) slHit = true;
+            }
 
-                const InstrumentSpec& spec = eng->Instruments[instIdx];
-                const OrderBookSnapshot& book = eng->Books[instIdx];
-                const f64 ask = (book.AskCount > 0 && book.Asks[0].Price > 0.0) ? book.Asks[0].Price : spec.LastPrice;
-                const f64 bid = (book.BidCount > 0 && book.Bids[0].Price > 0.0) ? book.Bids[0].Price : spec.LastPrice;
+            if (tpHit || slHit)
+            {
+                PaperOrder closeOrd = {};
+                closeOrd.OrderId = ledger.NextOrderId++;
+                SStr_Copy(closeOrd.InstId, p.InstId);
+                closeOrd.Type = p.Type;
+                closeOrd.Side = (p.Type == InstType::Spot || p.Side == PosSide::Long) ? OrderSide::Sell : OrderSide::Buy;
+                closeOrd.OrdType = OrderType::Market;
+                closeOrd.Source = OrderSource::TpSl;
+                closeOrd.Price = px;
+                closeOrd.FilledPrice = px;
+                closeOrd.Quantity = p.Quantity;
+                closeOrd.Leverage = p.Leverage;
+                closeOrd.ReduceOnly = true;
+                closeOrd.FeeUsdt = px * p.Quantity * EngineDetail::LookupFeeRate(eng, p.Type, false);
+                closeOrd.Status = OrderStatus::Filled;
+                closeOrd.CreatedSec = nowSec;
 
-                const bool hit = (ord.Side == OrderSide::Buy && ask > 0.0 && ask <= ord.Price) ||
-                                 (ord.Side == OrderSide::Sell && bid > 0.0 && bid >= ord.Price);
-                if (!hit) continue;
-
-                // Remove from open orders and unlock reserved cash before applying fill
-                ledger.CashUsdt += EngineDetail::OrderLockedCash(ord);
-                for (u32 k = (u32)i + 1; k < ledger.OpenOrderCount; k++)
-                    ledger.OpenOrders[k - 1] = ledger.OpenOrders[k];
-                ledger.OpenOrderCount--;
-
-                ord.FilledPrice = ord.Price;
-                ord.FeeUsdt = ord.Price * ord.Quantity * EngineDetail::LookupFeeRate(eng, ord.Type, true);
-                ord.Status = OrderStatus::Filled;
-                ord.CreatedSec = nowSec;
-                EngineDetail::ApplyFillToPositions(eng, &ledger, &ord);
-                EngineDetail::RecordFill(&ledger, ord);
+                EngineDetail::ApplyFillToPositions(eng, &ledger, &closeOrd);
+                EngineDetail::RecordFill(&ledger, closeOrd);
                 changed = true;
 
-                if (lIdx == (u32)eng->ActiveLedger)
-                    EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("限价挂单已成交"), S("LIMIT ORDER FILLED")), ord.InstId);
-            }
-
-            // 2. Check TP / SL triggers on open positions
-            for (i32 i = (i32)ledger.PositionCount - 1; i >= 0; i--)
-            {
-                const PaperPosition p = ledger.Positions[i];
-                const i32 instIdx = FindInstrumentIndex(eng, p.InstId);
-                if (instIdx < 0) continue;
-                const f64 px = eng->Instruments[instIdx].LastPrice;
-                if (px <= 0.0) continue;
-
-                bool tpHit = false;
-                bool slHit = false;
-                if (p.Type == InstType::Spot || p.Side == PosSide::Long)
+                if (eng->Mode == TradingMode::Sim)
                 {
-                    if (p.TpPrice > 0.0 && px >= p.TpPrice) tpHit = true;
-                    if (p.SlPrice > 0.0 && px <= p.SlPrice) slHit = true;
-                }
-                else
-                {
-                    if (p.TpPrice > 0.0 && px <= p.TpPrice) tpHit = true;
-                    if (p.SlPrice > 0.0 && px >= p.SlPrice) slHit = true;
-                }
-
-                if (tpHit || slHit)
-                {
-                    PaperOrder closeOrd = {};
-                    closeOrd.OrderId = ledger.NextOrderId++;
-                    SStr_Copy(closeOrd.InstId, p.InstId);
-                    closeOrd.Type = p.Type;
-                    closeOrd.Side = (p.Type == InstType::Spot || p.Side == PosSide::Long) ? OrderSide::Sell : OrderSide::Buy;
-                    closeOrd.OrdType = OrderType::Market;
-                    closeOrd.Source = OrderSource::TpSl;
-                    closeOrd.Price = px;
-                    closeOrd.FilledPrice = px;
-                    closeOrd.Quantity = p.Quantity;
-                    closeOrd.Leverage = p.Leverage;
-                    closeOrd.ReduceOnly = true;
-                    closeOrd.FeeUsdt = px * p.Quantity * EngineDetail::LookupFeeRate(eng, p.Type, false);
-                    closeOrd.Status = OrderStatus::Filled;
-                    closeOrd.CreatedSec = nowSec;
-
-                    EngineDetail::ApplyFillToPositions(eng, &ledger, &closeOrd);
-                    EngineDetail::RecordFill(&ledger, closeOrd);
-                    changed = true;
-
-                    if (lIdx == (u32)eng->ActiveLedger)
-                    {
-                        EngineDetail::PushToast(eng, tpHit ? 2 : 3,
-                                                tpHit ? EngineDetail::PickLang(eng, S("止盈已触发"), S("TAKE-PROFIT TRIGGERED"))
-                                                      : EngineDetail::PickLang(eng, S("止损已触发"), S("STOP-LOSS TRIGGERED")),
-                                                p.InstId);
-                    }
+                    EngineDetail::PushToast(eng, tpHit ? 2 : 3,
+                                            tpHit ? EngineDetail::PickLang(eng, S("止盈已触发"), S("TAKE-PROFIT TRIGGERED"))
+                                                  : EngineDetail::PickLang(eng, S("止损已触发"), S("STOP-LOSS TRIGGERED")),
+                                            p.InstId);
                 }
             }
-
-            EngineDetail::RefreshLedgerValuation(eng, &ledger);
-            EngineDetail::PushEquityPoint(&ledger, ledger.TotalEquityUsdt, ledger.InitialEquityUsdt);
         }
+
+        EngineDetail::RefreshLedgerValuation(eng, &ledger);
+        EngineDetail::PushEquityPoint(&ledger, ledger.TotalEquityUsdt, ledger.InitialEquityUsdt);
 
         if (changed) SaveEngineState(eng);
     }

@@ -1,34 +1,29 @@
-test "Endfield Trade HUD v3 boots in Chinese, tests rich 24h telemetry, custom watchlist, multi-pane sub-charts, zoom/backfill, expand view, and right-click & Space chart trading"
+test "Endfield Trade HUD v5 US stocks catalog, 4-tab full-page Settings, OKX API/OAuth auth, and chart-direct trading"
 resize 1480x920 --wait
-wait btn_submit_order
+wait kline_canvas
 
-# 1. Verify Chinese default boot & rich v3 24h / derivatives telemetry strip
-assert --id brand .text == "终末地 // 量化模拟终端"
+# 1. Verify Chinese default boot, minimal AppBar, hidden right rail by default, and enlarged 24h telemetry below orderbook
+assert --id brand .text == "终末地 // 交易终端"
 assert --id lbl --in stat_equity .text == "01 // 账户净值"
+assert --id val --in stat_equity .text == "100000.00 USDT"
 assert --id lbl --in stream_mode_pill .text == "模拟流"
-wait mkt_telemetry_strip
+assert right_rail missing
+assert btn_toggle_pat missing
+wait mkt_telemetry_card
 wait tm_funding
 wait tm_oi
 
-# 2. Verify dual-ledger switcher & read-only OKX CLI mirror sync
-click btn_sync_okx --wait
-click btn_clone_mirror --wait
-click tab_real_okx --wait
-
-# 3. Switch to Sandbox 100K ledger: verify resting AI limit order conserves 100,000.00 USDT equity + cancel refund
-click btn_ledger_sandbox --wait
-click ai_fill_0 --wait
-click btn_submit_order --wait
-wait btn_confirm_accept
-click btn_confirm_accept --wait
-assert --id val --in stat_equity .text == "100000.00 USDT"
-click tab_orders --wait
-click cancel_ord_0 --wait
-assert --id val --in stat_equity .text == "100000.00 USDT"
-
-# 4. Verify custom Watchlist: open OKX catalog drawer, add DOGE-USDT-SWAP, star/filter favorites, return to BTC-USDT-SWAP
+# 2. Verify OKX US Stock Token discovery + custom Watchlist: open drawer, filter 美股, add NVDA-USDT-SWAP, then add DOGE-USDT-SWAP
 click btn_watch_add --wait
 wait watch_search_input
+click cat_f_stock --wait
+click add_cat_48 --wait
+assert --id sym_name .text == "NVDA-USDT-SWAP"
+wait sym_cat_pill
+click wf_stock --wait
+click wf_all --wait
+click btn_watch_add --wait
+click cat_f_all --wait
 click add_cat_8 --wait
 assert --id sym_name .text == "DOGE-USDT-SWAP"
 click star_inst_8 --wait
@@ -38,7 +33,13 @@ click wf_all --wait
 click inst_0 --wait
 assert --id sym_name .text == "BTC-USDT-SWAP"
 
-# 5. Cycle 6 K-line modes, main overlays (MA/BOLL/VWAP/SAR), and synchronized sub-charts (VOL/MACD/RSI/KDJ/ATR)
+# 3. Switch timeframes (1m -> 5m -> 15m -> 1H -> 4H -> 1D -> 15m), 6 K-line modes, overlays, and synchronized sub-charts
+click bar_0 --wait
+click bar_1 --wait
+click bar_3 --wait
+click bar_4 --wait
+click bar_5 --wait
+click bar_2 --wait
 click mode_1 --wait
 click mode_2 --wait
 click mode_3 --wait
@@ -55,8 +56,7 @@ click btn_sub_atr --wait
 click btn_sub_kdj --wait
 click btn_sub_atr --wait
 
-# 6. Verify zoom out (triggering 2048-bar history backfill), zoom in, reset, and chart maximize (扩大 -> 还原)
-click btn_zoom_out --wait
+# 4. Verify zoom out (2048-bar history backfill), zoom in, reset, and chart maximize (扩大 -> 还原)
 click btn_zoom_out --wait
 click btn_zoom_out --wait
 click btn_zoom_out --wait
@@ -71,8 +71,8 @@ assert --id lbl --in btn_chart_expand .text == "还原"
 click btn_chart_expand --wait
 wait blotter_panel
 
-# 7. Default-on Chart-Direct Order Entry: Right-Click on K-line canvas -> place resting Limit order & conserve 100,000.00 USDT
-click kline_canvas --button right --offset 220,80 --wait
+# 5. Default-on Chart-Direct Order Entry: Right-Click on K-line canvas -> resting Limit order & cancel refund
+click kline_canvas --button right --offset 260,80 --wait
 wait chart_ord_card
 click chart_ord_tp_preset --wait
 click chart_ord_sl_preset --wait
@@ -83,31 +83,69 @@ click tab_orders --wait
 click cancel_ord_0 --wait
 assert --id val --in stat_equity .text == "100000.00 USDT"
 
-# 8. Default-on Chart-Direct Order Entry: Spacebar (`key space`) -> place resting Limit order & conserve 100,000.00 USDT
-hover kline_canvas --offset 240,140 --wait
+# 6. Default-on Chart-Direct Order Entry: Spacebar -> Market execution -> close position
+hover kline_canvas --offset 280,140 --wait
 key space --wait
 wait chart_ord_card
+click chart_ord_mkt --wait
 click chart_ord_pct_25 --wait
 click chart_ord_submit --wait
 assert chart_ord_card missing
-assert --id val --in stat_equity .text == "100000.00 USDT"
-click cancel_ord_0 --wait
-assert --id val --in stat_equity .text == "100000.00 USDT"
-
-# 9. Simulated market execution, AI Copilot, bilingual toggle (中文 <-> EN), and theme switch (墨黑 <-> 纸白)
 click tab_positions --wait
+wait close_pos_0
+click close_pos_0 --wait
+
+# 7. Argus-style Full-Page Settings: Custom Sim Capital (50,000 USDT) + Right Rail Toggle ON -> submit via side ticket
+click btn_open_settings --wait
+wait settings_page
+assert workspace missing
+click btn_set_tab_sim --wait
+click btn_cap_50k --wait
+click btn_apply_sim_capital --wait
+click btn_set_tab_general --wait
+click chk_show_right_rail --wait
+click btn_open_settings --wait
+wait workspace
+assert --id val --in stat_equity .text == "50000.00 USDT"
+wait right_rail
 click btn_type_market --wait
 click qty_25 --wait
 click btn_submit_order --wait
 wait btn_confirm_accept
 click btn_confirm_accept --wait
 wait close_pos_0
+click close_pos_0 --wait
 
-click btn_ai_analyze --wait
-click btn_toggle_lang --wait
+# 8. Full-Page Settings: OKX Auth (CLI OAuth device code + API Key sync), Chart toggles, Lang & Theme
+click btn_open_settings --wait
+wait settings_page
+assert btn_set_tab_watchlist missing
+click btn_set_tab_live --wait
+click btn_auth_oauth --wait
+click btn_oauth_login --wait
+wait oauth_code_box
+click btn_okx_site_1 --wait
+click btn_okx_site_0 --wait
+click btn_auth_api --wait
+click btn_live_check_okx --wait
+
+click btn_set_tab_chart --wait
+click chk_chart_extremes --wait
+click chk_chart_extremes --wait
+
+click btn_set_tab_general --wait
+click chk_show_right_rail --wait
+click btn_set_lang_en --wait
 assert --id brand .text == "ENDFIELD // TRADE HUD"
-assert --id lbl --in stat_equity .text == "01 // NET EQUITY"
-click btn_toggle_lang --wait
-assert --id brand .text == "终末地 // 量化模拟终端"
-click btn_toggle_theme --wait
-click btn_toggle_theme --wait
+click btn_set_lang_zh --wait
+assert --id brand .text == "终末地 // 交易终端"
+click btn_set_theme_light --wait
+click btn_set_theme_dark --wait
+
+# 9. Switch directly from Settings into Live mode via AppBar, then back to Sim mode cleanly
+click btn_mode_live --wait
+wait tab_live_positions
+assert right_rail missing
+click tab_live_assets --wait
+click btn_mode_sim --wait
+wait tab_positions

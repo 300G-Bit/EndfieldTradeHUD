@@ -11,12 +11,18 @@ namespace Trade::Panels
         Trade::EngineState Engine;
         Trade::Charts::ViewState ChartView;
 
-        // Watchlist & Blotter UI state
-        i32 WatchFilter; // 0=ALL, 1=FAV, 2=SWAP, 3=SPOT
+        // Watchlist, Blotter & Settings UI state
+        i32 WatchFilter;   // 0=ALL, 1=FAV, 2=US STOCK, 3=SWAP, 4=SPOT
+        i32 CatalogFilter; // 0=ALL, 1=US STOCK, 2=SWAP, 3=SPOT
         bool WatchAddOpen;
-        i32 BlotterTab; // 0=POSITIONS, 1=OPEN ORDERS, 2=SIM FILLS, 3=OKX REAL ASSETS
+        bool SettingsOpen; // Full-page Argus-style settings view toggle
+        i32 BlotterTab;    // Sim: 0=POSITIONS, 1=OPEN ORDERS, 2=SIM FILLS | Live: 0=LIVE POSITIONS, 1=LIVE ASSETS
+        i32 SettingsTab;   // 0=GENERAL, 1=SIMULATION, 2=OKX ACCOUNT, 3=CHART & TRADE
 
-        // Right-rail Order Ticket state
+        // Custom simulation capital draft in Settings
+        f64 SimCapitalDraft;
+
+        // Optional Right-rail Order Ticket state
         Trade::OrderSide TicketSide;
         Trade::OrderType TicketType;
         f64 TicketPrice;
@@ -25,7 +31,6 @@ namespace Trade::Panels
         f64 TicketTp;
         f64 TicketSl;
         bool TicketReduceOnly;
-        bool UseConfirmBand;
         u32 TicketBoundInst;
 
         // Chart-direct floating order card sync revision
@@ -45,13 +50,12 @@ namespace Trade::Panels
         UI::NumberField::State* ChartTpField;
         UI::NumberField::State* ChartSlField;
 
+        UI::NumberField::State* SimCapitalField;
         UI::TextInput::State* WatchSearchInput;
-        UI::TextInput::State* AiPromptInput;
-        UI::TextInput::State* AiBaseUrlInput;
-        UI::TextInput::State* AiModelInput;
-        UI::TextInput::State* AiApiKeyInput;
+        UI::TextInput::State* ApiKeyInput;
+        UI::TextInput::State* ApiSecretInput;
+        UI::TextInput::State* ApiPassphraseInput;
 
-        UI::Modal::State* AiConfigModal;
         UI::Toast::State* Toasts;
     };
 
@@ -68,7 +72,6 @@ namespace Trade::Panels
     f64 ComputePercentOrderQty(const AppState* state, const Trade::InstrumentSpec& spec, Trade::OrderSide side, f64 refPrice, f64 leverage,
                                f64 fraction);
     void ApplyQuickPercentSize(AppState* state, f64 fraction);
-    void LoadAiSignalIntoTicket(AppState* state, const Trade::AiSignalCard& sig);
 
     bool BuildToolbarPill(const SChar* id, const SChar* label, bool active, bool overlayAccent = false, u16 heightPx = 22, u16 padX = 7,
                           u8 fontSize = 11);
@@ -80,12 +83,10 @@ namespace Trade::Panels
     void BuildCenterStage(AppState* state);
     void BuildFloatingChartOrderCard(AppState* state);
     void BuildBlotterPanel(AppState* state);
-    void BuildOrderTicketSection(AppState* state);
-    void BuildAiCopilotSection(AppState* state);
     void BuildRightRail(AppState* state);
 
     void FlushEngineToast(AppState* state);
     void BuildConfirmBandOverlay(AppState* state);
-    void BuildAiConfigModal(AppState* state);
+    void BuildSettingsPage(AppState* state);
     void BuildToastHost(AppState* state);
 } // namespace Trade::Panels

@@ -165,6 +165,9 @@ namespace Trade::Bridge::Detail
 
     void ParseOkxAuthStatusJson(const Json::Value* authVal, OkxRealSnapshot* snap);
     void ParseOkxBalanceAllJson(const Json::Value* balAll, OkxRealSnapshot* snap);
+    void ParseOkxRestAssetValuationJson(const Json::Value* valJson, OkxRealSnapshot* snap);
+    void ParseOkxRestTradingBalanceJson(const Json::Value* trJson, OkxRealSnapshot* snap);
+    void ParseOkxRestFundingBalancesJson(const Json::Value* fdJson, OkxRealSnapshot* snap);
     void ParseOkxPositionsJson(const Json::Value* posJson, OkxRealSnapshot* snap);
     void ParseOkxSwapFeesJson(const Json::Value* feeSwapJson, OkxRealSnapshot* snap);
     void ParseOkxSpotFeesJson(const Json::Value* feeSpotJson, OkxRealSnapshot* snap);
@@ -178,12 +181,24 @@ namespace Trade::Bridge::Detail
     void NotifyWsUiThread(WsBridgeState* ws);
     void EnqueueWsEvent(const WsEvent& ev);
 
-    // okx_cli_win32.cpp — Win32 Job Object read-only OKX CLI runner
+    // okx_cli_win32.cpp — Win32 Job Object read-only OKX CLI runner & OAuth browser login
     void CliInitialize(SArena* permanentArena, EngineState* eng);
     void CliBeginShutdownCancel();
     void CliFinishShutdown();
-    void CliRequestReadOnlySync(EngineState* eng, bool cloneToMirrorOnFinish);
+    void CliRequestReadOnlySync(EngineState* eng);
     bool CliIsSyncInFlight();
+    void CliStartOAuthLogin(EngineState* eng, OkxSite site);
+    bool CliIsOAuthInFlight();
+    void PlatformOpenUrlInBrowser(const SChar* url);
+
+    // okx_api_win32.cpp — Win32 DPAPI + BCrypt HMAC-SHA256 + WinHTTP read-only OKX API Key client
+    void ApiInitialize(SArena* permanentArena, EngineState* eng);
+    void ApiBeginShutdownCancel();
+    void ApiFinishShutdown();
+    bool ApiSaveCredentials(EngineState* eng, const SChar* apiKey, const SChar* secretKey, const SChar* passphrase);
+    void ApiClearCredentials(EngineState* eng);
+    void ApiRequestAccountSync(EngineState* eng);
+    bool ApiIsSyncInFlight();
 
     // okx_ws_win32.cpp — WinHTTP WebSocket client (/ws/v5/public + /ws/v5/business)
     void WsPlatformInitialize(SArena* permanentArena, WsBridgeState* ws);

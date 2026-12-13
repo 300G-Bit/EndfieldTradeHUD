@@ -87,7 +87,7 @@ namespace Trade::Charts::Internal
         const SChar* refFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
 
         // Active Simulated Positions (Entry + Draggable TP / SL) & Resting Open Limit Orders (Draggable + [x] Cancel)
-        if (vs->ShowPositionLines)
+        if (vs->ShowPositionLines && f.Eng->Mode == TradingMode::Sim)
         {
             for (u32 i = 0; i < ledger.PositionCount; i++)
             {
@@ -378,7 +378,7 @@ namespace Trade::Charts::Internal
             if (vs->Draft.Type == OrderType::Limit) consider(LineDragKind::DraftEntry, 0, vs->Draft.Price);
         }
 
-        if (vs->ShowPositionLines)
+        if (vs->ShowPositionLines && eng->Mode == TradingMode::Sim)
         {
             const InstrumentSpec& spec = eng->Instruments[instIdx];
             const PaperLedger& ledger = ActiveLedger(eng);

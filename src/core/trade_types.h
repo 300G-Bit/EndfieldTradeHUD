@@ -3,9 +3,9 @@
 
 namespace Trade
 {
-    inline constexpr u32 MaxInstruments = 48;
+    inline constexpr u32 MaxInstruments = 64;
     inline constexpr u32 MaxCandles = 2048;
-    inline constexpr u32 MaxCatalogItems = 512;
+    inline constexpr u32 MaxCatalogItems = 2048;
     inline constexpr u32 MaxBookLevels = 12;
     inline constexpr u32 MaxPositions = 24;
     inline constexpr u32 MaxOrders = 128;
@@ -13,7 +13,6 @@ namespace Trade
     inline constexpr u32 MaxRealBalances = 32;
     inline constexpr u32 MaxRealPositions = 24;
     inline constexpr u32 MaxEquitySamples = 96;
-    inline constexpr u32 MaxAiSignals = 3;
 
     enum class InstType : u8
     {
@@ -49,15 +48,13 @@ namespace Trade
     enum class OrderSource : u8
     {
         Manual = 0,
-        AiCopilot = 1,
-        TpSl = 2,
+        TpSl = 1,
     };
 
-    enum class LedgerKind : u8
+    enum class TradingMode : u8
     {
-        Mirror = 0,  // Cloned/synced from read-only OKX real account + local sim overlay
-        Sandbox = 1, // Pure standalone virtual capital ledger (default 100,000 USDT)
-        Count = 2
+        Sim = 0,  // Local paper trading with user-configurable virtual capital
+        Live = 1, // Connected OKX live account mode
     };
 
     enum class UiLang : u8
@@ -73,27 +70,37 @@ namespace Trade
         WebSocketLive = 2,
     };
 
-    enum class AiProtocol : u8
+    enum class InstCategory : u8
     {
-        OpenAiCompatible = 0,
-        GeminiNative = 1,
-        LocalQuantOnly = 2,
+        Crypto = 0,
+        UsStock = 3,
+        Metals = 4,
+        Commodity = 5,
+        Forex = 6,
+        Bonds = 7,
     };
 
-    enum class SignalBias : u8
+    enum class OkxAuthMode : u8
     {
-        Long = 0,
-        Short = 1,
-        Hedge = 2,
-        Neutral = 3,
+        ApiKey = 0,   // In-app OKX Read-Only API Key (non-expiring, DPAPI encrypted)
+        CliOAuth = 1, // Local okx CLI OAuth device flow (browser login)
+    };
+
+    enum class OkxSite : u8
+    {
+        Global = 0, // www.okx.com
+        Eea = 1,    // my.okx.com
+        Us = 2,     // app.okx.com
+        Tr = 3,     // tr.okx.com
     };
 
     struct InstrumentSpec
     {
         SChar InstId[32];
-        SChar BaseCcy[12];
+        SChar BaseCcy[16];
         SChar QuoteCcy[12];
         InstType Type;
+        InstCategory Category;
         f64 TickSize;
         f64 LotSize;
         f64 ContractVal; // Base currency per contract for SWAP (e.g. 0.01 BTC), 1.0 for SPOT
@@ -118,9 +125,10 @@ namespace Trade
     struct CatalogInstrument
     {
         SChar InstId[32];
-        SChar BaseCcy[12];
+        SChar BaseCcy[16];
         SChar QuoteCcy[12];
         InstType Type;
+        InstCategory Category;
         f64 TickSize;
         f64 LotSize;
         f64 ContractVal;
@@ -196,6 +204,9 @@ namespace Trade
     {
         bool Synced;
         bool CliLoggedIn;
+        bool ApiConnected;
+        bool HasSavedApiCreds;
+        bool OAuthLoginPending;
         u64 LastSyncEpochSec;
         f64 TotalValuationUsdt;
         f64 TradingEquityUsdt;
@@ -208,6 +219,10 @@ namespace Trade
         u32 BalanceCount;
         RealPositionItem Positions[MaxRealPositions];
         u32 PositionCount;
+        SChar ApiKeyHint[28];
+        SChar OAuthUrl[256];
+        SChar OAuthCode[32];
+        u32 OAuthExpiresSec;
         SChar StatusNote[160];
     };
 
@@ -217,8 +232,7 @@ namespace Trade
         SChar InstId[32];
         InstType Type;
         PosSide Side;
-        f64 Quantity;    // Base asset amount (e.g. 0.25 BTC)
-        f64 RealBaseQty; // Portion cloned from real OKX account (for Mirror delta display)
+        f64 Quantity; // Base asset amount (e.g. 0.25 BTC)
         f64 AvgEntry;
         f64 MarkPrice;
         f64 Leverage; // 1.0 for SPOT, 1..20 for SWAP
@@ -253,7 +267,6 @@ namespace Trade
 
     struct PaperLedger
     {
-        LedgerKind Kind;
         SChar Name[32];
         f64 InitialEquityUsdt;
         f64 CashUsdt; // Free/available USDT balance
@@ -304,43 +317,14 @@ namespace Trade
         f64 EstFee;
     };
 
-    struct AiConfig
+    struct UiPreferences
     {
-        AiProtocol Protocol;
-        SChar BaseUrl[192];
-        SChar ApiKey[192];
-        SChar ModelName[64];
-    };
-
-    struct AiSignalCard
-    {
-        bool Valid;
-        SChar Title[64];
-        SChar InstId[32];
-        InstType Type;
-        SignalBias Bias;
-        OrderSide Side;
-        OrderType OrdType;
-        u32 ConfidencePct;
-        f64 EntryPrice;
-        f64 Quantity;
-        f64 Leverage;
-        f64 TpPrice;
-        f64 SlPrice;
-        f64 RiskEquityPct;
-        SChar Rationale[220];
-        SChar RiskNote[160];
-    };
-
-    struct AiCopilotState
-    {
-        bool Busy;
-        SChar LastSourceLabel[64];
-        SChar MarketRegime[64];
-        SChar Summary[420];
-        AiSignalCard Signals[MaxAiSignals];
-        u32 SignalCount;
-        u64 UpdatedSec;
+        bool ShowRightOrderRail; // Default false: right order panel hidden, chart-direct order entry active
+        bool UseConfirmBand;     // Default true: show confirmation bar before executing order
+        bool ShowExtremes;       // Default true: annotate visible K-line high/low prices
+        f64 SimInitialUsdt;      // Default 100000.0; user-configurable arbitrary simulation capital
+        OkxAuthMode AuthMode;    // ApiKey (non-expiring read-only) or CliOAuth
+        OkxSite Site;            // OKX regional endpoint (global / eea / us / tr)
     };
 
     static_assert(__is_trivially_destructible(InstrumentSpec), "InstrumentSpec must stay trivially destructible");
@@ -353,9 +337,7 @@ namespace Trade
     static_assert(__is_trivially_destructible(PaperOrder), "PaperOrder must stay trivially destructible");
     static_assert(__is_trivially_destructible(PaperLedger), "PaperLedger must stay trivially destructible");
     static_assert(__is_trivially_destructible(PendingConfirmOrder), "PendingConfirmOrder must stay trivially destructible");
-    static_assert(__is_trivially_destructible(AiConfig), "AiConfig must stay trivially destructible");
-    static_assert(__is_trivially_destructible(AiSignalCard), "AiSignalCard must stay trivially destructible");
-    static_assert(__is_trivially_destructible(AiCopilotState), "AiCopilotState must stay trivially destructible");
+    static_assert(__is_trivially_destructible(UiPreferences), "UiPreferences must stay trivially destructible");
 
     // Price formatting helper tailored to tick precision (including micro-priced tokens like PEPE)
     inline void FormatPrice(SChar* out, u32 cap, f64 price, f64 tickSize = 0.01)

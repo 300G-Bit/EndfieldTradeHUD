@@ -172,8 +172,8 @@ namespace Endfield
             d.Colors[(u8)CT::Selection] = Color(0xFF, 0xFA, 0x00, 40);
             d.Colors[(u8)CT::FocusRing] = Tokens::Yellow;
             d.Colors[(u8)CT::Scrim] = Color(6, 7, 9, 184);
-            d.Colors[(u8)CT::ControlTrack] = Color(0x23252A);
-            d.Colors[(u8)CT::ControlThumb] = Tokens::Yellow;
+            d.Colors[(u8)CT::ControlTrack] = Color(0x282B32);
+            d.Colors[(u8)CT::ControlThumb] = Color(0x9EA2AB);
 
             using El = UI::Theme::Elevation;
             d.Shadows[(u8)El::None] = {};
@@ -235,17 +235,17 @@ namespace Endfield
             d.Colors[(u8)CT::Selection] = Color(0xE9, 0xCF, 0x12, 50);
             d.Colors[(u8)CT::FocusRing] = Tokens::NearBlack;
             d.Colors[(u8)CT::Scrim] = Color(15, 15, 14, 146);
-            d.Colors[(u8)CT::ControlTrack] = Color(0xD3D4CE);
-            d.Colors[(u8)CT::ControlThumb] = Tokens::NearBlack;
+            d.Colors[(u8)CT::ControlTrack] = Color(0xCFD0C9);
+            d.Colors[(u8)CT::ControlThumb] = Color(0x787A73);
 
             using El = UI::Theme::Elevation;
             d.Shadows[(u8)El::None] = {};
             d.Shadows[(u8)El::Control] = {};
             d.Shadows[(u8)El::Raised] = {
-                .Ambient = {Color(18, 18, 16, 26), 10.0f, 0.0f, 3.0f, 0.0f},
+                .Ambient = {Color(18, 18, 16, 18), 8.0f, 0.0f, 2.0f, 0.0f},
             };
             d.Shadows[(u8)El::Floating] = {
-                .Ambient = {Color(18, 18, 16, 48), 22.0f, 0.0f, 8.0f, 0.0f},
+                .Ambient = {Color(18, 18, 16, 28), 14.0f, 0.0f, 5.0f, 0.0f},
             };
             return d;
         }();

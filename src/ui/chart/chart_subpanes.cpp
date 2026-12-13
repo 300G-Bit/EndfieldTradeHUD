@@ -328,7 +328,7 @@ namespace Trade::Charts::Internal
         else
             FormatPrice(hiLbl, 24, paneMax, spec.TickSize);
 
-        const i32 topLblY = pr.Top + 10;
+        const i32 topLblY = pr.Top + 12;
         const i32 hy = (i32)roundf(hoverCrossY);
         if (!hoverInPane || abs(hy - topLblY) >= 14)
         {

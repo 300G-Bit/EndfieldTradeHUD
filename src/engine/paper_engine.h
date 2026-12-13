@@ -23,15 +23,15 @@ namespace Trade
         bool CandleHistoryLoading[MaxInstruments];
         bool CandleHistoryExhausted[MaxInstruments];
 
-        PaperLedger Ledgers[(u8)LedgerKind::Count];
-        LedgerKind ActiveLedger;
+        PaperLedger SimLedger;
+        TradingMode Mode;
         UiLang Language;
+        UiPreferences Prefs;
 
         OkxRealSnapshot RealOkx;
         PendingConfirmOrder Confirm;
-        AiConfig AiCfg;
-        AiCopilotState AiState;
 
+        SChar AppDataDir[FileSystem::MaxPathLength];
         SChar PersistFilePath[FileSystem::MaxPathLength];
         SChar LastToastTitle[80];
         SChar LastToastMsg[180];
@@ -75,14 +75,13 @@ namespace Trade
     bool CancelSimOrder(EngineState* eng, u64 orderId);
     bool CloseSimPositionMarket(EngineState* eng, u64 posId, u64 nowSec);
 
-    // Ledger management
-    void CloneRealAccountToMirror(EngineState* eng, u64 nowSec);
-    void ResetSandboxLedger(EngineState* eng, f64 initialUsdt, u64 nowSec);
+    // Ledger management (arbitrary user-configurable virtual capital)
+    void ResetSimLedger(EngineState* eng, f64 initialUsdt, u64 nowSec);
 
     // Persistence & localization
     void SaveEngineState(const EngineState* eng);
     bool LoadEngineState(EngineState* eng);
-    const SChar* LedgerDisplayName(LedgerKind kind, UiLang lang);
+    const SChar* SimLedgerDisplayName(UiLang lang);
     void SetLanguage(EngineState* eng, UiLang lang);
     void ToggleLanguage(EngineState* eng);
 

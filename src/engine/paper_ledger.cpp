@@ -254,7 +254,6 @@ namespace Trade
                                 p.AvgEntry = fillPx;
                                 p.Leverage = lev;
                                 p.MarginUsed = flipMargin;
-                                p.RealBaseQty = 0.0;
                                 p.TpPrice = ord->TpPrice;
                                 p.SlPrice = ord->SlPrice;
                             }
@@ -275,117 +274,34 @@ namespace Trade
         }
     } // namespace EngineDetail
 
-    void CloneRealAccountToMirror(EngineState* eng, u64 nowSec)
+    void ResetSimLedger(EngineState* eng, f64 initialUsdt, u64 nowSec)
     {
         (void)nowSec;
-        PaperLedger& mirror = eng->Ledgers[(u8)LedgerKind::Mirror];
-        const OkxRealSnapshot& real = eng->RealOkx;
+        f64 clamped = initialUsdt;
+        if (clamped < 1.0) clamped = 1.0;
+        if (clamped > 1000000000000.0) clamped = 1000000000000.0;
 
-        mirror.OpenOrderCount = 0;
-        mirror.PositionCount = 0;
-        mirror.RealizedPnlUsdt = 0.0;
-        mirror.TotalFeesUsdt = 0.0;
-        mirror.WinningTrades = 0;
-        mirror.ClosedTrades = 0;
-        mirror.TableRevision++;
+        eng->Prefs.SimInitialUsdt = clamped;
 
-        f64 cashUsdt = 0.0;
-
-        for (u32 i = 0; i < real.BalanceCount; i++)
-        {
-            const RealAssetItem& b = real.Balances[i];
-            if (b.TotalBal <= 1e-8) continue;
-
-            if (SStr_CompareIgnoreCaseAscii(b.Ccy, S("USDT")) == 0 || SStr_CompareIgnoreCaseAscii(b.Ccy, S("USDC")) == 0 ||
-                SStr_CompareIgnoreCaseAscii(b.Ccy, S("USDG")) == 0)
-            {
-                cashUsdt += b.TotalBal;
-                continue;
-            }
-
-            // Map non-stablecoin spot holding into a simulated spot position
-            SChar spotInst[32];
-            SStr_Format(spotInst, S("%s-USDT"), b.Ccy);
-            const f64 impliedPx = (b.UsdValue > 0.0 && b.TotalBal > 1e-8) ? (b.UsdValue / b.TotalBal) : 1.0;
-            const i32 instIdx = EnsureInstrument(eng, spotInst, InstType::Spot, impliedPx);
-            const f64 px = (instIdx >= 0 && eng->Instruments[instIdx].LastPrice > 0.0) ? eng->Instruments[instIdx].LastPrice : impliedPx;
-
-            if (px * b.TotalBal < 0.50 || mirror.PositionCount >= MaxPositions) continue;
-
-            PaperPosition& p = mirror.Positions[mirror.PositionCount++];
-            p = {};
-            p.Id = mirror.NextPositionId++;
-            SStr_Copy(p.InstId, spotInst);
-            p.Type = InstType::Spot;
-            p.Side = PosSide::Long;
-            p.Quantity = b.TotalBal;
-            p.RealBaseQty = b.TotalBal;
-            p.AvgEntry = px;
-            p.MarkPrice = px;
-            p.Leverage = 1.0;
-        }
-
-        // Import real SWAP / margin positions
-        for (u32 i = 0; i < real.PositionCount && mirror.PositionCount < MaxPositions; i++)
-        {
-            const RealPositionItem& rp = real.Positions[i];
-            if (rp.Quantity <= 1e-8) continue;
-
-            EnsureInstrument(eng, rp.InstId, rp.Type, rp.MarkPrice > 0.0 ? rp.MarkPrice : rp.AvgEntry);
-
-            PaperPosition& p = mirror.Positions[mirror.PositionCount++];
-            p = {};
-            p.Id = mirror.NextPositionId++;
-            SStr_Copy(p.InstId, rp.InstId);
-            p.Type = rp.Type;
-            p.Side = rp.Side;
-            p.Quantity = rp.Quantity;
-            p.RealBaseQty = rp.Quantity;
-            p.AvgEntry = rp.AvgEntry > 0.0 ? rp.AvgEntry : rp.MarkPrice;
-            p.MarkPrice = rp.MarkPrice > 0.0 ? rp.MarkPrice : rp.AvgEntry;
-            p.Leverage = EngineDetail::Max64(1.0, rp.Leverage);
-            p.MarginUsed = rp.MarginUsed;
-        }
-
-        // If the real account has 0 free USDT (e.g. funds in Earn or empty account), ensure usable cash or mirror exact valuation
-        if (cashUsdt <= 0.01 && real.TotalValuationUsdt > 0.0 && mirror.PositionCount == 0)
-            cashUsdt = real.TotalValuationUsdt;
-        else if (cashUsdt <= 0.01 && !real.Synced)
-            cashUsdt = 25000.0;
-
-        mirror.CashUsdt = cashUsdt;
-        EngineDetail::RefreshLedgerValuation(eng, &mirror);
-        mirror.InitialEquityUsdt = EngineDetail::Max64(1.0, mirror.TotalEquityUsdt);
-        mirror.CurveCount = 0;
+        PaperLedger& sim = eng->SimLedger;
+        const u64 nextOrd = sim.NextOrderId > 5001 ? sim.NextOrderId : 5001;
+        memset(&sim, 0, sizeof(PaperLedger));
+        SStr_Copy(sim.Name, SimLedgerDisplayName(eng->Language));
+        sim.InitialEquityUsdt = clamped;
+        sim.CashUsdt = clamped;
+        sim.NextOrderId = nextOrd;
+        sim.NextPositionId = 1;
+        sim.TableRevision = 1;
         for (u32 k = 0; k < 24; k++)
-            EngineDetail::PushEquityPoint(&mirror, mirror.TotalEquityUsdt, mirror.InitialEquityUsdt);
-
-        EngineDetail::SyncLocalizedEngineNames(eng);
+            EngineDetail::PushEquityPoint(&sim, clamped, clamped);
+        EngineDetail::RefreshLedgerValuation(eng, &sim);
         SaveEngineState(eng);
-        EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("实盘镜像已同步"), S("MIRROR LEDGER SYNCED")),
-                                EngineDetail::PickLang(eng, S("已将 OKX 只读现货与合约持仓克隆至本地镜像账本。"),
-                                                       S("Cloned read-only OKX holdings & positions into local mirror ledger.")));
-    }
 
-    void ResetSandboxLedger(EngineState* eng, f64 initialUsdt, u64 nowSec)
-    {
-        (void)nowSec;
-        PaperLedger& sb = eng->Ledgers[(u8)LedgerKind::Sandbox];
-        const u64 nextOrd = sb.NextOrderId > 5001 ? sb.NextOrderId : 5001;
-        memset(&sb, 0, sizeof(PaperLedger));
-        sb.Kind = LedgerKind::Sandbox;
-        SStr_Copy(sb.Name, LedgerDisplayName(LedgerKind::Sandbox, eng->Language));
-        sb.InitialEquityUsdt = EngineDetail::Max64(100.0, initialUsdt);
-        sb.CashUsdt = sb.InitialEquityUsdt;
-        sb.NextOrderId = nextOrd;
-        sb.NextPositionId = 1;
-        sb.TableRevision = 1;
-        for (u32 k = 0; k < 24; k++)
-            EngineDetail::PushEquityPoint(&sb, sb.InitialEquityUsdt, sb.InitialEquityUsdt);
-        EngineDetail::RefreshLedgerValuation(eng, &sb);
-        SaveEngineState(eng);
-        EngineDetail::PushToast(eng, 1, EngineDetail::PickLang(eng, S("沙盒账本已重置"), S("SANDBOX RESET")),
-                                EngineDetail::PickLang(eng, S("独立虚拟沙盒账本已恢复为初始 USDT 资金。"),
-                                                       S("Standalone virtual ledger reset to initial USDT capital.")));
+        SChar msg[140];
+        if (eng->Language == UiLang::EnUS)
+            SStr_Format(msg, S("Simulation account reset to %.2f USDT."), clamped);
+        else
+            SStr_Format(msg, S("模拟盘已按 %.2f USDT 初始本金重置。"), clamped);
+        EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("模拟盘资金已更新"), S("SIM CAPITAL UPDATED")), msg);
     }
 } // namespace Trade

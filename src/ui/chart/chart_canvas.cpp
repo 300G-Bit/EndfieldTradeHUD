@@ -70,7 +70,7 @@ namespace Trade::Charts
         vs->ShowBollinger = false;
         vs->ShowVwap = false;
         vs->ShowSar = false;
-        vs->ShowPatterns = true;
+        vs->ShowExtremes = true;
         vs->UseChinese = true;
 
         vs->SubVol = true;
@@ -149,7 +149,16 @@ namespace Trade::Charts
         }
         else
         {
-            vs->BoundBarIdx = eng->SelectedBarIndex;
+            if (vs->BoundBarIdx != eng->SelectedBarIndex)
+            {
+                vs->BoundBarIdx = eng->SelectedBarIndex;
+                vs->PanBars = 0;
+                vs->TargetPanBarsF = 0.0f;
+                vs->PanBarsF = 0.0f;
+                vs->SyncedPanBars = 0;
+                vs->PanVelocityF = 0.0f;
+                vs->ScaleInitialized = false;
+            }
             if (vs->VisibleBars != vs->SyncedVisibleBars)
             {
                 vs->TargetVisibleBarsF = Internal::ClampF32((f32)vs->VisibleBars, minVisF, maxVisF);

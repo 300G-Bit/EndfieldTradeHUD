@@ -25,16 +25,13 @@ loopui_add_app(EndfieldTradeHUD
         src/engine/paper_technicals.cpp
 
         # Services layer — OKX
+        src/services/okx/okx_api_win32.cpp
         src/services/okx/okx_bridge.cpp
         src/services/okx/okx_cli_win32.cpp
         src/services/okx/okx_parser.cpp
         src/services/okx/okx_rest_candles.cpp
         src/services/okx/okx_rest_market.cpp
         src/services/okx/okx_ws_win32.cpp
-
-        # Services layer — AI
-        src/services/ai/ai_llm_client.cpp
-        src/services/ai/ai_quant_local.cpp
 
         # UI layer — Theme
         src/ui/theme/theme_definitions.cpp
@@ -46,7 +43,6 @@ loopui_add_app(EndfieldTradeHUD
         src/ui/chart/chart_indicators.cpp
         src/ui/chart/chart_interaction.cpp
         src/ui/chart/chart_order_lines.cpp
-        src/ui/chart/chart_patterns.cpp
         src/ui/chart/chart_render.cpp
         src/ui/chart/chart_series.cpp
         src/ui/chart/chart_subpanes.cpp
@@ -54,7 +50,6 @@ loopui_add_app(EndfieldTradeHUD
         src/ui/chart/orderbook_panel.cpp
 
         # UI layer — Panels
-        src/ui/panels/ai_panel.cpp
         src/ui/panels/app_bar.cpp
         src/ui/panels/blotter_panel.cpp
         src/ui/panels/chart_order_card.cpp
@@ -63,6 +58,12 @@ loopui_add_app(EndfieldTradeHUD
         src/ui/panels/order_ticket.cpp
         src/ui/panels/overlays.cpp
         src/ui/panels/panel_helpers.cpp
+        src/ui/panels/settings_okx.cpp
+        src/ui/panels/settings_page.cpp
         src/ui/panels/watchlist_panel.cpp)
 
 target_include_directories(EndfieldTradeHUD PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+if(WIN32)
+    target_link_libraries(EndfieldTradeHUD PRIVATE bcrypt crypt32 shell32 winhttp)
+endif()

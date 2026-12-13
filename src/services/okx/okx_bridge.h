@@ -16,14 +16,23 @@ namespace Trade::Bridge
     // Under UI::IsAutomated(), deterministically synthesizes 160 contiguous older bars with zero network I/O.
     void RequestMoreHistory(EngineState* eng, u32 instIdx);
 
-    // Refreshes the public OKX USDT SWAP + SPOT live instrument catalog (up to MaxCatalogItems = 512)
+    // Refreshes the public OKX USDT SWAP + SPOT live instrument catalog (up to MaxCatalogItems = 2048, incl. US stock tokens)
     void RequestCatalogRefresh(EngineState* eng);
 
-    // Triggers a read-only background sync via local `okx` CLI (balance-all + positions + fees).
-    // If cloneToMirrorOnFinish is true, refreshes the Mirror Ledger upon completion.
-    void RequestOkxCliReadOnlySync(EngineState* eng, bool cloneToMirrorOnFinish);
+    // Triggers a read-only background account sync using the active auth mode (in-app API Key or local OKX CLI OAuth)
+    void RequestOkxAccountSync(EngineState* eng);
+    void RequestOkxCliReadOnlySync(EngineState* eng);
+
+    // In-app OKX Read-Only API Key management (Windows DPAPI encrypted at rest; read-only GET endpoints only)
+    bool SaveOkxApiCredentials(EngineState* eng, const SChar* apiKey, const SChar* secretKey, const SChar* passphrase);
+    void ClearOkxApiCredentials(EngineState* eng);
+
+    // In-app OKX CLI OAuth browser device-flow initiation (`okx auth login --manual --site <site>`)
+    void StartOkxOAuthLogin(EngineState* eng, OkxSite site);
+    void OpenUrlInBrowser(const SChar* url);
 
     bool IsWebSocketConnected();
     bool IsOkxSyncInFlight();
+    bool IsOkxOAuthInFlight();
     bool IsMarketPollInFlight();
 } // namespace Trade::Bridge

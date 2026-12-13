@@ -8,7 +8,9 @@ namespace Trade::Bridge
 {
     namespace
     {
+        constexpr u64 c_minValidEpochMs = 1000000000000ull; // 2001-09-09 UTC (rejects relative uptime ms)
         Detail::WsBridgeState* g_ws = nullptr;
+        u64 g_maxLiveMarketTsMs = 0;
 
         void SubSetAddUnique(Detail::WsSubSet* set, const char* channel, const SChar* instIdSChar)
         {
@@ -54,7 +56,10 @@ namespace Trade::Bridge
                 {
                     const Detail::WsEvent& ev = batch[b];
                     drained++;
-                    if (ev.TsMs > latestTsMs) latestTsMs = ev.TsMs;
+                    if (ev.Kind != Detail::WsEventKind::Candle && ev.TsMs >= c_minValidEpochMs && ev.TsMs > latestTsMs)
+                    {
+                        latestTsMs = ev.TsMs;
+                    }
 
                     switch (ev.Kind)
                     {
@@ -125,7 +130,7 @@ namespace Trade::Bridge
                             InstrumentSpec& s = eng->Instruments[idx];
                             s.FundingRate = ev.Aux.Val1;
                             s.NextFundingRate = ev.HasAux2 ? ev.Aux.Val2 : ev.Aux.Val1;
-                            if (ev.Aux.TimeMs > 0) s.NextFundingTimeMs = ev.Aux.TimeMs;
+                            if (ev.Aux.TimeMs >= c_minValidEpochMs) s.NextFundingTimeMs = ev.Aux.TimeMs;
                             if (mkt) mkt->HasLiveSwapAux[idx] = true;
                         }
                         break;
@@ -208,7 +213,8 @@ namespace Trade::Bridge
             if (drained > 0)
             {
                 eng->WsTickCount += drained;
-                eng->LastMarketUpdateMs = latestTsMs > 0 ? latestTsMs : (frameTimeUs / 1000ull);
+                if (latestTsMs > g_maxLiveMarketTsMs) g_maxLiveMarketTsMs = latestTsMs;
+                if (g_maxLiveMarketTsMs > 0) eng->LastMarketUpdateMs = g_maxLiveMarketTsMs;
                 for (u32 i = 0; i < eng->InstrumentCount; i++)
                 {
                     if (touchedTech[i]) RecomputeTechnicals(eng, i);
@@ -272,8 +278,8 @@ namespace Trade::Bridge
                 SStr_Format(indexId, S("%s-USDT"), sel.BaseCcy);
             else
             {
-                SChar extracted[12];
-                ExtractBaseBeforeDash(sel.InstId, extracted, 12);
+                SChar extracted[16];
+                ExtractBaseBeforeDash(sel.InstId, extracted, 16);
                 SStr_Format(indexId, S("%s-USDT"), extracted);
             }
             SubSetAddUnique(outPub, "index-tickers", indexId);
@@ -316,10 +322,12 @@ namespace Trade::Bridge
     void Initialize(SArena* permanentArena, EngineState* eng)
     {
         Detail::CliInitialize(permanentArena, eng);
+        Detail::ApiInitialize(permanentArena, eng);
         Detail::RestInitialize(permanentArena, eng);
 
         g_ws = SArena_Push<Detail::WsBridgeState>(permanentArena);
         g_ws->Engine = eng;
+        g_maxLiveMarketTsMs = 0;
 
         if (UI::IsAutomated())
         {
@@ -339,12 +347,12 @@ namespace Trade::Bridge
 
         RequestCatalogRefresh(eng);
         RequestMarketRefresh(eng, true);
-        RequestOkxCliReadOnlySync(eng, false);
     }
 
     void Shutdown()
     {
         Detail::CliBeginShutdownCancel();
+        Detail::ApiBeginShutdownCancel();
 
         if (g_ws)
         {
@@ -355,7 +363,9 @@ namespace Trade::Bridge
         }
 
         Detail::CliFinishShutdown();
+        Detail::ApiFinishShutdown();
         Detail::RestShutdown();
+        g_maxLiveMarketTsMs = 0;
     }
 
     void RequestCatalogRefresh(EngineState* eng)
@@ -406,6 +416,10 @@ namespace Trade::Bridge
         }
 
         DrainStagedWsEvents(eng, frameTimeUs);
+        if (g_maxLiveMarketTsMs > 0 && eng->LastMarketUpdateMs < g_maxLiveMarketTsMs)
+        {
+            eng->LastMarketUpdateMs = g_maxLiveMarketTsMs;
+        }
 
         const bool wsLive = IsWebSocketConnected();
         eng->MarketStreamMode = wsLive ? StreamMode::WebSocketLive : StreamMode::RestPolling;
@@ -453,9 +467,38 @@ namespace Trade::Bridge
         }
     }
 
-    void RequestOkxCliReadOnlySync(EngineState* eng, bool cloneToMirrorOnFinish)
+    void RequestOkxAccountSync(EngineState* eng)
     {
-        Detail::CliRequestReadOnlySync(eng, cloneToMirrorOnFinish);
+        if (!eng) return;
+        if (eng->Prefs.AuthMode == OkxAuthMode::ApiKey)
+            Detail::ApiRequestAccountSync(eng);
+        else
+            Detail::CliRequestReadOnlySync(eng);
+    }
+
+    void RequestOkxCliReadOnlySync(EngineState* eng)
+    {
+        Detail::CliRequestReadOnlySync(eng);
+    }
+
+    bool SaveOkxApiCredentials(EngineState* eng, const SChar* apiKey, const SChar* secretKey, const SChar* passphrase)
+    {
+        return Detail::ApiSaveCredentials(eng, apiKey, secretKey, passphrase);
+    }
+
+    void ClearOkxApiCredentials(EngineState* eng)
+    {
+        Detail::ApiClearCredentials(eng);
+    }
+
+    void StartOkxOAuthLogin(EngineState* eng, OkxSite site)
+    {
+        Detail::CliStartOAuthLogin(eng, site);
+    }
+
+    void OpenUrlInBrowser(const SChar* url)
+    {
+        Detail::PlatformOpenUrlInBrowser(url);
     }
 
     bool IsWebSocketConnected()
@@ -465,7 +508,12 @@ namespace Trade::Bridge
 
     bool IsOkxSyncInFlight()
     {
-        return Detail::CliIsSyncInFlight();
+        return Detail::CliIsSyncInFlight() || Detail::ApiIsSyncInFlight();
+    }
+
+    bool IsOkxOAuthInFlight()
+    {
+        return Detail::CliIsOAuthInFlight();
     }
 
     bool IsMarketPollInFlight()

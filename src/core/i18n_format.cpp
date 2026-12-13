@@ -49,14 +49,6 @@ namespace Trade::I18n
             SStr_Format(out, cap, S("%u SYM"), count);
     }
 
-    void FormatOkxNetLine(SChar* out, u32 cap, UiLang lang, f64 netUsdt, u32 balCount)
-    {
-        if (IsZh(lang))
-            SStr_Format(out, cap, S("实盘净值: %.2f USDT (%u)"), netUsdt, balCount);
-        else
-            SStr_Format(out, cap, S("REAL NET: %.2f USDT (%u)"), netUsdt, balCount);
-    }
-
     // =========================================================================
     // Blotter Tabs & Rows
     // =========================================================================
@@ -84,28 +76,35 @@ namespace Trade::I18n
             SStr_Format(out, cap, S("SIM FILLS (%u)"), count);
     }
 
-    void FormatTabRealOkx(SChar* out, u32 cap, UiLang lang, u32 count)
+    void FormatTabLivePositions(SChar* out, u32 cap, UiLang lang, u32 count)
     {
         if (IsZh(lang))
-            SStr_Format(out, cap, S("OKX 实盘资产 (%u)"), count);
+            SStr_Format(out, cap, S("实盘持仓 (%u)"), count);
         else
-            SStr_Format(out, cap, S("OKX REAL ASSETS (%u)"), count);
+            SStr_Format(out, cap, S("LIVE POSITIONS (%u)"), count);
+    }
+
+    void FormatTabLiveAssets(SChar* out, u32 cap, UiLang lang, u32 count)
+    {
+        if (IsZh(lang))
+            SStr_Format(out, cap, S("实盘资产 (%u)"), count);
+        else
+            SStr_Format(out, cap, S("LIVE ASSETS (%u)"), count);
     }
 
     void FormatPositionRowInfo(SChar* out, u32 cap, UiLang lang, const SChar* instId, InstType type, bool isLong, f64 leverage,
-                               const SChar* qtyStr, const SChar* entryStr, const SChar* markStr, const SChar* liqStr, bool isMirrored)
+                               const SChar* qtyStr, const SChar* entryStr, const SChar* markStr, const SChar* liqStr)
     {
         const SChar* dir = PosDirLabel(lang, type, isLong);
-        const SChar* mir = isMirrored ? MirrorSuffix(lang) : S("");
         if (IsZh(lang))
         {
-            SStr_Format(out, cap, S("%s  [%s %.0fx]   数量 %s   均价 %s   标记 %s   强平 %s%s"), instId, dir, leverage, qtyStr, entryStr,
-                        markStr, liqStr, mir);
+            SStr_Format(out, cap, S("%s  [%s %.0fx]   数量 %s   均价 %s   标记 %s   强平 %s"), instId, dir, leverage, qtyStr, entryStr,
+                        markStr, liqStr);
         }
         else
         {
-            SStr_Format(out, cap, S("%s  [%s %.0fx]   QTY %s   ENTRY %s   MARK %s   LIQ %s%s"), instId, dir, leverage, qtyStr, entryStr,
-                        markStr, liqStr, mir);
+            SStr_Format(out, cap, S("%s  [%s %.0fx]   QTY %s   ENTRY %s   MARK %s   LIQ %s"), instId, dir, leverage, qtyStr, entryStr,
+                        markStr, liqStr);
         }
     }
 
@@ -178,35 +177,20 @@ namespace Trade::I18n
             SStr_Format(out, cap, S("EST MARGIN: %.2f USDT"), estMargin);
     }
 
-    void FormatSubmitOrderBtn(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType)
+    void FormatSubmitOrderBtn(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType, TradingMode mode)
     {
+        if (mode == TradingMode::Live)
+        {
+            if (IsZh(lang))
+                SStr_Format(out, cap, S("实盘%s // %s（只读阶段）"), SideLabel(lang, side), OrdTypeShort(lang, ordType));
+            else
+                SStr_Format(out, cap, S("LIVE %s // %s (READ-ONLY)"), SideLabel(lang, side), OrdTypeShort(lang, ordType));
+            return;
+        }
         if (IsZh(lang))
             SStr_Format(out, cap, S("提交模拟%s // %s"), SideLabel(lang, side), OrdTypeShort(lang, ordType));
         else
             SStr_Format(out, cap, S("SUBMIT SIM %s // %s"), SideLabel(lang, side), OrdTypeShort(lang, ordType));
-    }
-
-    void FormatAiConfidence(SChar* out, u32 cap, UiLang lang, u32 confidencePct)
-    {
-        if (IsZh(lang))
-            SStr_Format(out, cap, S("置信度 %u%%"), confidencePct);
-        else
-            SStr_Format(out, cap, S("CONF %u%%"), confidencePct);
-    }
-
-    void FormatAiSignalParams(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType, const SChar* qtyStr,
-                              const SChar* entryStr, f64 leverage, const SChar* tpStr, const SChar* slStr)
-    {
-        if (IsZh(lang))
-        {
-            SStr_Format(out, cap, S("%s %s  数量 %s @ %s  (%.0fx)  止盈 %s  止损 %s"), SideLabel(lang, side), OrdTypeShort(lang, ordType),
-                        qtyStr, entryStr, leverage, tpStr, slStr);
-        }
-        else
-        {
-            SStr_Format(out, cap, S("%s %s  QTY %s @ %s  (%.0fx)  TP %s  SL %s"), SideLabel(lang, side), OrdTypeShort(lang, ordType),
-                        qtyStr, entryStr, leverage, tpStr, slStr);
-        }
     }
 
     void FormatConfirmTitle(SChar* out, u32 cap, UiLang lang, const SChar* instId, const SChar* ledgerName)
@@ -272,20 +256,28 @@ namespace Trade::I18n
 
     void FormatFundingRateAndCountdown(SChar* out, u32 cap, f64 fundingRate, u64 nextFundingMs, u64 nowMs)
     {
-        const f64 pct = fundingRate * 100.0;
+        if (!out || cap == 0) return;
+
+        constexpr u64 c_minValidEpochMs = 1000000000000ull; // 2001-09-09 UTC (rejects relative uptime ms)
+        constexpr u64 c_maxCountdownSec = 99ull * 3600ull + 59ull * 60ull + 59ull;
+
+        f64 pct = fundingRate * 100.0;
+        if (pct > -0.00005 && pct < 0.00005) pct = 0.0;
         const SChar* sign = pct >= 0.0 ? S("+") : S("");
-        if (nextFundingMs > nowMs && nowMs > 0)
+
+        if (nowMs >= c_minValidEpochMs && nextFundingMs > nowMs)
         {
             const u64 remSec = (nextFundingMs - nowMs) / 1000ull;
-            const u32 hh = (u32)((remSec / 3600ull) % 99ull);
-            const u32 mm = (u32)((remSec % 3600ull) / 60ull);
-            const u32 ss = (u32)(remSec % 60ull);
-            SStr_Format(out, cap, S("%s%.4f%% (%02u:%02u:%02u)"), sign, pct, hh, mm, ss);
+            if (remSec <= c_maxCountdownSec)
+            {
+                const u32 hh = (u32)(remSec / 3600ull);
+                const u32 mm = (u32)((remSec % 3600ull) / 60ull);
+                const u32 ss = (u32)(remSec % 60ull);
+                SStr_Format(out, cap, S("%s%.4f%% (%02u:%02u:%02u)"), sign, pct, hh, mm, ss);
+                return;
+            }
         }
-        else
-        {
-            SStr_Format(out, cap, S("%s%.4f%%"), sign, pct);
-        }
+        SStr_Format(out, cap, S("%s%.4f%%"), sign, pct);
     }
 
     void FormatChartDraftHandle(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType, const SChar* pxStr)

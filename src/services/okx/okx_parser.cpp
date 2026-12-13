@@ -365,8 +365,15 @@ namespace Trade::Bridge::Detail
                     f64 nextRate = 0.0;
                     ev.HasAux2 = TryParseJsonNumberFlexible(Json::Get(item, S("nextFundingRate")), &nextRate);
                     ev.Aux.Val2 = nextRate;
-                    ev.Aux.TimeMs = ParseJsonU64Flexible(Json::Get(item, S("fundingTime")), 0);
-                    ev.TsMs = ParseJsonU64Flexible(Json::Get(item, S("ts")), ev.Aux.TimeMs);
+                    const u64 fundingTimeMs = ParseJsonU64Flexible(Json::Get(item, S("fundingTime")), 0);
+                    const u64 nextFundingTimeMs = ParseJsonU64Flexible(Json::Get(item, S("nextFundingTime")), 0);
+                    ev.TsMs = ParseJsonU64Flexible(Json::Get(item, S("ts")), 0);
+                    if (fundingTimeMs > 0 && (ev.TsMs == 0 || fundingTimeMs > ev.TsMs))
+                        ev.Aux.TimeMs = fundingTimeMs;
+                    else if (nextFundingTimeMs > 0)
+                        ev.Aux.TimeMs = nextFundingTimeMs;
+                    else
+                        ev.Aux.TimeMs = fundingTimeMs;
                     EnqueueWsEvent(ev);
                 }
             }
@@ -407,7 +414,8 @@ namespace Trade::Bridge::Detail
                 ev.Candle.Low = ParseJsonNumberFlexible(&row->ArrayValue.Items[3], 0.0);
                 ev.Candle.Close = ParseJsonNumberFlexible(&row->ArrayValue.Items[4], 0.0);
                 ev.Candle.Volume = ParseJsonNumberFlexible(&row->ArrayValue.Items[5], 0.0);
-                ev.TsMs = ev.Candle.TimestampMs;
+                // Candle row[0] is the bar open timestamp (up to 15m/1H/4H/1D in the past), NOT current market wall-clock time.
+                ev.TsMs = 0;
                 if (ev.Candle.TimestampMs > 0 && ev.Candle.Close > 0.0) EnqueueWsEvent(ev);
             }
         }
@@ -477,6 +485,85 @@ namespace Trade::Bridge::Detail
             }
         }
 
+        if (snap->TotalValuationUsdt <= 0.0)
+        {
+            for (u32 i = 0; i < snap->BalanceCount; i++)
+                snap->TotalValuationUsdt += snap->Balances[i].UsdValue;
+        }
+        snap->Synced = true;
+    }
+
+    void ParseOkxRestAssetValuationJson(const Json::Value* valJson, OkxRealSnapshot* snap)
+    {
+        if (!valJson || !snap) return;
+        const Json::Value* arr = UnwrapOkxData(valJson);
+        if (!Json::IsArray(arr) || arr->ArrayValue.Count == 0) return;
+        const Json::Value* item = &arr->ArrayValue.Items[0];
+        if (!Json::IsObject(item)) return;
+
+        const f64 totalBal = ParseJsonNumberFlexible(Json::Get(item, S("totalBal")), 0.0);
+        if (totalBal > 0.0) snap->TotalValuationUsdt = totalBal;
+        if (const Json::Value* det = Json::Get(item, S("details")); Json::IsObject(det))
+        {
+            const f64 funding = ParseJsonNumberFlexible(Json::Get(det, S("funding")), 0.0);
+            const f64 trading = ParseJsonNumberFlexible(Json::Get(det, S("trading")), 0.0);
+            if (funding > 0.0) snap->FundingTotalUsdt = funding;
+            if (trading > 0.0 && snap->TradingEquityUsdt <= 0.0) snap->TradingEquityUsdt = trading;
+        }
+        snap->Synced = true;
+    }
+
+    void ParseOkxRestTradingBalanceJson(const Json::Value* trJson, OkxRealSnapshot* snap)
+    {
+        if (!trJson || !snap) return;
+        const Json::Value* arr = UnwrapOkxData(trJson);
+        if (!Json::IsArray(arr) || arr->ArrayValue.Count == 0) return;
+        const Json::Value* trItem = &arr->ArrayValue.Items[0];
+        if (!Json::IsObject(trItem)) return;
+
+        const f64 totalEq = ParseJsonNumberFlexible(Json::Get(trItem, S("totalEq")), 0.0);
+        if (totalEq >= 0.0) snap->TradingEquityUsdt = totalEq;
+
+        if (const Json::Value* details = Json::Get(trItem, S("details")); Json::IsArray(details))
+        {
+            for (u32 i = 0; i < details->ArrayValue.Count; i++)
+            {
+                const Json::Value* d = &details->ArrayValue.Items[i];
+                const SChar* ccy = Json::AsString(Json::Get(d, S("ccy")));
+                const f64 eq = ParseJsonNumberFlexible(Json::Get(d, S("eq")), ParseJsonNumberFlexible(Json::Get(d, S("cashBal")), 0.0));
+                const f64 avail =
+                    ParseJsonNumberFlexible(Json::Get(d, S("availBal")), ParseJsonNumberFlexible(Json::Get(d, S("availEq")), 0.0));
+                const f64 frozen = ParseJsonNumberFlexible(Json::Get(d, S("frozenBal")), 0.0);
+                const f64 eqUsd = ParseJsonNumberFlexible(Json::Get(d, S("eqUsd")), 0.0);
+                UpsertRealBalance(snap, ccy, eq, avail, frozen, eqUsd);
+            }
+        }
+        if (snap->TotalValuationUsdt <= 0.0 && snap->TradingEquityUsdt > 0.0)
+            snap->TotalValuationUsdt = snap->TradingEquityUsdt + snap->FundingTotalUsdt;
+        snap->Synced = true;
+    }
+
+    void ParseOkxRestFundingBalancesJson(const Json::Value* fdJson, OkxRealSnapshot* snap)
+    {
+        if (!fdJson || !snap) return;
+        const Json::Value* arr = UnwrapOkxData(fdJson);
+        if (!Json::IsArray(arr)) return;
+
+        f64 stableFunding = 0.0;
+        for (u32 i = 0; i < arr->ArrayValue.Count; i++)
+        {
+            const Json::Value* d = &arr->ArrayValue.Items[i];
+            if (!Json::IsObject(d)) continue;
+            const SChar* ccy = Json::AsString(Json::Get(d, S("ccy")));
+            const f64 bal = ParseJsonNumberFlexible(Json::Get(d, S("bal")), 0.0);
+            const f64 avail = ParseJsonNumberFlexible(Json::Get(d, S("availBal")), 0.0);
+            const f64 frozen = ParseJsonNumberFlexible(Json::Get(d, S("frozenBal")), 0.0);
+            const bool isUsd = SStr_CompareIgnoreCaseAscii(ccy, S("USDT")) == 0 || SStr_CompareIgnoreCaseAscii(ccy, S("USDC")) == 0 ||
+                               SStr_CompareIgnoreCaseAscii(ccy, S("USDG")) == 0;
+            if (isUsd) stableFunding += bal;
+            UpsertRealBalance(snap, ccy, bal, avail, frozen, isUsd ? bal : 0.0);
+        }
+        if (snap->FundingTotalUsdt <= 0.0 && stableFunding > 0.0) snap->FundingTotalUsdt = stableFunding;
         if (snap->TotalValuationUsdt <= 0.0)
         {
             for (u32 i = 0; i < snap->BalanceCount; i++)
@@ -557,7 +644,8 @@ namespace Trade::Bridge::Detail
         if (!snap) return;
         if (snap->Synced)
         {
-            SStr_Format(snap->StatusNote, S("OKX LIVE READ-ONLY // ASSETS: %u | POS: %u | NET: %.2f USDT [mode: live]"), snap->BalanceCount,
+            const SChar* via = snap->ApiConnected ? S("API KEY READ-ONLY") : S("CLI OAUTH READ-ONLY");
+            SStr_Format(snap->StatusNote, S("OKX CONNECTED (%s) // ASSETS: %u | POS: %u | NET: %.2f USDT"), via, snap->BalanceCount,
                         snap->PositionCount, snap->TotalValuationUsdt);
         }
         else if (snap->CliLoggedIn)
@@ -566,7 +654,7 @@ namespace Trade::Bridge::Detail
         }
         else
         {
-            SStr_Copy(snap->StatusNote, S("OKX CLI NOT LOGGED IN // RUN `okx auth login` IN TERMINAL (USING LOCAL SEED)"));
+            SStr_Copy(snap->StatusNote, S("OKX SESSION EXPIRED OR NOT CONNECTED // USE IN-APP LOGIN OR READ-ONLY API KEY"));
         }
     }
 } // namespace Trade::Bridge::Detail

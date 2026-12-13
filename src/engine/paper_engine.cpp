@@ -1,5 +1,4 @@
 #include "engine/engine_internal.h"
-#include <stdlib.h>
 #include <string.h>
 
 namespace Trade
@@ -9,48 +8,33 @@ namespace Trade
     namespace
     {
         constexpr const SChar* c_bars[] = {S("1m"), S("5m"), S("15m"), S("1H"), S("4H"), S("1D")};
-
-        bool CopyEnvVar(const char* name, SChar* dest, u32 cap)
-        {
-#if defined(_WIN32)
-            char buf[576] = {};
-            size_t len = 0;
-            if (getenv_s(&len, buf, sizeof(buf), name) == 0 && len > 1 && buf[0])
-            {
-                SStr_FromUtf8(buf, (u32)strlen(buf), dest, cap);
-                return true;
-            }
-            return false;
-#else
-            if (const char* v = getenv(name); v && v[0])
-            {
-                SStr_FromUtf8(v, (u32)strlen(v), dest, cap);
-                return true;
-            }
-            return false;
-#endif
-        }
     } // namespace
 
     namespace EngineDetail
     {
         void SyncLocalizedEngineNames(EngineState* eng)
         {
-            SStr_Copy(eng->Ledgers[(u8)LedgerKind::Mirror].Name, LedgerDisplayName(LedgerKind::Mirror, eng->Language));
-            SStr_Copy(eng->Ledgers[(u8)LedgerKind::Sandbox].Name, LedgerDisplayName(LedgerKind::Sandbox, eng->Language));
+            SStr_Copy(eng->SimLedger.Name, SimLedgerDisplayName(eng->Language));
 
             if (eng->RealOkx.Synced)
             {
+                const SChar* viaZh = eng->RealOkx.ApiConnected ? S("API Key 只读") : S("CLI OAuth 只读");
+                const SChar* viaEn = eng->RealOkx.ApiConnected ? S("API KEY READ-ONLY") : S("CLI OAUTH READ-ONLY");
                 if (eng->Language == UiLang::EnUS)
                 {
-                    SStr_Format(eng->RealOkx.StatusNote, S("OKX LIVE READ-ONLY // ASSETS: %u | POS: %u | NET: %.2f USDT [mode: live]"),
+                    SStr_Format(eng->RealOkx.StatusNote, S("OKX CONNECTED (%s) // ASSETS: %u | POS: %u | NET: %.2f USDT"), viaEn,
                                 eng->RealOkx.BalanceCount, eng->RealOkx.PositionCount, eng->RealOkx.TotalValuationUsdt);
                 }
                 else
                 {
-                    SStr_Format(eng->RealOkx.StatusNote, S("OKX 实盘只读已同步 // 资产: %u | 持仓: %u | 净值: %.2f USDT [实时只读]"),
+                    SStr_Format(eng->RealOkx.StatusNote, S("OKX 已连接（%s） // 资产: %u | 持仓: %u | 净值: %.2f USDT"), viaZh,
                                 eng->RealOkx.BalanceCount, eng->RealOkx.PositionCount, eng->RealOkx.TotalValuationUsdt);
                 }
+            }
+            else if (eng->RealOkx.OAuthLoginPending)
+            {
+                SStr_Copy(eng->RealOkx.StatusNote, PickLang(eng, S("等待浏览器授权完成 // 确认验证码后点击「验证并同步」"),
+                                                            S("AWAITING BROWSER LOGIN // CONFIRM DEVICE CODE THEN CLICK VERIFY & SYNC")));
             }
             else if (eng->RealOkx.CliLoggedIn)
             {
@@ -59,14 +43,28 @@ namespace Trade
             }
             else if (eng->RealOkx.LastSyncEpochSec > 0)
             {
-                SStr_Copy(eng->RealOkx.StatusNote,
-                          PickLang(eng, S("OKX CLI 未登录 // 请在终端运行 `okx auth login`（当前使用本地种子行情）"),
-                                   S("OKX CLI NOT LOGGED IN // RUN `okx auth login` IN TERMINAL (USING LOCAL SEED)")));
+                if (eng->Prefs.AuthMode == OkxAuthMode::ApiKey)
+                {
+                    SStr_Copy(eng->RealOkx.StatusNote, PickLang(eng, S("OKX API Key 验证失败 // 请核对 Key、Secret、Passphrase 与站点"),
+                                                                S("OKX API KEY SYNC FAILED // VERIFY KEY, SECRET, PASSPHRASE & SITE")));
+                }
+                else
+                {
+                    SStr_Copy(eng->RealOkx.StatusNote,
+                              PickLang(eng, S("OKX CLI 会话已过期或未登录 // 请在设置中发起浏览器登录或改用只读 API Key"),
+                                       S("OKX CLI SESSION EXPIRED // USE IN-APP BROWSER LOGIN OR READ-ONLY API KEY")));
+                }
+            }
+            else if (eng->RealOkx.HasSavedApiCreds)
+            {
+                SStr_Copy(eng->RealOkx.StatusNote, PickLang(eng, S("已保存加密只读 API Key // 点击「连接并同步」读取账户"),
+                                                            S("ENCRYPTED READ-ONLY API KEY SAVED // CLICK CONNECT & SYNC")));
             }
             else
             {
-                SStr_Copy(eng->RealOkx.StatusNote, PickLang(eng, S("OKX CLI 就绪 // 点击 [同步 OKX] 获取实盘只读快照"),
-                                                            S("OKX CLI READY // CLICK [SYNC OKX] FOR LIVE READ-ONLY SNAPSHOT")));
+                SStr_Copy(eng->RealOkx.StatusNote,
+                          PickLang(eng, S("尚未连接 OKX 账户 // 配置只读 API Key 或发起浏览器登录即可同步"),
+                                   S("OKX ACCOUNT NOT CONNECTED // CONFIGURE READ-ONLY API KEY OR BROWSER LOGIN")));
             }
         }
 
@@ -83,11 +81,9 @@ namespace Trade
         return barIndex < 6 ? c_bars[barIndex] : c_bars[2];
     }
 
-    const SChar* LedgerDisplayName(LedgerKind kind, UiLang lang)
+    const SChar* SimLedgerDisplayName(UiLang lang)
     {
-        const bool zh = (lang == UiLang::ZhCN);
-        if (kind == LedgerKind::Sandbox) return zh ? S("02 / 100K 独立沙盒") : S("02 / SANDBOX 100K");
-        return zh ? S("01 / OKX 实盘镜像") : S("01 / OKX MIRROR");
+        return lang == UiLang::ZhCN ? S("模拟盘") : S("SIM");
     }
 
     void SetLanguage(EngineState* eng, UiLang lang)
@@ -106,12 +102,12 @@ namespace Trade
 
     PaperLedger& ActiveLedger(EngineState* eng)
     {
-        return eng->Ledgers[(u8)eng->ActiveLedger];
+        return eng->SimLedger;
     }
 
     const PaperLedger& ActiveLedger(const EngineState* eng)
     {
-        return eng->Ledgers[(u8)eng->ActiveLedger];
+        return eng->SimLedger;
     }
 
     const InstrumentSpec& ActiveInstrument(const EngineState* eng)
@@ -157,6 +153,7 @@ namespace Trade
             SStr_Copy(s.BaseCcy, c.BaseCcy);
             SStr_Copy(s.QuoteCcy, c.QuoteCcy[0] ? c.QuoteCcy : S("USDT"));
             s.Type = c.Type;
+            s.Category = c.Category;
             s.TickSize = c.TickSize > 0.0 ? c.TickSize : 0.01;
             s.LotSize = c.LotSize > 0.0 ? c.LotSize : 0.001;
             s.ContractVal = c.ContractVal > 0.0 ? c.ContractVal : 1.0;
@@ -168,7 +165,7 @@ namespace Trade
         {
             SStr_Copy(s.InstId, instId);
             u32 dash = 0;
-            while (instId[dash] && instId[dash] != u'-' && dash < 11)
+            while (instId[dash] && instId[dash] != u'-' && dash < 15)
             {
                 s.BaseCcy[dash] = instId[dash];
                 dash++;
@@ -176,6 +173,7 @@ namespace Trade
             s.BaseCcy[dash] = u'\0';
             SStr_Copy(s.QuoteCcy, S("USDT"));
             s.Type = type;
+            s.Category = InstCategory::Crypto;
             const f64 px = priceHint > 0.0 ? priceHint : 100.0;
             s.TickSize = px >= 1000.0 ? 0.1 : (px >= 1.0 ? 0.001 : (px >= 0.005 ? 0.00001 : 0.00000001));
             s.LotSize = px >= 1000.0 ? 0.001 : (px >= 1.0 ? 0.01 : 1.0);
@@ -213,8 +211,8 @@ namespace Trade
             {
                 EngineDetail::PushToast(
                     eng, 3, EngineDetail::PickLang(eng, S("自选列表已满"), S("WATCHLIST FULL")),
-                    EngineDetail::PickLang(eng, S("最多同时监控 48 个交易标的，请先移除不常用标的。"),
-                                           S("Maximum 48 watchlist instruments reached; remove unused symbols first.")));
+                    EngineDetail::PickLang(eng, S("最多同时监控 64 个交易标的，请先移除不常用标的。"),
+                                           S("Maximum 64 watchlist instruments reached; remove unused symbols first.")));
                 return -1;
             }
             idx = EnsureInstrument(eng, c.InstId, c.Type, c.LastPrice);
@@ -298,8 +296,8 @@ namespace Trade
         if (eng->InstrumentCount >= MaxInstruments)
         {
             EngineDetail::PushToast(eng, 3, EngineDetail::PickLang(eng, S("自选列表已满"), S("WATCHLIST FULL")),
-                                    EngineDetail::PickLang(eng, S("最多同时监控 48 个交易标的，请先移除不常用标的。"),
-                                                           S("Maximum 48 watchlist instruments reached; remove unused symbols first.")));
+                                    EngineDetail::PickLang(eng, S("最多同时监控 64 个交易标的，请先移除不常用标的。"),
+                                                           S("Maximum 64 watchlist instruments reached; remove unused symbols first.")));
             return -1;
         }
 
@@ -365,6 +363,7 @@ namespace Trade
 
         if (appDataDir && appDataDir[0])
         {
+            SStr_Copy(eng->AppDataDir, appDataDir);
             FileSystem::MakeDirectory(appDataDir);
             FileSystem::JoinPath(appDataDir, S("endfield_paper_state.json"), eng->PersistFilePath, FileSystem::MaxPathLength);
         }
@@ -374,13 +373,21 @@ namespace Trade
         eng->RealOkx.SpotTakerFee = 0.0010;
         eng->RealOkx.SwapMakerFee = 0.0002;
         eng->RealOkx.SwapTakerFee = 0.0005;
-        SStr_Copy(eng->RealOkx.StatusNote, S("OKX CLI 就绪 // 点击 [同步 OKX] 获取实盘只读快照"));
+        SStr_Copy(eng->RealOkx.StatusNote, S("尚未连接 OKX 账户 // 配置只读 API Key 或发起浏览器登录即可同步"));
+
+        eng->Prefs.ShowRightOrderRail = false;
+        eng->Prefs.UseConfirmBand = true;
+        eng->Prefs.ShowExtremes = true;
+        eng->Prefs.SimInitialUsdt = 100000.0;
+        eng->Prefs.AuthMode = OkxAuthMode::ApiKey;
+        eng->Prefs.Site = OkxSite::Global;
 
         struct Preset
         {
             const SChar* Id;
             const SChar* Base;
             InstType Type;
+            InstCategory Category;
             f64 Tick;
             f64 Lot;
             f64 CtVal;
@@ -389,58 +396,75 @@ namespace Trade
             f64 VolM;
             f64 Funding;
         };
-        // First 8 = initial Watchlist (first 5 starred as Favorites); 48 total pre-seeded into OKX Catalog
+        // First 8 = initial Watchlist (first 5 starred as Favorites); 62 total pre-seeded into OKX Catalog (incl. US stock tokens)
         constexpr Preset c_catalogPresets[] = {
             // --- Initial 8 Active Watchlist Instruments ---
-            {S("BTC-USDT-SWAP"), S("BTC"), InstType::Swap, 0.1, 0.001, 0.01, 96840.0, +2.34, 6840.0, +0.00012},
-            {S("ETH-USDT-SWAP"), S("ETH"), InstType::Swap, 0.01, 0.01, 0.1, 3642.5, +3.18, 3920.0, +0.00015},
-            {S("SOL-USDT-SWAP"), S("SOL"), InstType::Swap, 0.01, 0.1, 1.0, 218.4, -1.26, 1840.0, -0.00004},
-            {S("BTC-USDT"), S("BTC"), InstType::Spot, 0.1, 0.0001, 1.0, 96815.0, +2.31, 2410.0, 0.0},
-            {S("ETH-USDT"), S("ETH"), InstType::Spot, 0.01, 0.001, 1.0, 3640.2, +3.12, 1620.0, 0.0},
-            {S("SOL-USDT"), S("SOL"), InstType::Spot, 0.01, 0.01, 1.0, 218.2, -1.29, 890.0, 0.0},
-            {S("OKB-USDT"), S("OKB"), InstType::Spot, 0.01, 0.01, 1.0, 54.8, +0.94, 125.0, 0.0},
-            {S("DOGE-USDT"), S("DOGE"), InstType::Spot, 0.00001, 1.0, 1.0, 0.3845, +4.62, 960.0, 0.0},
+            {S("BTC-USDT-SWAP"), S("BTC"), InstType::Swap, InstCategory::Crypto, 0.1, 0.001, 0.01, 96840.0, +2.34, 6840.0, +0.00012},
+            {S("ETH-USDT-SWAP"), S("ETH"), InstType::Swap, InstCategory::Crypto, 0.01, 0.01, 0.1, 3642.5, +3.18, 3920.0, +0.00015},
+            {S("SOL-USDT-SWAP"), S("SOL"), InstType::Swap, InstCategory::Crypto, 0.01, 0.1, 1.0, 218.4, -1.26, 1840.0, -0.00004},
+            {S("BTC-USDT"), S("BTC"), InstType::Spot, InstCategory::Crypto, 0.1, 0.0001, 1.0, 96815.0, +2.31, 2410.0, 0.0},
+            {S("ETH-USDT"), S("ETH"), InstType::Spot, InstCategory::Crypto, 0.01, 0.001, 1.0, 3640.2, +3.12, 1620.0, 0.0},
+            {S("SOL-USDT"), S("SOL"), InstType::Spot, InstCategory::Crypto, 0.01, 0.01, 1.0, 218.2, -1.29, 890.0, 0.0},
+            {S("OKB-USDT"), S("OKB"), InstType::Spot, InstCategory::Crypto, 0.01, 0.01, 1.0, 54.8, +0.94, 125.0, 0.0},
+            {S("DOGE-USDT"), S("DOGE"), InstType::Spot, InstCategory::Crypto, 0.00001, 1.0, 1.0, 0.3845, +4.62, 960.0, 0.0},
             // --- Extended Major OKX USDT SWAP & SPOT Catalog ---
-            {S("DOGE-USDT-SWAP"), S("DOGE"), InstType::Swap, 0.00001, 10.0, 1000.0, 0.3848, +4.68, 2180.0, +0.00018},
-            {S("XRP-USDT-SWAP"), S("XRP"), InstType::Swap, 0.0001, 1.0, 100.0, 2.4180, +5.42, 2640.0, +0.00014},
-            {S("XRP-USDT"), S("XRP"), InstType::Spot, 0.0001, 0.1, 1.0, 2.4165, +5.38, 1120.0, 0.0},
-            {S("BNB-USDT-SWAP"), S("BNB"), InstType::Swap, 0.1, 0.01, 0.01, 694.2, +1.45, 540.0, +0.00008},
-            {S("BNB-USDT"), S("BNB"), InstType::Spot, 0.1, 0.001, 1.0, 693.8, +1.42, 260.0, 0.0},
-            {S("SUI-USDT-SWAP"), S("SUI"), InstType::Swap, 0.0001, 1.0, 1.0, 4.2650, +6.84, 1290.0, +0.00022},
-            {S("SUI-USDT"), S("SUI"), InstType::Spot, 0.0001, 0.1, 1.0, 4.2620, +6.79, 580.0, 0.0},
-            {S("PEPE-USDT-SWAP"), S("PEPE"), InstType::Swap, 0.00000001, 100000.0, 10000000.0, 0.00001845, +8.92, 1460.0, +0.00026},
-            {S("PEPE-USDT"), S("PEPE"), InstType::Spot, 0.00000001, 10000.0, 1.0, 0.00001842, +8.85, 740.0, 0.0},
-            {S("LINK-USDT-SWAP"), S("LINK"), InstType::Swap, 0.001, 0.1, 1.0, 23.840, +3.65, 690.0, +0.00011},
-            {S("LINK-USDT"), S("LINK"), InstType::Spot, 0.001, 0.01, 1.0, 23.825, +3.61, 310.0, 0.0},
-            {S("AVAX-USDT-SWAP"), S("AVAX"), InstType::Swap, 0.01, 0.1, 1.0, 42.65, -0.84, 520.0, +0.00006},
-            {S("AVAX-USDT"), S("AVAX"), InstType::Spot, 0.01, 0.01, 1.0, 42.62, -0.86, 240.0, 0.0},
-            {S("ADA-USDT-SWAP"), S("ADA"), InstType::Swap, 0.0001, 10.0, 100.0, 1.0840, +2.14, 610.0, +0.00010},
-            {S("ADA-USDT"), S("ADA"), InstType::Spot, 0.0001, 1.0, 1.0, 1.0832, +2.11, 290.0, 0.0},
-            {S("TON-USDT-SWAP"), S("TON"), InstType::Swap, 0.001, 0.1, 1.0, 5.642, -1.12, 340.0, +0.00005},
-            {S("TON-USDT"), S("TON"), InstType::Spot, 0.001, 0.01, 1.0, 5.638, -1.15, 180.0, 0.0},
-            {S("ARB-USDT-SWAP"), S("ARB"), InstType::Swap, 0.0001, 1.0, 10.0, 0.9420, +1.88, 410.0, +0.00009},
-            {S("ARB-USDT"), S("ARB"), InstType::Spot, 0.0001, 0.1, 1.0, 0.9415, +1.85, 195.0, 0.0},
-            {S("OP-USDT-SWAP"), S("OP"), InstType::Swap, 0.0001, 0.1, 1.0, 2.1240, +2.46, 380.0, +0.00010},
-            {S("OP-USDT"), S("OP"), InstType::Spot, 0.0001, 0.1, 1.0, 2.1225, +2.42, 165.0, 0.0},
-            {S("APT-USDT-SWAP"), S("APT"), InstType::Swap, 0.001, 0.1, 1.0, 11.480, -0.62, 320.0, +0.00004},
-            {S("APT-USDT"), S("APT"), InstType::Spot, 0.001, 0.01, 1.0, 11.472, -0.65, 145.0, 0.0},
-            {S("NEAR-USDT-SWAP"), S("NEAR"), InstType::Swap, 0.001, 0.1, 10.0, 6.285, +3.04, 395.0, +0.00012},
-            {S("NEAR-USDT"), S("NEAR"), InstType::Spot, 0.001, 0.1, 1.0, 6.280, +3.01, 175.0, 0.0},
-            {S("LTC-USDT-SWAP"), S("LTC"), InstType::Swap, 0.01, 0.01, 1.0, 118.40, +1.76, 460.0, +0.00008},
-            {S("LTC-USDT"), S("LTC"), InstType::Spot, 0.01, 0.001, 1.0, 118.35, +1.74, 210.0, 0.0},
-            {S("BCH-USDT-SWAP"), S("BCH"), InstType::Swap, 0.1, 0.01, 0.1, 512.6, +0.92, 290.0, +0.00007},
-            {S("BCH-USDT"), S("BCH"), InstType::Spot, 0.1, 0.001, 1.0, 512.3, +0.89, 135.0, 0.0},
-            {S("UNI-USDT-SWAP"), S("UNI"), InstType::Swap, 0.001, 0.1, 1.0, 14.260, +4.15, 350.0, +0.00013},
-            {S("UNI-USDT"), S("UNI"), InstType::Spot, 0.001, 0.01, 1.0, 14.250, +4.11, 160.0, 0.0},
-            {S("AAVE-USDT-SWAP"), S("AAVE"), InstType::Swap, 0.01, 0.01, 0.1, 342.80, +5.64, 480.0, +0.00016},
-            {S("AAVE-USDT"), S("AAVE"), InstType::Spot, 0.01, 0.001, 1.0, 342.50, +5.59, 220.0, 0.0},
-            {S("TRUMP-USDT-SWAP"), S("TRUMP"), InstType::Swap, 0.001, 0.1, 1.0, 28.450, +7.32, 920.0, +0.00024},
-            {S("TRUMP-USDT"), S("TRUMP"), InstType::Spot, 0.001, 0.01, 1.0, 28.420, +7.26, 490.0, 0.0},
-            {S("HYPE-USDT-SWAP"), S("HYPE"), InstType::Swap, 0.001, 0.1, 1.0, 26.180, +6.18, 780.0, +0.00019},
-            {S("WIF-USDT-SWAP"), S("WIF"), InstType::Swap, 0.0001, 1.0, 1.0, 2.3450, -2.42, 640.0, -0.00006},
-            {S("WIF-USDT"), S("WIF"), InstType::Spot, 0.0001, 0.1, 1.0, 2.3430, -2.45, 280.0, 0.0},
-            {S("ONDO-USDT-SWAP"), S("ONDO"), InstType::Swap, 0.0001, 1.0, 10.0, 1.6420, +3.88, 310.0, +0.00011},
-            {S("ONDO-USDT"), S("ONDO"), InstType::Spot, 0.0001, 0.1, 1.0, 1.6405, +3.84, 150.0, 0.0},
+            {S("DOGE-USDT-SWAP"), S("DOGE"), InstType::Swap, InstCategory::Crypto, 0.00001, 10.0, 1000.0, 0.3848, +4.68, 2180.0, +0.00018},
+            {S("XRP-USDT-SWAP"), S("XRP"), InstType::Swap, InstCategory::Crypto, 0.0001, 1.0, 100.0, 2.4180, +5.42, 2640.0, +0.00014},
+            {S("XRP-USDT"), S("XRP"), InstType::Spot, InstCategory::Crypto, 0.0001, 0.1, 1.0, 2.4165, +5.38, 1120.0, 0.0},
+            {S("BNB-USDT-SWAP"), S("BNB"), InstType::Swap, InstCategory::Crypto, 0.1, 0.01, 0.01, 694.2, +1.45, 540.0, +0.00008},
+            {S("BNB-USDT"), S("BNB"), InstType::Spot, InstCategory::Crypto, 0.1, 0.001, 1.0, 693.8, +1.42, 260.0, 0.0},
+            {S("SUI-USDT-SWAP"), S("SUI"), InstType::Swap, InstCategory::Crypto, 0.0001, 1.0, 1.0, 4.2650, +6.84, 1290.0, +0.00022},
+            {S("SUI-USDT"), S("SUI"), InstType::Spot, InstCategory::Crypto, 0.0001, 0.1, 1.0, 4.2620, +6.79, 580.0, 0.0},
+            {S("PEPE-USDT-SWAP"), S("PEPE"), InstType::Swap, InstCategory::Crypto, 0.00000001, 100000.0, 10000000.0, 0.00001845, +8.92,
+             1460.0, +0.00026},
+            {S("PEPE-USDT"), S("PEPE"), InstType::Spot, InstCategory::Crypto, 0.00000001, 10000.0, 1.0, 0.00001842, +8.85, 740.0, 0.0},
+            {S("LINK-USDT-SWAP"), S("LINK"), InstType::Swap, InstCategory::Crypto, 0.001, 0.1, 1.0, 23.840, +3.65, 690.0, +0.00011},
+            {S("LINK-USDT"), S("LINK"), InstType::Spot, InstCategory::Crypto, 0.001, 0.01, 1.0, 23.825, +3.61, 310.0, 0.0},
+            {S("AVAX-USDT-SWAP"), S("AVAX"), InstType::Swap, InstCategory::Crypto, 0.01, 0.1, 1.0, 42.65, -0.84, 520.0, +0.00006},
+            {S("AVAX-USDT"), S("AVAX"), InstType::Spot, InstCategory::Crypto, 0.01, 0.01, 1.0, 42.62, -0.86, 240.0, 0.0},
+            {S("ADA-USDT-SWAP"), S("ADA"), InstType::Swap, InstCategory::Crypto, 0.0001, 10.0, 100.0, 1.0840, +2.14, 610.0, +0.00010},
+            {S("ADA-USDT"), S("ADA"), InstType::Spot, InstCategory::Crypto, 0.0001, 1.0, 1.0, 1.0832, +2.11, 290.0, 0.0},
+            {S("TON-USDT-SWAP"), S("TON"), InstType::Swap, InstCategory::Crypto, 0.001, 0.1, 1.0, 5.642, -1.12, 340.0, +0.00005},
+            {S("TON-USDT"), S("TON"), InstType::Spot, InstCategory::Crypto, 0.001, 0.01, 1.0, 5.638, -1.15, 180.0, 0.0},
+            {S("ARB-USDT-SWAP"), S("ARB"), InstType::Swap, InstCategory::Crypto, 0.0001, 1.0, 10.0, 0.9420, +1.88, 410.0, +0.00009},
+            {S("ARB-USDT"), S("ARB"), InstType::Spot, InstCategory::Crypto, 0.0001, 0.1, 1.0, 0.9415, +1.85, 195.0, 0.0},
+            {S("OP-USDT-SWAP"), S("OP"), InstType::Swap, InstCategory::Crypto, 0.0001, 0.1, 1.0, 2.1240, +2.46, 380.0, +0.00010},
+            {S("OP-USDT"), S("OP"), InstType::Spot, InstCategory::Crypto, 0.0001, 0.1, 1.0, 2.1225, +2.42, 165.0, 0.0},
+            {S("APT-USDT-SWAP"), S("APT"), InstType::Swap, InstCategory::Crypto, 0.001, 0.1, 1.0, 11.480, -0.62, 320.0, +0.00004},
+            {S("APT-USDT"), S("APT"), InstType::Spot, InstCategory::Crypto, 0.001, 0.01, 1.0, 11.472, -0.65, 145.0, 0.0},
+            {S("NEAR-USDT-SWAP"), S("NEAR"), InstType::Swap, InstCategory::Crypto, 0.001, 0.1, 10.0, 6.285, +3.04, 395.0, +0.00012},
+            {S("NEAR-USDT"), S("NEAR"), InstType::Spot, InstCategory::Crypto, 0.001, 0.1, 1.0, 6.280, +3.01, 175.0, 0.0},
+            {S("LTC-USDT-SWAP"), S("LTC"), InstType::Swap, InstCategory::Crypto, 0.01, 0.01, 1.0, 118.40, +1.76, 460.0, +0.00008},
+            {S("LTC-USDT"), S("LTC"), InstType::Spot, InstCategory::Crypto, 0.01, 0.001, 1.0, 118.35, +1.74, 210.0, 0.0},
+            {S("BCH-USDT-SWAP"), S("BCH"), InstType::Swap, InstCategory::Crypto, 0.1, 0.01, 0.1, 512.6, +0.92, 290.0, +0.00007},
+            {S("BCH-USDT"), S("BCH"), InstType::Spot, InstCategory::Crypto, 0.1, 0.001, 1.0, 512.3, +0.89, 135.0, 0.0},
+            {S("UNI-USDT-SWAP"), S("UNI"), InstType::Swap, InstCategory::Crypto, 0.001, 0.1, 1.0, 14.260, +4.15, 350.0, +0.00013},
+            {S("UNI-USDT"), S("UNI"), InstType::Spot, InstCategory::Crypto, 0.001, 0.01, 1.0, 14.250, +4.11, 160.0, 0.0},
+            {S("AAVE-USDT-SWAP"), S("AAVE"), InstType::Swap, InstCategory::Crypto, 0.01, 0.01, 0.1, 342.80, +5.64, 480.0, +0.00016},
+            {S("AAVE-USDT"), S("AAVE"), InstType::Spot, InstCategory::Crypto, 0.01, 0.001, 1.0, 342.50, +5.59, 220.0, 0.0},
+            {S("TRUMP-USDT-SWAP"), S("TRUMP"), InstType::Swap, InstCategory::Crypto, 0.001, 0.1, 1.0, 28.450, +7.32, 920.0, +0.00024},
+            {S("TRUMP-USDT"), S("TRUMP"), InstType::Spot, InstCategory::Crypto, 0.001, 0.01, 1.0, 28.420, +7.26, 490.0, 0.0},
+            {S("HYPE-USDT-SWAP"), S("HYPE"), InstType::Swap, InstCategory::Crypto, 0.001, 0.1, 1.0, 26.180, +6.18, 780.0, +0.00019},
+            {S("WIF-USDT-SWAP"), S("WIF"), InstType::Swap, InstCategory::Crypto, 0.0001, 1.0, 1.0, 2.3450, -2.42, 640.0, -0.00006},
+            {S("WIF-USDT"), S("WIF"), InstType::Spot, InstCategory::Crypto, 0.0001, 0.1, 1.0, 2.3430, -2.45, 280.0, 0.0},
+            {S("ONDO-USDT-SWAP"), S("ONDO"), InstType::Swap, InstCategory::Crypto, 0.0001, 1.0, 10.0, 1.6420, +3.88, 310.0, +0.00011},
+            {S("ONDO-USDT"), S("ONDO"), InstType::Spot, InstCategory::Crypto, 0.0001, 0.1, 1.0, 1.6405, +3.84, 150.0, 0.0},
+            // --- OKX US Stock Tokens (instCategory=3, refreshed live with all 251 pairs from OKX v5) ---
+            {S("NVDA-USDT-SWAP"), S("NVDA"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 138.40, +2.85, 620.0, +0.00005},
+            {S("TSLA-USDT-SWAP"), S("TSLA"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 342.60, +3.42, 540.0, +0.00006},
+            {S("AAPL-USDT-SWAP"), S("AAPL"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 236.80, +1.14, 380.0, +0.00004},
+            {S("MSFT-USDT-SWAP"), S("MSFT"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 438.20, +0.92, 310.0, +0.00004},
+            {S("GOOGL-USDT-SWAP"), S("GOOGL"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 184.50, +1.68, 290.0, +0.00004},
+            {S("META-USDT-SWAP"), S("META"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 612.40, +2.15, 260.0, +0.00005},
+            {S("AMZN-USDT-SWAP"), S("AMZN"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 224.30, +1.54, 275.0, +0.00004},
+            {S("COIN-USDT-SWAP"), S("COIN"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 288.50, +4.26, 240.0, +0.00008},
+            {S("MSTR-USDT-SWAP"), S("MSTR"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 368.00, +5.18, 295.0, +0.00009},
+            {S("AMD-USDT-SWAP"), S("AMD"), InstType::Swap, InstCategory::UsStock, 0.01, 0.01, 0.01, 128.90, -0.74, 185.0, +0.00003},
+            {S("NFLX-USDT-SWAP"), S("NFLX"), InstType::Swap, InstCategory::UsStock, 0.1, 0.01, 0.01, 912.00, +1.35, 160.0, +0.00004},
+            {S("PLTR-USDT-SWAP"), S("PLTR"), InstType::Swap, InstCategory::UsStock, 0.01, 0.1, 0.1, 74.80, +3.72, 210.0, +0.00006},
+            // --- OKX Metals ---
+            {S("XAU-USDT-SWAP"), S("XAU"), InstType::Swap, InstCategory::Metals, 0.1, 0.001, 0.001, 2685.40, +0.46, 420.0, +0.00003},
+            {S("XAG-USDT-SWAP"), S("XAG"), InstType::Swap, InstCategory::Metals, 0.01, 0.1, 0.1, 31.25, +0.88, 165.0, +0.00003},
         };
 
         constexpr u32 totalCatalogPresets = (u32)(sizeof(c_catalogPresets) / sizeof(c_catalogPresets[0]));
@@ -452,6 +476,7 @@ namespace Trade
             SStr_Copy(cat.BaseCcy, c_catalogPresets[c].Base);
             SStr_Copy(cat.QuoteCcy, S("USDT"));
             cat.Type = c_catalogPresets[c].Type;
+            cat.Category = c_catalogPresets[c].Category;
             cat.TickSize = c_catalogPresets[c].Tick;
             cat.LotSize = c_catalogPresets[c].Lot;
             cat.ContractVal = c_catalogPresets[c].CtVal;
@@ -472,6 +497,7 @@ namespace Trade
             SStr_Copy(s.BaseCcy, c_catalogPresets[i].Base);
             SStr_Copy(s.QuoteCcy, S("USDT"));
             s.Type = c_catalogPresets[i].Type;
+            s.Category = c_catalogPresets[i].Category;
             s.TickSize = c_catalogPresets[i].Tick;
             s.LotSize = c_catalogPresets[i].Lot;
             s.ContractVal = c_catalogPresets[i].CtVal;
@@ -484,64 +510,22 @@ namespace Trade
             EngineDetail::SeedCandlesForInstrument(eng, i, s.LastPrice);
         }
 
-        // Initialize Mirror & Sandbox Ledgers
-        PaperLedger& mirror = eng->Ledgers[(u8)LedgerKind::Mirror];
-        memset(&mirror, 0, sizeof(PaperLedger));
-        mirror.Kind = LedgerKind::Mirror;
-        SStr_Copy(mirror.Name, LedgerDisplayName(LedgerKind::Mirror, eng->Language));
-        mirror.InitialEquityUsdt = 25000.0;
-        mirror.CashUsdt = 25000.0;
-        mirror.NextOrderId = 1001;
-        mirror.NextPositionId = 1;
-        mirror.TableRevision = 1;
+        // Initialize Simulation Ledger (arbitrary user-configurable initial capital, default 100,000 USDT)
+        PaperLedger& sim = eng->SimLedger;
+        memset(&sim, 0, sizeof(PaperLedger));
+        SStr_Copy(sim.Name, SimLedgerDisplayName(eng->Language));
+        sim.InitialEquityUsdt = eng->Prefs.SimInitialUsdt;
+        sim.CashUsdt = sim.InitialEquityUsdt;
+        sim.NextOrderId = 5001;
+        sim.NextPositionId = 1;
+        sim.TableRevision = 1;
         for (u32 k = 0; k < 24; k++)
-            EngineDetail::PushEquityPoint(&mirror, 25000.0, 25000.0);
-        EngineDetail::RefreshLedgerValuation(eng, &mirror);
+            EngineDetail::PushEquityPoint(&sim, sim.InitialEquityUsdt, sim.InitialEquityUsdt);
+        EngineDetail::RefreshLedgerValuation(eng, &sim);
 
-        PaperLedger& sandbox = eng->Ledgers[(u8)LedgerKind::Sandbox];
-        memset(&sandbox, 0, sizeof(PaperLedger));
-        sandbox.Kind = LedgerKind::Sandbox;
-        SStr_Copy(sandbox.Name, LedgerDisplayName(LedgerKind::Sandbox, eng->Language));
-        sandbox.InitialEquityUsdt = 100000.0;
-        sandbox.CashUsdt = 100000.0;
-        sandbox.NextOrderId = 5001;
-        sandbox.NextPositionId = 1;
-        sandbox.TableRevision = 1;
-        for (u32 k = 0; k < 24; k++)
-            EngineDetail::PushEquityPoint(&sandbox, 100000.0, 100000.0);
-        EngineDetail::RefreshLedgerValuation(eng, &sandbox);
-
-        eng->ActiveLedger = LedgerKind::Mirror;
-
-        // Default AI Config (OpenAI / Gemini Dual Protocol + Env Auto-Probe)
-        eng->AiCfg.Protocol = AiProtocol::OpenAiCompatible;
-        SStr_Copy(eng->AiCfg.BaseUrl, S("https://api.openai.com/v1"));
-        SStr_Copy(eng->AiCfg.ModelName, S("gpt-4o-mini"));
-        eng->AiCfg.ApiKey[0] = u'\0';
-
-        if (CopyEnvVar("GEMINI_API_KEY", eng->AiCfg.ApiKey, 192))
-        {
-            eng->AiCfg.Protocol = AiProtocol::GeminiNative;
-            SStr_Copy(eng->AiCfg.BaseUrl, S("https://generativelanguage.googleapis.com/v1beta"));
-            SStr_Copy(eng->AiCfg.ModelName, S("gemini-2.5-flash"));
-        }
-        else if (CopyEnvVar("OPENAI_API_KEY", eng->AiCfg.ApiKey, 192))
-        {
-            eng->AiCfg.Protocol = AiProtocol::OpenAiCompatible;
-            CopyEnvVar("OPENAI_BASE_URL", eng->AiCfg.BaseUrl, 192);
-        }
+        eng->Mode = TradingMode::Sim;
 
         LoadEngineState(eng);
         EngineDetail::SyncLocalizedEngineNames(eng);
-
-        SStr_Copy(eng->AiState.LastSourceLabel, EngineDetail::PickLang(eng, S("待命 // 本地量化 + LLM"), S("STANDBY // QUANT + LLM")));
-        SStr_Copy(eng->AiState.MarketRegime, EngineDetail::PickLang(eng, S("趋势与盘口深度就绪"), S("TREND + DEPTH READY")));
-        SStr_Copy(
-            eng->AiState.Summary,
-            EngineDetail::PickLang(eng,
-                                   S("AI 战术副驾已就绪。同步 OKX 只读实盘资产或点击 ")
-                                       S("[战术分析]，即可生成含入场位、仓位、止盈止损与一键模拟执行的终末地矿物策略卡。"),
-                                   S("AI Tactical Copilot ready. Sync your OKX read-only portfolio or click [ANALYZE] to generate ")
-                                       S("Endfield mineral strategy cards with entry, size, TP/SL, and 1-click simulated execution.")));
     }
 } // namespace Trade

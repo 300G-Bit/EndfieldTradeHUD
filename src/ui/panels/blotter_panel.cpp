@@ -11,47 +11,62 @@ namespace Trade::Panels
     } // namespace
 
     // =========================================================================
-    // Lower Blotter Panel: Positions / Open Orders / Sim Fills / OKX Real Assets
+    // Lower Blotter Panel: Sim (Positions / Orders / Fills) or Live (Positions / Assets)
     // =========================================================================
     void BuildBlotterPanel(AppState* state)
     {
         const Trade::UiLang lang = state->Engine.Language;
+        const bool isLive = (state->Engine.Mode == Trade::TradingMode::Live);
         const Trade::PaperLedger& ledger = Trade::ActiveLedger(&state->Engine);
+        const Trade::OkxRealSnapshot& live = state->Engine.RealOkx;
+
+        if (isLive && state->BlotterTab > 1) state->BlotterTab = 0;
+        if (!isLive && state->BlotterTab > 2) state->BlotterTab = 0;
 
         UI::BeginContainer(S("blotter_panel"), UI::ElementOptions{}
                                                    .Width(UI::SizeFill())
-                                                   .Height(UI::SizePixels(206))
+                                                   .Height(UI::SizePixels(196))
                                                    .Column()
                                                    .Gap(5)
                                                    .Padding(UI::Padding(8, 10))
                                                    .PixelSnapping(false)
                                                    .RenderBackground(Endfield::RenderDarkChamferPanel));
         {
-            // Sleek tactile tab bar row (<3% focal Signal Yellow underline on active tab)
+            // Tab bar row
             UI::BeginContainer(S("blotter_tabs"),
                                UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(5));
             {
-                SChar t0[40], t1[40], t2[40], t3[48];
-                I18n::FormatTabPositions(t0, 40, lang, ledger.PositionCount);
-                I18n::FormatTabOrders(t1, 40, lang, ledger.OpenOrderCount);
-                I18n::FormatTabFills(t2, 40, lang, ledger.FillCount);
-                I18n::FormatTabRealOkx(t3, 48, lang, state->Engine.RealOkx.BalanceCount + state->Engine.RealOkx.PositionCount);
+                if (isLive)
+                {
+                    SChar t0[44], t1[44];
+                    I18n::FormatTabLivePositions(t0, 44, lang, live.PositionCount);
+                    I18n::FormatTabLiveAssets(t1, 44, lang, live.BalanceCount);
 
-                if (BuildToolbarPill(S("tab_positions"), t0, state->BlotterTab == 0, false, 24, 10, 11)) state->BlotterTab = 0;
-                if (BuildToolbarPill(S("tab_orders"), t1, state->BlotterTab == 1, false, 24, 10, 11)) state->BlotterTab = 1;
-                if (BuildToolbarPill(S("tab_fills"), t2, state->BlotterTab == 2, false, 24, 10, 11)) state->BlotterTab = 2;
-                if (BuildToolbarPill(S("tab_real_okx"), t3, state->BlotterTab == 3, false, 24, 10, 11)) state->BlotterTab = 3;
+                    if (BuildToolbarPill(S("tab_live_positions"), t0, state->BlotterTab == 0, true, 24, 10, 11)) state->BlotterTab = 0;
+                    if (BuildToolbarPill(S("tab_live_assets"), t1, state->BlotterTab == 1, true, 24, 10, 11)) state->BlotterTab = 1;
 
-                UI::MakeElement(S("sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(4)).Height(UI::SizePixels(1)));
-                UI::Text(S("blotter_note"), FrameText(state->Engine.RealOkx.StatusNote),
-                         UI::TextOptions{}
-                             .FlexShrink(1)
-                             .MinWidth(UI::SizePixels(0))
-                             .FontSize(10)
-                             .FontFamily(Endfield::FontForText(state->Engine.RealOkx.StatusNote, true))
-                             .FontColor(Endfield::SteelText())
-                             .TextWrap(UI::TextWrap::NoWrap)
-                             .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                    UI::MakeElement(S("sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(4)).Height(UI::SizePixels(1)));
+                    UI::Text(S("blotter_note"), FrameText(live.StatusNote),
+                             UI::TextOptions{}
+                                 .FlexShrink(1)
+                                 .MinWidth(UI::SizePixels(0))
+                                 .FontSize(10)
+                                 .FontFamily(Endfield::FontForText(live.StatusNote, true))
+                                 .FontColor(Endfield::SteelText())
+                                 .TextWrap(UI::TextWrap::NoWrap)
+                                 .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                }
+                else
+                {
+                    SChar t0[40], t1[40], t2[40];
+                    I18n::FormatTabPositions(t0, 40, lang, ledger.PositionCount);
+                    I18n::FormatTabOrders(t1, 40, lang, ledger.OpenOrderCount);
+                    I18n::FormatTabFills(t2, 40, lang, ledger.FillCount);
+
+                    if (BuildToolbarPill(S("tab_positions"), t0, state->BlotterTab == 0, false, 24, 10, 11)) state->BlotterTab = 0;
+                    if (BuildToolbarPill(S("tab_orders"), t1, state->BlotterTab == 1, false, 24, 10, 11)) state->BlotterTab = 1;
+                    if (BuildToolbarPill(S("tab_fills"), t2, state->BlotterTab == 2, false, 24, 10, 11)) state->BlotterTab = 2;
+                }
             }
             UI::EndContainer();
 
@@ -68,7 +83,133 @@ namespace Trade::Panels
                                                       .BorderColor(Endfield::RingColor())
                                                       .Overflow(UI::Overflow::Auto));
             {
-                if (state->BlotterTab == 0)
+                if (isLive)
+                {
+                    if (!live.Synced)
+                    {
+                        UI::BeginContainer(S("live_empty_row"), UI::ElementOptions{}
+                                                                    .Width(UI::SizeFill())
+                                                                    .Padding(UI::Padding(6, 8))
+                                                                    .Row()
+                                                                    .AlignItems(UI::AlignItems::Center)
+                                                                    .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                    .Gap(10));
+                        {
+                            const SChar* hintTxt = I18n::EmptyLiveAccountHint(lang);
+                            UI::Text(S("live_hint"), FrameText(hintTxt),
+                                     UI::TextOptions{}
+                                         .FlexShrink(1)
+                                         .MinWidth(UI::SizePixels(0))
+                                         .FontSize(11)
+                                         .FontFamily(Endfield::FontForText(hintTxt, true))
+                                         .FontColor(Endfield::CyanInk())
+                                         .TextWrap(UI::TextWrap::Wrap));
+                            if (UI::Button(S("btn_blotter_open_live_settings"),
+                                           FrameText(Trade::Tr(lang, S("前往配置 OKX"), S("Configure OKX"))),
+                                           UI::ButtonOptions{}.FlexShrink(0).Small().Outline().KeyboardFocusable(false).Leading(
+                                               UI::ButtonAffix{}.Icon(Icons::Id::Settings)))
+                                    .Activated())
+                            {
+                                state->SettingsTab = 2;
+                                state->SettingsOpen = true;
+                            }
+                        }
+                        UI::EndContainer();
+                    }
+                    else if (state->BlotterTab == 0)
+                    {
+                        if (live.PositionCount == 0)
+                        {
+                            const SChar* emptyTxt = Trade::Tr(lang, S("[ 当前无实盘合约持仓 ]"), S("[ NO LIVE POSITIONS ]"));
+                            UI::Text(S("empty_live_pos"), FrameText(emptyTxt),
+                                     UI::TextOptions{}
+                                         .FontSize(11)
+                                         .FontFamily(Endfield::FontForText(emptyTxt, true))
+                                         .FontColor(Endfield::SteelText()));
+                        }
+                        for (u32 i = 0; i < live.PositionCount; i++)
+                        {
+                            const Trade::RealPositionItem& rp = live.Positions[i];
+                            SChar rowId[32], line[200], upnl[32];
+                            SStr_Format(rowId, S("live_pos_%u"), i);
+                            I18n::FormatRealPositionRow(line, 200, lang, rp.InstId, rp.Side, rp.Leverage, rp.Quantity, rp.AvgEntry,
+                                                        rp.MarkPrice);
+                            Trade::FormatSignedUsdt(upnl, 32, rp.UnrealizedPnl);
+
+                            UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
+                                                                             .Width(UI::SizeFill())
+                                                                             .Padding(UI::Padding(5, 10))
+                                                                             .Row()
+                                                                             .AlignItems(UI::AlignItems::Center)
+                                                                             .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                             .Gap(8)
+                                                                             .BackgroundColor(Endfield::PanelBg())
+                                                                             .Border(UI::Border(1, 1, 1, 3))
+                                                                             .BorderColor(Endfield::Tokens::Yellow));
+                            {
+                                UI::Text(S("txt"), FrameText(line),
+                                         UI::TextOptions{}
+                                             .FlexShrink(1)
+                                             .MinWidth(UI::SizePixels(0))
+                                             .FontSize(11)
+                                             .FontFamily(Endfield::FontForText(line, true))
+                                             .FontColor(Endfield::BodyText())
+                                             .TextWrap(UI::TextWrap::NoWrap)
+                                             .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                                UI::Text(S("upl"), FrameText(upnl),
+                                         UI::TextOptions{}
+                                             .FlexShrink(0)
+                                             .FontSize(11)
+                                             .Bold()
+                                             .FontFamily(Endfield::MonoFontFamily())
+                                             .FontColor(rp.UnrealizedPnl >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk()));
+                            }
+                            UI::EndContainer();
+                        }
+                    }
+                    else
+                    {
+                        for (u32 i = 0; i < live.BalanceCount; i++)
+                        {
+                            const Trade::RealAssetItem& b = live.Balances[i];
+                            SChar rowId[32], line[200];
+                            SStr_Format(rowId, S("live_bal_%u"), i);
+                            I18n::FormatRealBalanceRow(line, 200, lang, b.Ccy, b.TotalBal, b.AvailBal, b.FrozenBal);
+
+                            UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
+                                                                             .Width(UI::SizeFill())
+                                                                             .Padding(UI::Padding(5, 10))
+                                                                             .Row()
+                                                                             .AlignItems(UI::AlignItems::Center)
+                                                                             .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                             .Gap(8)
+                                                                             .BackgroundColor(Endfield::PanelBg())
+                                                                             .Border(UI::Border(1, 1, 1, 3))
+                                                                             .BorderColor(Endfield::Tokens::Cyan));
+                            {
+                                UI::Text(S("txt"), FrameText(line),
+                                         UI::TextOptions{}
+                                             .FlexShrink(1)
+                                             .MinWidth(UI::SizePixels(0))
+                                             .FontSize(11)
+                                             .FontFamily(Endfield::FontForText(line, true))
+                                             .FontColor(Endfield::BodyText())
+                                             .TextWrap(UI::TextWrap::NoWrap)
+                                             .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                                SChar usdTxt[32];
+                                SStr_Format(usdTxt, S("~%.2f USD"), b.UsdValue);
+                                UI::Text(S("usd"), FrameText(usdTxt),
+                                         UI::TextOptions{}
+                                             .FlexShrink(0)
+                                             .FontSize(11)
+                                             .FontFamily(Endfield::MonoFontFamily())
+                                             .FontColor(Endfield::CyanInk()));
+                            }
+                            UI::EndContainer();
+                        }
+                    }
+                }
+                else if (state->BlotterTab == 0)
                 {
                     if (ledger.PositionCount == 0)
                     {
@@ -95,7 +236,7 @@ namespace Trade::Panels
                         Trade::FormatPrice(lStr, 24, p.EstLiqPrice);
 
                         I18n::FormatPositionRowInfo(infoLine, 220, lang, p.InstId, p.Type, isLong, p.Leverage, qStr, eStr, mStr,
-                                                    p.EstLiqPrice > 0.0 ? lStr : S("--"), p.RealBaseQty > 0.0);
+                                                    p.EstLiqPrice > 0.0 ? lStr : S("--"));
 
                         SChar upnlTxt[28];
                         Trade::FormatSignedUsdt(upnlTxt, 28, p.UnrealizedPnl);
@@ -199,7 +340,7 @@ namespace Trade::Panels
                     }
                     if (pendingCancelOrdId != 0) Trade::CancelSimOrder(&state->Engine, pendingCancelOrdId);
                 }
-                else if (state->BlotterTab == 2)
+                else
                 {
                     if (ledger.FillCount == 0)
                     {
@@ -247,94 +388,6 @@ namespace Trade::Panels
                                          .Bold()
                                          .FontFamily(Endfield::MonoFontFamily())
                                          .FontColor(f.RealizedPnl >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk()));
-                        }
-                        UI::EndContainer();
-                    }
-                }
-                else // Tab 3: OKX Real Read-Only Assets & Positions
-                {
-                    const Trade::OkxRealSnapshot& real = state->Engine.RealOkx;
-                    if (!real.Synced)
-                    {
-                        const SChar* hintTxt = I18n::EmptyRealOkxHint(lang);
-                        UI::Text(
-                            S("real_hint"), FrameText(hintTxt),
-                            UI::TextOptions{}.FontSize(11).FontFamily(Endfield::FontForText(hintTxt, true)).FontColor(Endfield::CyanInk()));
-                    }
-                    for (u32 i = 0; i < real.BalanceCount; i++)
-                    {
-                        const Trade::RealAssetItem& b = real.Balances[i];
-                        SChar rowId[32], line[200];
-                        SStr_Format(rowId, S("real_bal_%u"), i);
-                        I18n::FormatRealBalanceRow(line, 200, lang, b.Ccy, b.TotalBal, b.AvailBal, b.FrozenBal);
-
-                        UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                         .Width(UI::SizeFill())
-                                                                         .Padding(UI::Padding(5, 10))
-                                                                         .Row()
-                                                                         .AlignItems(UI::AlignItems::Center)
-                                                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                         .Gap(8)
-                                                                         .BackgroundColor(Endfield::PanelBg())
-                                                                         .Border(UI::Border(1, 1, 1, 3))
-                                                                         .BorderColor(Endfield::Tokens::Cyan));
-                        {
-                            UI::Text(S("txt"), FrameText(line),
-                                     UI::TextOptions{}
-                                         .FlexShrink(1)
-                                         .MinWidth(UI::SizePixels(0))
-                                         .FontSize(11)
-                                         .FontFamily(Endfield::FontForText(line, true))
-                                         .FontColor(Endfield::BodyText())
-                                         .TextWrap(UI::TextWrap::NoWrap)
-                                         .TextOverflow(Renderer::TextOverflow::Ellipsis));
-                            SChar usdTxt[32];
-                            SStr_Format(usdTxt, S("~%.2f USD"), b.UsdValue);
-                            UI::Text(S("usd"), FrameText(usdTxt),
-                                     UI::TextOptions{}
-                                         .FlexShrink(0)
-                                         .FontSize(11)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::CyanInk()));
-                        }
-                        UI::EndContainer();
-                    }
-                    for (u32 i = 0; i < real.PositionCount; i++)
-                    {
-                        const Trade::RealPositionItem& rp = real.Positions[i];
-                        SChar rowId[32], line[200], upnl[32];
-                        SStr_Format(rowId, S("real_pos_%u"), i);
-                        I18n::FormatRealPositionRow(line, 200, lang, rp.InstId, rp.Side, rp.Leverage, rp.Quantity, rp.AvgEntry,
-                                                    rp.MarkPrice);
-                        Trade::FormatSignedUsdt(upnl, 32, rp.UnrealizedPnl);
-
-                        UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                         .Width(UI::SizeFill())
-                                                                         .Padding(UI::Padding(5, 10))
-                                                                         .Row()
-                                                                         .AlignItems(UI::AlignItems::Center)
-                                                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                         .Gap(8)
-                                                                         .BackgroundColor(Endfield::PanelBg())
-                                                                         .Border(UI::Border(1, 1, 1, 3))
-                                                                         .BorderColor(Endfield::Tokens::Yellow));
-                        {
-                            UI::Text(S("txt"), FrameText(line),
-                                     UI::TextOptions{}
-                                         .FlexShrink(1)
-                                         .MinWidth(UI::SizePixels(0))
-                                         .FontSize(11)
-                                         .FontFamily(Endfield::FontForText(line, true))
-                                         .FontColor(Endfield::BodyText())
-                                         .TextWrap(UI::TextWrap::NoWrap)
-                                         .TextOverflow(Renderer::TextOverflow::Ellipsis));
-                            UI::Text(S("upl"), FrameText(upnl),
-                                     UI::TextOptions{}
-                                         .FlexShrink(0)
-                                         .FontSize(11)
-                                         .Bold()
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(rp.UnrealizedPnl >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk()));
                         }
                         UI::EndContainer();
                     }

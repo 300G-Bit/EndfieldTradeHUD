@@ -2,48 +2,10 @@
 
 namespace Trade
 {
-    void SaveEngineState(const EngineState* eng)
+    namespace
     {
-        if (!eng->PersistFilePath[0] || UI::IsAutomated()) return;
-
-        SArenaTemp scratch = SArena_BeginScratch();
-        SArena* a = scratch.Arena;
-
-        Json::Value root = Json::MakeObject(a, 10);
-        Json::ObjectSet(a, &root, S("activeLedger"), Json::MakeNumber((f64)(u8)eng->ActiveLedger));
-        Json::ObjectSet(a, &root, S("selectedInstrument"), Json::MakeNumber((f64)eng->SelectedInstrument));
-        Json::ObjectSet(a, &root, S("lang"), Json::MakeNumber((f64)(u8)eng->Language));
-
-        // Watchlist & custom symbols persistence
-        Json::Value watchArr = Json::MakeArray(a, eng->InstrumentCount);
-        for (u32 i = 0; i < eng->InstrumentCount; i++)
+        Json::Value SerializeLedger(SArena* a, const PaperLedger& pl)
         {
-            const InstrumentSpec& s = eng->Instruments[i];
-            Json::Value jw = Json::MakeObject(a, 8);
-            Json::ObjectSet(a, &jw, S("instId"), Json::MakeString(a, s.InstId));
-            Json::ObjectSet(a, &jw, S("type"), Json::MakeNumber((f64)(u8)s.Type));
-            Json::ObjectSet(a, &jw, S("tickSize"), Json::MakeNumber(s.TickSize));
-            Json::ObjectSet(a, &jw, S("lotSize"), Json::MakeNumber(s.LotSize));
-            Json::ObjectSet(a, &jw, S("ctVal"), Json::MakeNumber(s.ContractVal));
-            Json::ObjectSet(a, &jw, S("lastPrice"), Json::MakeNumber(s.LastPrice));
-            Json::ObjectSet(a, &jw, S("fav"), Json::MakeBool(s.IsFavorite));
-            Json::ObjectSet(a, &jw, S("inWatch"), Json::MakeBool(s.InWatchlist));
-            Json::ArrayPush(a, &watchArr, jw);
-        }
-        Json::ObjectSet(a, &root, S("watchlist"), watchArr);
-
-        // AI config (BaseUrl, Protocol, ModelName; ApiKey kept only if user typed it)
-        Json::Value ai = Json::MakeObject(a, 4);
-        Json::ObjectSet(a, &ai, S("protocol"), Json::MakeNumber((f64)(u8)eng->AiCfg.Protocol));
-        Json::ObjectSet(a, &ai, S("baseUrl"), Json::MakeString(a, eng->AiCfg.BaseUrl));
-        Json::ObjectSet(a, &ai, S("model"), Json::MakeString(a, eng->AiCfg.ModelName));
-        Json::ObjectSet(a, &ai, S("apiKey"), Json::MakeString(a, eng->AiCfg.ApiKey));
-        Json::ObjectSet(a, &root, S("ai"), ai);
-
-        Json::Value ledgersArr = Json::MakeArray(a, 2);
-        for (u32 l = 0; l < 2; l++)
-        {
-            const PaperLedger& pl = eng->Ledgers[l];
             Json::Value jl = Json::MakeObject(a, 10);
             Json::ObjectSet(a, &jl, S("initialEquity"), Json::MakeNumber(pl.InitialEquityUsdt));
             Json::ObjectSet(a, &jl, S("cashUsdt"), Json::MakeNumber(pl.CashUsdt));
@@ -57,12 +19,11 @@ namespace Trade
             for (u32 i = 0; i < pl.PositionCount; i++)
             {
                 const PaperPosition& p = pl.Positions[i];
-                Json::Value jp = Json::MakeObject(a, 10);
+                Json::Value jp = Json::MakeObject(a, 9);
                 Json::ObjectSet(a, &jp, S("instId"), Json::MakeString(a, p.InstId));
                 Json::ObjectSet(a, &jp, S("type"), Json::MakeNumber((f64)(u8)p.Type));
                 Json::ObjectSet(a, &jp, S("side"), Json::MakeNumber((f64)(u8)p.Side));
                 Json::ObjectSet(a, &jp, S("qty"), Json::MakeNumber(p.Quantity));
-                Json::ObjectSet(a, &jp, S("realBaseQty"), Json::MakeNumber(p.RealBaseQty));
                 Json::ObjectSet(a, &jp, S("avgEntry"), Json::MakeNumber(p.AvgEntry));
                 Json::ObjectSet(a, &jp, S("leverage"), Json::MakeNumber(p.Leverage));
                 Json::ObjectSet(a, &jp, S("tp"), Json::MakeNumber(p.TpPrice));
@@ -89,9 +50,121 @@ namespace Trade
                 Json::ArrayPush(a, &ordArr, jo);
             }
             Json::ObjectSet(a, &jl, S("openOrders"), ordArr);
-            Json::ArrayPush(a, &ledgersArr, jl);
+            return jl;
         }
-        Json::ObjectSet(a, &root, S("ledgers"), ledgersArr);
+
+        void DeserializeLedger(EngineState* eng, PaperLedger& pl, const Json::Value* jl)
+        {
+            if (!Json::IsObject(jl)) return;
+            pl.InitialEquityUsdt = EngineDetail::Max64(1.0, Json::AsNumber(Json::Get(jl, S("initialEquity")), pl.InitialEquityUsdt));
+            pl.CashUsdt = Json::AsNumber(Json::Get(jl, S("cashUsdt")), pl.CashUsdt);
+            pl.RealizedPnlUsdt = Json::AsNumber(Json::Get(jl, S("realizedPnl")), 0.0);
+            pl.TotalFeesUsdt = Json::AsNumber(Json::Get(jl, S("totalFees")), 0.0);
+            pl.WinningTrades = Json::AsUInt(Json::Get(jl, S("winningTrades")), 0);
+            pl.ClosedTrades = Json::AsUInt(Json::Get(jl, S("closedTrades")), 0);
+            pl.NextOrderId = (u64)Json::AsNumber(Json::Get(jl, S("nextOrderId")), (f64)pl.NextOrderId);
+
+            pl.PositionCount = 0;
+            if (const Json::Value* posArr = Json::Get(jl, S("positions")); Json::IsArray(posArr))
+            {
+                for (u32 i = 0; i < posArr->ArrayValue.Count && pl.PositionCount < MaxPositions; i++)
+                {
+                    const Json::Value* jp = &posArr->ArrayValue.Items[i];
+                    const SChar* instId = Json::AsString(Json::Get(jp, S("instId")));
+                    if (!instId || !instId[0]) continue;
+                    const InstType tp = (InstType)Json::AsUInt(Json::Get(jp, S("type")), 0);
+                    const f64 entry = Json::AsNumber(Json::Get(jp, S("avgEntry")), 100.0);
+                    EnsureInstrument(eng, instId, tp, entry);
+
+                    PaperPosition& p = pl.Positions[pl.PositionCount++];
+                    p = {};
+                    p.Id = pl.NextPositionId++;
+                    SStr_Copy(p.InstId, instId);
+                    p.Type = tp;
+                    p.Side = (PosSide)Json::AsUInt(Json::Get(jp, S("side")), 0);
+                    p.Quantity = Json::AsNumber(Json::Get(jp, S("qty")), 0.0);
+                    p.AvgEntry = entry;
+                    p.MarkPrice = entry;
+                    p.Leverage = EngineDetail::Max64(1.0, Json::AsNumber(Json::Get(jp, S("leverage")), 1.0));
+                    p.TpPrice = Json::AsNumber(Json::Get(jp, S("tp")), 0.0);
+                    p.SlPrice = Json::AsNumber(Json::Get(jp, S("sl")), 0.0);
+                }
+            }
+
+            pl.OpenOrderCount = 0;
+            if (const Json::Value* ordArr = Json::Get(jl, S("openOrders")); Json::IsArray(ordArr))
+            {
+                for (u32 i = 0; i < ordArr->ArrayValue.Count && pl.OpenOrderCount < MaxOrders; i++)
+                {
+                    const Json::Value* jo = &ordArr->ArrayValue.Items[i];
+                    const SChar* instId = Json::AsString(Json::Get(jo, S("instId")));
+                    if (!instId || !instId[0]) continue;
+                    PaperOrder& o = pl.OpenOrders[pl.OpenOrderCount++];
+                    o = {};
+                    o.OrderId = (u64)Json::AsNumber(Json::Get(jo, S("id")), (f64)pl.NextOrderId++);
+                    SStr_Copy(o.InstId, instId);
+                    o.Type = (InstType)Json::AsUInt(Json::Get(jo, S("type")), 0);
+                    o.Side = (OrderSide)Json::AsUInt(Json::Get(jo, S("side")), 0);
+                    o.OrdType = OrderType::Limit;
+                    o.Status = OrderStatus::Open;
+                    o.Price = Json::AsNumber(Json::Get(jo, S("price")), 0.0);
+                    o.Quantity = Json::AsNumber(Json::Get(jo, S("qty")), 0.0);
+                    o.Leverage = EngineDetail::Max64(1.0, Json::AsNumber(Json::Get(jo, S("leverage")), 1.0));
+                    o.TpPrice = Json::AsNumber(Json::Get(jo, S("tp")), 0.0);
+                    o.SlPrice = Json::AsNumber(Json::Get(jo, S("sl")), 0.0);
+                    o.ReduceOnly = Json::AsBool(Json::Get(jo, S("reduceOnly")), false);
+                }
+            }
+
+            EngineDetail::RefreshLedgerValuation(eng, &pl);
+            pl.CurveCount = 0;
+            for (u32 k = 0; k < 24; k++)
+                EngineDetail::PushEquityPoint(&pl, pl.TotalEquityUsdt, pl.InitialEquityUsdt);
+            pl.TableRevision++;
+        }
+    } // namespace
+
+    void SaveEngineState(const EngineState* eng)
+    {
+        if (!eng->PersistFilePath[0] || UI::IsAutomated()) return;
+
+        SArenaTemp scratch = SArena_BeginScratch();
+        SArena* a = scratch.Arena;
+
+        Json::Value root = Json::MakeObject(a, 8);
+        Json::ObjectSet(a, &root, S("mode"), Json::MakeNumber((f64)(u8)eng->Mode));
+        Json::ObjectSet(a, &root, S("selectedInstrument"), Json::MakeNumber((f64)eng->SelectedInstrument));
+        Json::ObjectSet(a, &root, S("lang"), Json::MakeNumber((f64)(u8)eng->Language));
+
+        Json::Value prefs = Json::MakeObject(a, 6);
+        Json::ObjectSet(a, &prefs, S("showRightOrderRail"), Json::MakeBool(eng->Prefs.ShowRightOrderRail));
+        Json::ObjectSet(a, &prefs, S("useConfirmBand"), Json::MakeBool(eng->Prefs.UseConfirmBand));
+        Json::ObjectSet(a, &prefs, S("showExtremes"), Json::MakeBool(eng->Prefs.ShowExtremes));
+        Json::ObjectSet(a, &prefs, S("simInitialUsdt"), Json::MakeNumber(eng->Prefs.SimInitialUsdt));
+        Json::ObjectSet(a, &prefs, S("authMode"), Json::MakeNumber((f64)(u8)eng->Prefs.AuthMode));
+        Json::ObjectSet(a, &prefs, S("okxSite"), Json::MakeNumber((f64)(u8)eng->Prefs.Site));
+        Json::ObjectSet(a, &root, S("prefs"), prefs);
+
+        // Watchlist & custom symbols persistence
+        Json::Value watchArr = Json::MakeArray(a, eng->InstrumentCount);
+        for (u32 i = 0; i < eng->InstrumentCount; i++)
+        {
+            const InstrumentSpec& s = eng->Instruments[i];
+            Json::Value jw = Json::MakeObject(a, 9);
+            Json::ObjectSet(a, &jw, S("instId"), Json::MakeString(a, s.InstId));
+            Json::ObjectSet(a, &jw, S("type"), Json::MakeNumber((f64)(u8)s.Type));
+            Json::ObjectSet(a, &jw, S("category"), Json::MakeNumber((f64)(u8)s.Category));
+            Json::ObjectSet(a, &jw, S("tickSize"), Json::MakeNumber(s.TickSize));
+            Json::ObjectSet(a, &jw, S("lotSize"), Json::MakeNumber(s.LotSize));
+            Json::ObjectSet(a, &jw, S("ctVal"), Json::MakeNumber(s.ContractVal));
+            Json::ObjectSet(a, &jw, S("lastPrice"), Json::MakeNumber(s.LastPrice));
+            Json::ObjectSet(a, &jw, S("fav"), Json::MakeBool(s.IsFavorite));
+            Json::ObjectSet(a, &jw, S("inWatch"), Json::MakeBool(s.InWatchlist));
+            Json::ArrayPush(a, &watchArr, jw);
+        }
+        Json::ObjectSet(a, &root, S("watchlist"), watchArr);
+
+        Json::ObjectSet(a, &root, S("simLedger"), SerializeLedger(a, eng->SimLedger));
 
         const SChar* json16 = Json::Serialize(a, root, true);
         if (json16)
@@ -131,8 +204,21 @@ namespace Trade
             return false;
         }
 
-        const u32 activeL = Json::AsUInt(Json::Get(&root, S("activeLedger")), 0);
-        if (activeL < 2) eng->ActiveLedger = (LedgerKind)activeL;
+        const u32 modeVal = Json::AsUInt(Json::Get(&root, S("mode")), 0);
+        eng->Mode = (modeVal == 1) ? TradingMode::Live : TradingMode::Sim;
+
+        if (const Json::Value* prefs = Json::Get(&root, S("prefs")); Json::IsObject(prefs))
+        {
+            eng->Prefs.ShowRightOrderRail = Json::AsBool(Json::Get(prefs, S("showRightOrderRail")), false);
+            eng->Prefs.UseConfirmBand = Json::AsBool(Json::Get(prefs, S("useConfirmBand")), true);
+            eng->Prefs.ShowExtremes = Json::AsBool(Json::Get(prefs, S("showExtremes")), true);
+            const f64 initCap = Json::AsNumber(Json::Get(prefs, S("simInitialUsdt")), eng->Prefs.SimInitialUsdt);
+            if (initCap >= 1.0) eng->Prefs.SimInitialUsdt = initCap;
+            const u32 authVal = Json::AsUInt(Json::Get(prefs, S("authMode")), (u32)eng->Prefs.AuthMode);
+            eng->Prefs.AuthMode = (authVal == 1) ? OkxAuthMode::CliOAuth : OkxAuthMode::ApiKey;
+            const u32 siteVal = Json::AsUInt(Json::Get(prefs, S("okxSite")), (u32)eng->Prefs.Site);
+            eng->Prefs.Site = siteVal <= 3 ? (OkxSite)siteVal : OkxSite::Global;
+        }
 
         // Restore watchlist & custom instruments BEFORE selectedInstrument range check
         if (const Json::Value* watchArr = Json::Get(&root, S("watchlist")); Json::IsArray(watchArr))
@@ -149,6 +235,8 @@ namespace Trade
                 if (idx < 0) continue;
 
                 InstrumentSpec& s = eng->Instruments[idx];
+                const u32 catVal = Json::AsUInt(Json::Get(jw, S("category")), (u32)s.Category);
+                if (catVal == 3 || catVal == 4 || catVal == 5 || catVal == 6 || catVal == 7) s.Category = (InstCategory)catVal;
                 const f64 tick = Json::AsNumber(Json::Get(jw, S("tickSize")), s.TickSize);
                 const f64 lot = Json::AsNumber(Json::Get(jw, S("lotSize")), s.LotSize);
                 const f64 ctVal = Json::AsNumber(Json::Get(jw, S("ctVal")), s.ContractVal);
@@ -159,7 +247,6 @@ namespace Trade
                 s.InWatchlist = Json::AsBool(Json::Get(jw, S("inWatch")), true);
             }
 
-            // Guarantee at least one InWatchlist instrument
             u32 inWatchCount = 0;
             for (u32 i = 0; i < eng->InstrumentCount; i++)
             {
@@ -184,6 +271,7 @@ namespace Trade
                 }
             }
         }
+
         if (const Json::Value* jLang = Json::Get(&root, S("lang")))
         {
             if (Json::IsString(jLang))
@@ -200,93 +288,21 @@ namespace Trade
                 eng->Language = (langVal == 1) ? UiLang::EnUS : UiLang::ZhCN;
             }
         }
+
+        if (const Json::Value* simJson = Json::Get(&root, S("simLedger")); Json::IsObject(simJson))
+        {
+            DeserializeLedger(eng, eng->SimLedger, simJson);
+            eng->Prefs.SimInitialUsdt = eng->SimLedger.InitialEquityUsdt;
+        }
+        else if (const Json::Value* legacyArr = Json::Get(&root, S("ledgers"));
+                 Json::IsArray(legacyArr) && legacyArr->ArrayValue.Count >= 2)
+        {
+            // Backward-compatible migration from previous Sandbox ledger
+            DeserializeLedger(eng, eng->SimLedger, &legacyArr->ArrayValue.Items[1]);
+            eng->Prefs.SimInitialUsdt = eng->SimLedger.InitialEquityUsdt;
+        }
+
         EngineDetail::SyncLocalizedEngineNames(eng);
-
-        if (const Json::Value* ai = Json::Get(&root, S("ai")); Json::IsObject(ai))
-        {
-            const u32 proto = Json::AsUInt(Json::Get(ai, S("protocol")), (u32)eng->AiCfg.Protocol);
-            if (proto <= 2) eng->AiCfg.Protocol = (AiProtocol)proto;
-            if (const SChar* s = Json::AsString(Json::Get(ai, S("baseUrl"))); s && s[0]) SStr_Copy(eng->AiCfg.BaseUrl, s);
-            if (const SChar* s = Json::AsString(Json::Get(ai, S("model"))); s && s[0]) SStr_Copy(eng->AiCfg.ModelName, s);
-            if (const SChar* s = Json::AsString(Json::Get(ai, S("apiKey"))); s && s[0]) SStr_Copy(eng->AiCfg.ApiKey, s);
-        }
-
-        if (const Json::Value* ledgersArr = Json::Get(&root, S("ledgers")); Json::IsArray(ledgersArr))
-        {
-            for (u32 l = 0; l < 2 && l < ledgersArr->ArrayValue.Count; l++)
-            {
-                const Json::Value* jl = &ledgersArr->ArrayValue.Items[l];
-                if (!Json::IsObject(jl)) continue;
-                PaperLedger& pl = eng->Ledgers[l];
-                pl.InitialEquityUsdt = Json::AsNumber(Json::Get(jl, S("initialEquity")), pl.InitialEquityUsdt);
-                pl.CashUsdt = Json::AsNumber(Json::Get(jl, S("cashUsdt")), pl.CashUsdt);
-                pl.RealizedPnlUsdt = Json::AsNumber(Json::Get(jl, S("realizedPnl")), 0.0);
-                pl.TotalFeesUsdt = Json::AsNumber(Json::Get(jl, S("totalFees")), 0.0);
-                pl.WinningTrades = Json::AsUInt(Json::Get(jl, S("winningTrades")), 0);
-                pl.ClosedTrades = Json::AsUInt(Json::Get(jl, S("closedTrades")), 0);
-                pl.NextOrderId = (u64)Json::AsNumber(Json::Get(jl, S("nextOrderId")), (f64)pl.NextOrderId);
-
-                pl.PositionCount = 0;
-                if (const Json::Value* posArr = Json::Get(jl, S("positions")); Json::IsArray(posArr))
-                {
-                    for (u32 i = 0; i < posArr->ArrayValue.Count && pl.PositionCount < MaxPositions; i++)
-                    {
-                        const Json::Value* jp = &posArr->ArrayValue.Items[i];
-                        const SChar* instId = Json::AsString(Json::Get(jp, S("instId")));
-                        if (!instId || !instId[0]) continue;
-                        const InstType tp = (InstType)Json::AsUInt(Json::Get(jp, S("type")), 0);
-                        const f64 entry = Json::AsNumber(Json::Get(jp, S("avgEntry")), 100.0);
-                        EnsureInstrument(eng, instId, tp, entry);
-
-                        PaperPosition& p = pl.Positions[pl.PositionCount++];
-                        p = {};
-                        p.Id = pl.NextPositionId++;
-                        SStr_Copy(p.InstId, instId);
-                        p.Type = tp;
-                        p.Side = (PosSide)Json::AsUInt(Json::Get(jp, S("side")), 0);
-                        p.Quantity = Json::AsNumber(Json::Get(jp, S("qty")), 0.0);
-                        p.RealBaseQty = Json::AsNumber(Json::Get(jp, S("realBaseQty")), 0.0);
-                        p.AvgEntry = entry;
-                        p.MarkPrice = entry;
-                        p.Leverage = EngineDetail::Max64(1.0, Json::AsNumber(Json::Get(jp, S("leverage")), 1.0));
-                        p.TpPrice = Json::AsNumber(Json::Get(jp, S("tp")), 0.0);
-                        p.SlPrice = Json::AsNumber(Json::Get(jp, S("sl")), 0.0);
-                    }
-                }
-
-                pl.OpenOrderCount = 0;
-                if (const Json::Value* ordArr = Json::Get(jl, S("openOrders")); Json::IsArray(ordArr))
-                {
-                    for (u32 i = 0; i < ordArr->ArrayValue.Count && pl.OpenOrderCount < MaxOrders; i++)
-                    {
-                        const Json::Value* jo = &ordArr->ArrayValue.Items[i];
-                        const SChar* instId = Json::AsString(Json::Get(jo, S("instId")));
-                        if (!instId || !instId[0]) continue;
-                        PaperOrder& o = pl.OpenOrders[pl.OpenOrderCount++];
-                        o = {};
-                        o.OrderId = (u64)Json::AsNumber(Json::Get(jo, S("id")), (f64)pl.NextOrderId++);
-                        SStr_Copy(o.InstId, instId);
-                        o.Type = (InstType)Json::AsUInt(Json::Get(jo, S("type")), 0);
-                        o.Side = (OrderSide)Json::AsUInt(Json::Get(jo, S("side")), 0);
-                        o.OrdType = OrderType::Limit;
-                        o.Status = OrderStatus::Open;
-                        o.Price = Json::AsNumber(Json::Get(jo, S("price")), 0.0);
-                        o.Quantity = Json::AsNumber(Json::Get(jo, S("qty")), 0.0);
-                        o.Leverage = EngineDetail::Max64(1.0, Json::AsNumber(Json::Get(jo, S("leverage")), 1.0));
-                        o.TpPrice = Json::AsNumber(Json::Get(jo, S("tp")), 0.0);
-                        o.SlPrice = Json::AsNumber(Json::Get(jo, S("sl")), 0.0);
-                        o.ReduceOnly = Json::AsBool(Json::Get(jo, S("reduceOnly")), false);
-                    }
-                }
-
-                EngineDetail::RefreshLedgerValuation(eng, &pl);
-                pl.CurveCount = 0;
-                for (u32 k = 0; k < 24; k++)
-                    EngineDetail::PushEquityPoint(&pl, pl.TotalEquityUsdt, pl.InitialEquityUsdt);
-                pl.TableRevision++;
-            }
-        }
-
         SArena_EndScratch(scratch);
         return true;
     }

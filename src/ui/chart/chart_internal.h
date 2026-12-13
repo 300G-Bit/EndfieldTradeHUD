@@ -19,20 +19,6 @@ namespace Trade::Charts::Internal
         SArena* Arena() const { return Temp.Arena; }
     };
 
-    enum class CandlePattern : u8
-    {
-        None = 0,
-        MorningStar,
-        EveningStar,
-        ThreeWhiteSoldiers,
-        ThreeBlackCrows,
-        BullishEngulfing,
-        BearishEngulfing,
-        Hammer,
-        ShootingStar,
-        Doji
-    };
-
     enum class SubPaneKind : u8
     {
         Vol = 0,
@@ -120,7 +106,6 @@ namespace Trade::Charts::Internal
         f64* KdjD;
         f64* KdjJ;
         f64* Atr14;
-        CandlePattern* Patterns;
     };
 
     struct ChartPlotFrame
@@ -285,12 +270,6 @@ namespace Trade::Charts::Internal
     void FormatCompactVolume(SChar* out, u32 cap, f64 vol);
     void DrawChartGridAndAxis(const ChartPlotFrame& f);
     void DrawPriceSeriesWithCrossfade(const ChartPlotFrame& f);
-
-    // Candlestick patterns & non-overlapping micro-markers (chart_patterns.cpp)
-    const SChar* PatternFullName(CandlePattern pat, bool zh);
-    i32 PatternSentiment(CandlePattern pat);
-    void DetectCandlestickPatterns(const CandleBar* bars, u32 totalBars, CandlePattern* outPatterns);
-    void DrawPatternMarkers(const ChartPlotFrame& f);
 
     // Technical indicators & main-chart overlays (chart_indicators.cpp)
     void ComputeIndicators(SArena* arena, const CandleBar* bars, u32 totalBars, IndicatorBank* out);

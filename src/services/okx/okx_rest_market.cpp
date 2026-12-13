@@ -230,9 +230,16 @@ namespace Trade::Bridge::Detail
 
             EngineState* eng = ctx->Engine;
 
-            // Leave balanced headroom so both SWAP and SPOT populate when combined live pairs exceed 512
-            const u32 otherReserved = ((isSwap ? ctx->CatalogSpotReq : ctx->CatalogSwapReq) != Http::InvalidRequestId) ? 180u : 0u;
-            const u32 capLimit = MaxCatalogItems > otherReserved ? (MaxCatalogItems - otherReserved) : MaxCatalogItems;
+            auto parseInstCategory = [](const Json::Value* v) -> InstCategory
+            {
+                const u32 code = (u32)ParseJsonU64Flexible(v, 0);
+                if (code == 3) return InstCategory::UsStock;
+                if (code == 4) return InstCategory::Metals;
+                if (code == 5) return InstCategory::Commodity;
+                if (code == 6) return InstCategory::Forex;
+                if (code == 7) return InstCategory::Bonds;
+                return InstCategory::Crypto;
+            };
 
             for (u32 i = 0; i < arr->ArrayValue.Count; i++)
             {
@@ -245,8 +252,9 @@ namespace Trade::Bridge::Detail
                 const SChar* instId = Json::AsString(Json::Get(item, S("instId")));
                 if (!instId || !instId[0]) continue;
 
-                SChar baseCcy[12] = {};
+                SChar baseCcy[16] = {};
                 SChar quoteCcy[12] = {};
+                const InstCategory category = parseInstCategory(Json::Get(item, S("instCategory")));
                 f64 tickSz = ParseJsonNumberFlexible(Json::Get(item, S("tickSz")), 0.0);
                 f64 lotRaw = ParseJsonNumberFlexible(Json::Get(item, S("lotSz")), 0.0);
                 f64 ctVal = 1.0;
@@ -262,7 +270,7 @@ namespace Trade::Bridge::Detail
                     if (ctValCcy && ctValCcy[0])
                         SStr_Copy(baseCcy, ctValCcy);
                     else
-                        ExtractBaseBeforeDash(instId, baseCcy, 12);
+                        ExtractBaseBeforeDash(instId, baseCcy, 16);
                     SStr_Copy(quoteCcy, S("USDT"));
 
                     ctVal = ParseJsonNumberFlexible(Json::Get(item, S("ctVal")), 1.0);
@@ -276,7 +284,7 @@ namespace Trade::Bridge::Detail
                     if (bCcy && bCcy[0])
                         SStr_Copy(baseCcy, bCcy);
                     else
-                        ExtractBaseBeforeDash(instId, baseCcy, 12);
+                        ExtractBaseBeforeDash(instId, baseCcy, 16);
                     SStr_Copy(quoteCcy, S("USDT"));
                     ctVal = 1.0;
                 }
@@ -284,10 +292,11 @@ namespace Trade::Bridge::Detail
                 if (!baseCcy[0] || tickSz <= 0.0) continue;
                 const f64 lotBase = (lotRaw > 0.0 ? lotRaw : 1.0) * ctVal;
 
-                // Also refine precision on active watchlist instruments if present
+                // Also refine precision & category on active watchlist instruments if present
                 const i32 activeIdx = FindInstrumentIndex(eng, instId);
                 if (activeIdx >= 0)
                 {
+                    eng->Instruments[activeIdx].Category = category;
                     eng->Instruments[activeIdx].TickSize = tickSz;
                     eng->Instruments[activeIdx].ContractVal = ctVal;
                     if (lotBase > 0.0) eng->Instruments[activeIdx].LotSize = lotBase;
@@ -300,11 +309,12 @@ namespace Trade::Bridge::Detail
                     SStr_Copy(c.BaseCcy, baseCcy);
                     SStr_Copy(c.QuoteCcy, quoteCcy);
                     c.Type = isSwap ? InstType::Swap : InstType::Spot;
+                    c.Category = category;
                     c.TickSize = tickSz;
                     c.LotSize = lotBase;
                     c.ContractVal = ctVal;
                 }
-                else if (eng->CatalogCount < capLimit && eng->CatalogCount < MaxCatalogItems)
+                else if (eng->CatalogCount < MaxCatalogItems)
                 {
                     CatalogInstrument& c = eng->Catalog[eng->CatalogCount++];
                     c = {};
@@ -312,6 +322,7 @@ namespace Trade::Bridge::Detail
                     SStr_Copy(c.BaseCcy, baseCcy);
                     SStr_Copy(c.QuoteCcy, quoteCcy);
                     c.Type = isSwap ? InstType::Swap : InstType::Spot;
+                    c.Category = category;
                     c.TickSize = tickSz;
                     c.LotSize = lotBase;
                     c.ContractVal = ctVal;

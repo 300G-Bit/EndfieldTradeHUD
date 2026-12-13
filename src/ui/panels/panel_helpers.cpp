@@ -61,7 +61,7 @@ namespace Trade::Panels
     void HandleGlobalChartShortcuts(AppState* state)
     {
         if (!state) return;
-        if (state->Engine.Confirm.Active || UI::Modal::IsOpen(state->AiConfigModal)) return;
+        if (state->Engine.Confirm.Active) return;
         if (IsAnyTextEntryFocused()) return;
 
         constexpr u16 c_blockMods = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
@@ -74,13 +74,15 @@ namespace Trade::Panels
                                   evt->KeyPhase == ::Input::KeyPhase::Press && evt->Key == ::Input::Keys::Escape;
             if (isEscKey)
             {
-                if (state->ChartView.Draft.Active || state->WatchAddOpen || state->ChartView.ChartMaximized)
+                if (state->SettingsOpen || state->ChartView.Draft.Active || state->WatchAddOpen || state->ChartView.ChartMaximized)
                 {
                     escTriggered = true;
                     UI::ConsumeEvent(evt);
                 }
                 continue;
             }
+
+            if (state->SettingsOpen) continue;
 
             const bool isSpaceKeyOrAction = (evt->Kind == UI::EventKind::Key || evt->Kind == UI::EventKind::Action) &&
                                             evt->KeyPhase == ::Input::KeyPhase::Press &&
@@ -95,7 +97,9 @@ namespace Trade::Panels
 
         if (escTriggered)
         {
-            if (state->ChartView.Draft.Active)
+            if (state->SettingsOpen)
+                state->SettingsOpen = false;
+            else if (state->ChartView.Draft.Active)
                 Trade::Charts::DismissChartOrder(&state->ChartView);
             else if (state->WatchAddOpen)
                 state->WatchAddOpen = false;
@@ -103,7 +107,7 @@ namespace Trade::Panels
                 state->ChartView.ChartMaximized = false;
         }
 
-        if (spaceTriggered)
+        if (spaceTriggered && !state->SettingsOpen)
         {
             Trade::Charts::OpenChartOrderFromSpaceKey(&state->Engine, &state->ChartView);
             UI::ClearKeyboardFocus();
@@ -163,26 +167,7 @@ namespace Trade::Panels
         state->TicketQty = ComputePercentOrderQty(state, spec, state->TicketSide, px, state->TicketLeverage, fraction);
     }
 
-    void LoadAiSignalIntoTicket(AppState* state, const Trade::AiSignalCard& sig)
-    {
-        if (!state) return;
-        const i32 idx = Trade::FindInstrumentIndex(&state->Engine, sig.InstId);
-        if (idx >= 0)
-        {
-            state->Engine.SelectedInstrument = (u32)idx;
-            state->TicketBoundInst = (u32)idx;
-        }
-        state->TicketSide = sig.Side;
-        state->TicketType = sig.OrdType;
-        state->TicketPrice = sig.EntryPrice;
-        state->TicketQty = sig.Quantity;
-        state->TicketLeverage = sig.Type == Trade::InstType::Spot ? 1.0 : sig.Leverage;
-        state->TicketTp = sig.TpPrice;
-        state->TicketSl = sig.SlPrice;
-        state->TicketReduceOnly = false;
-    }
-
-    // Tactile Endfield x taste-skill chamfered pill button (Signal Yellow bottom bar for mode/tab, Cyan for overlay)
+    // Tactile Endfield chamfered pill button (Signal Yellow bottom bar for mode/tab, Cyan for overlay)
     bool BuildToolbarPill(const SChar* id, const SChar* label, bool active, bool overlayAccent, u16 heightPx, u16 padX, u8 fontSize)
     {
         UI::ElementRenderFn bgFn = Endfield::RenderToolbarPillBg;
@@ -197,6 +182,8 @@ namespace Trade::Panels
                                 .FlexShrink(0)
                                 .Height(UI::SizePixels(heightPx))
                                 .Padding(UI::Padding(0, padX))
+                                .Border(UI::Border(0))
+                                .BackgroundColor(Color(0, 0, 0, 0))
                                 .JustifyContent(UI::JustifyContent::Center)
                                 .AlignItems(UI::AlignItems::Center)
                                 .KeyboardFocusable(false)

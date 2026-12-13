@@ -2,7 +2,6 @@
 #include "core/i18n.h"
 #include "engine/paper_engine.h"
 #include "services/okx/okx_bridge.h"
-#include "services/ai/ai_copilot.h"
 #include "ui/theme/endfield_theme.h"
 #include "ui/chart/chart_canvas.h"
 #include "ui/panels/ui_state.h"
@@ -30,15 +29,19 @@ namespace App
         Trade::InitializeEngine(&g->Engine, appDataDirectory);
         Trade::Charts::InitViewState(&g->ChartView);
         g->ChartView.UseChinese = Trade::IsZh(g->Engine.Language);
+        g->ChartView.ShowExtremes = g->Engine.Prefs.ShowExtremes;
         Endfield::SetLanguageTypography(g->ChartView.UseChinese);
 
         g->WatchFilter = 0;
+        g->CatalogFilter = 0;
         g->WatchAddOpen = false;
+        g->SettingsOpen = false;
         g->BlotterTab = 0;
+        g->SettingsTab = 0;
+        g->SimCapitalDraft = g->Engine.Prefs.SimInitialUsdt;
         g->TicketSide = Trade::OrderSide::Buy;
         g->TicketType = Trade::OrderType::Market;
         g->TicketLeverage = 3.0;
-        g->UseConfirmBand = true;
         g->TicketBoundInst = UINT32_MAX;
         g->SyncedDraftRevision = 0;
         g->ActiveRangeFrac = 0.5f;
@@ -54,16 +57,14 @@ namespace App
         g->ChartTpField = UI::NumberField::MakeState();
         g->ChartSlField = UI::NumberField::MakeState();
 
+        g->SimCapitalField = UI::NumberField::MakeState();
         g->WatchSearchInput = UI::TextInput::MakeState(128);
-        g->AiPromptInput = UI::TextInput::MakeState(256);
-        g->AiBaseUrlInput = UI::TextInput::MakeState(256);
-        g->AiModelInput = UI::TextInput::MakeState(128);
-        g->AiApiKeyInput = UI::TextInput::MakeState(256);
+        g->ApiKeyInput = UI::TextInput::MakeState(128);
+        g->ApiSecretInput = UI::TextInput::MakeState(128);
+        g->ApiPassphraseInput = UI::TextInput::MakeState(128);
 
-        g->AiConfigModal = UI::Modal::MakeState();
         g->Toasts = UI::Toast::MakeState(8);
 
-        Trade::Ai::Initialize(permanentArena, &g->Engine);
         Trade::Bridge::Initialize(permanentArena, &g->Engine);
     }
 
@@ -95,21 +96,30 @@ namespace App
                                               .Padding(UI::Padding((u16)(UI::AppBarHeight() + pad), pad, pad, pad))
                                               .Overflow(UI::Overflow::Hidden));
         {
-            Trade::Panels::BuildTelemetryStrip(g);
-
-            UI::BeginContainer(S("workspace"),
-                               UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Row().Gap(8));
+            if (g->SettingsOpen)
             {
-                Trade::Panels::BuildLeftWatchlistRail(g);
-                Trade::Panels::BuildCenterStage(g);
-                Trade::Panels::BuildRightRail(g);
+                Trade::Panels::BuildSettingsPage(g);
             }
-            UI::EndContainer();
+            else
+            {
+                Trade::Panels::BuildTelemetryStrip(g);
+
+                UI::BeginContainer(S("workspace"),
+                                   UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Row().Gap(8));
+                {
+                    Trade::Panels::BuildLeftWatchlistRail(g);
+                    Trade::Panels::BuildCenterStage(g);
+                    if (g->Engine.Prefs.ShowRightOrderRail)
+                    {
+                        Trade::Panels::BuildRightRail(g);
+                    }
+                }
+                UI::EndContainer();
+            }
         }
         UI::EndContainer();
 
-        Trade::Panels::BuildConfirmBandOverlay(g);
-        Trade::Panels::BuildAiConfigModal(g);
+        if (!g->SettingsOpen) Trade::Panels::BuildConfirmBandOverlay(g);
         Trade::Panels::BuildToastHost(g);
     }
 
@@ -120,7 +130,6 @@ namespace App
     void Shutdown()
     {
         Trade::Bridge::Shutdown();
-        Trade::Ai::Shutdown();
 
         if (!g) return;
 
@@ -134,13 +143,12 @@ namespace App
         UI::NumberField::ReleaseState(g->ChartTpField);
         UI::NumberField::ReleaseState(g->ChartSlField);
 
+        UI::NumberField::ReleaseState(g->SimCapitalField);
         UI::TextInput::ReleaseState(g->WatchSearchInput);
-        UI::TextInput::ReleaseState(g->AiPromptInput);
-        UI::TextInput::ReleaseState(g->AiBaseUrlInput);
-        UI::TextInput::ReleaseState(g->AiModelInput);
-        UI::TextInput::ReleaseState(g->AiApiKeyInput);
+        UI::TextInput::ReleaseState(g->ApiKeyInput);
+        UI::TextInput::ReleaseState(g->ApiSecretInput);
+        UI::TextInput::ReleaseState(g->ApiPassphraseInput);
 
-        UI::Modal::ReleaseState(g->AiConfigModal);
         UI::Toast::ReleaseState(g->Toasts);
     }
 } // namespace App

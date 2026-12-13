@@ -11,7 +11,7 @@ namespace Trade::Panels
     } // namespace
 
     // =========================================================================
-    // 6. Overlays: Endfield ConfirmBand + AI Config Modal + Toasts
+    // 6. Overlays: Endfield ConfirmBand + Toasts
     // =========================================================================
     void FlushEngineToast(AppState* state)
     {
@@ -117,92 +117,10 @@ namespace Trade::Panels
         UI::EndFloatingLayer();
     }
 
-    void BuildAiConfigModal(AppState* state)
-    {
-        if (!UI::Modal::IsOpen(state->AiConfigModal)) return;
-
-        const Trade::UiLang lang = state->Engine.Language;
-
-        if (UI::Modal::Begin(S("ai_config_modal"), state->AiConfigModal,
-                             UI::Modal::Options{}.Title(I18n::AiModalTitle(lang)).Width(UI::SizePixels(480))))
-        {
-            UI::BeginContainer(S("cfg_body"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(10));
-            {
-                const SChar* pLbl = I18n::AiModalProtoLabel(lang);
-                UI::Text(S("p_lbl"), FrameText(pLbl),
-                         UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(pLbl, true)).FontColor(Endfield::SteelText()));
-
-                UI::SegmentedButtonItem protos[3] = {{FrameText(I18n::AiModalProtoOpenAi(lang))},
-                                                     {FrameText(I18n::AiModalProtoGemini(lang))},
-                                                     {FrameText(I18n::AiModalProtoLocalQuant(lang))}};
-                const i32 picked = UI::SegmentedButton(S("ai_proto_seg"), protos, 3, (i32)state->Engine.AiCfg.Protocol,
-                                                       UI::SegmentedButtonOptions{}.Small().Width(UI::SizeFill()))
-                                       .ClickedIndex;
-                if (picked >= 0 && picked != (i32)state->Engine.AiCfg.Protocol)
-                {
-                    state->Engine.AiCfg.Protocol = (Trade::AiProtocol)picked;
-                    if (picked == 1)
-                    {
-                        UI::TextInput::SetText(state->AiBaseUrlInput, S("https://generativelanguage.googleapis.com/v1beta"), 48);
-                        UI::TextInput::SetText(state->AiModelInput, S("gemini-2.5-flash"), 16);
-                    }
-                    else if (picked == 0)
-                    {
-                        UI::TextInput::SetText(state->AiBaseUrlInput, S("https://api.openai.com/v1"), 25);
-                        UI::TextInput::SetText(state->AiModelInput, S("gpt-4o-mini"), 11);
-                    }
-                }
-
-                const SChar* uLbl = I18n::AiModalBaseUrlLabel(lang);
-                UI::Text(S("u_lbl"), FrameText(uLbl),
-                         UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(uLbl, true)).FontColor(Endfield::SteelText()));
-                UI::TextInput::Build(S("ai_cfg_url"), state->AiBaseUrlInput,
-                                     UI::TextInput::Options{}.Small().Width(UI::SizeFill()).Placeholder(S("https://api.openai.com/v1")));
-
-                const SChar* mLbl = I18n::AiModalModelLabel(lang);
-                UI::Text(S("m_lbl"), FrameText(mLbl),
-                         UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(mLbl, true)).FontColor(Endfield::SteelText()));
-                UI::TextInput::Build(
-                    S("ai_cfg_model"), state->AiModelInput,
-                    UI::TextInput::Options{}.Small().Width(UI::SizeFill()).Placeholder(S("gpt-4o-mini / gemini-2.5-flash")));
-
-                const SChar* kLbl = I18n::AiModalApiKeyLabel(lang);
-                UI::Text(S("k_lbl"), FrameText(kLbl),
-                         UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(kLbl, true)).FontColor(Endfield::SteelText()));
-                UI::TextInput::Build(
-                    S("ai_cfg_key"), state->AiApiKeyInput,
-                    UI::TextInput::Options{}.Small().Width(UI::SizeFill()).Password().Revealable().Placeholder(S("sk-... / AIza...")));
-            }
-            UI::EndContainer();
-
-            UI::Modal::BeginFooter(state->AiConfigModal);
-            {
-                if (UI::Button(S("btn_ai_cfg_cancel"), FrameText(I18n::AiModalCancelBtn(lang)), UI::ButtonOptions{}.Secondary())
-                        .Activated())
-                {
-                    UI::Modal::Close(state->AiConfigModal);
-                }
-                if (UI::Button(S("btn_ai_cfg_save"), FrameText(I18n::AiModalSaveBtn(lang)), UI::ButtonOptions{}.Primary()).Activated())
-                {
-                    const SString uStr = UI::TextInput::Text(state->AiBaseUrlInput);
-                    const SString mStr = UI::TextInput::Text(state->AiModelInput);
-                    const SString kStr = UI::TextInput::Text(state->AiApiKeyInput);
-                    SStr_Copy(state->Engine.AiCfg.BaseUrl, uStr.Data ? uStr.Data->Base : S(""));
-                    SStr_Copy(state->Engine.AiCfg.ModelName, mStr.Data ? mStr.Data->Base : S(""));
-                    SStr_Copy(state->Engine.AiCfg.ApiKey, kStr.Data ? kStr.Data->Base : S(""));
-                    Trade::SaveEngineState(&state->Engine);
-                    UI::Modal::Close(state->AiConfigModal);
-                }
-            }
-            UI::Modal::EndFooter(state->AiConfigModal);
-        }
-        UI::Modal::End(state->AiConfigModal);
-    }
-
     void BuildToastHost(AppState* state)
     {
         UI::Toast::Build(
             S("toast_host"), state->Toasts,
-            UI::Toast::Options{}.Corner(UI::Toast::Corner::BottomLeft).Width(UI::SizePixels(236)).WindowMargins(Edges(14, 14, 16, 256)));
+            UI::Toast::Options{}.Corner(UI::Toast::Corner::BottomRight).Width(UI::SizePixels(268)).WindowMargins(Edges(14, 18, 16, 14)));
     }
 } // namespace Trade::Panels

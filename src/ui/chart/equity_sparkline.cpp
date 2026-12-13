@@ -6,7 +6,7 @@ namespace Trade::Charts
     {
         struct SparklineAnimState
         {
-            LedgerKind BoundKind = LedgerKind::Count;
+            f64 BoundInitialEq = 0.0;
             bool Initialized = false;
             f64 AnimLo = 0.0;
             f64 AnimHi = 1.0;
@@ -27,16 +27,22 @@ namespace Trade::Charts
             Internal::ScratchScope scratch(UI::GetArena());
 
             const bool dark = Endfield::IsDark();
-            Renderer::FillRect(r, dark ? Color(0x141517) : Color(0xEAEAE4));
-            Renderer::DrawRect(r, Endfield::RingColor(), 1);
+            const Color topBg = dark ? Endfield::Tokens::DarkStatTop : Color(0xF9F9F6);
+            const Color botBg = dark ? Endfield::Tokens::DarkStatBot : Color(0xEEEEE8);
+            Endfield::DrawChamferPlate(r, topBg, botBg, Endfield::RingColor(), 10.0f, false);
+            Endfield::DrawLCorner(r, dark ? Color(0x6C6F75) : Color(0x767772), 8, false);
 
             const Color gridCol = dark ? Endfield::Tokens::DarkGrid : Endfield::Tokens::LightGrid;
             for (i32 i = 1; i <= 4; i++)
             {
                 const i32 gx = r.Left + (w * i) / 5;
-                Renderer::FillRect({gx, r.Top + 1, gx + 1, r.Bottom - 1}, gridCol);
+                Renderer::FillRect({gx, r.Top + 14, gx + 1, r.Bottom - 1}, gridCol);
             }
-            Renderer::FillRect({r.Left + 1, r.Top + h / 2, r.Right - 1, r.Top + h / 2 + 1}, gridCol);
+            Renderer::FillRect({r.Left + 1, r.Top + h / 2 + 4, r.Right - 1, r.Top + h / 2 + 5}, gridCol);
+
+            // Crisp chamfered StatPlate-matched header label ("05 // EQUITY")
+            Renderer::DrawString(FrameText(S("05 // EQUITY")), {r.Left + 10, r.Top + 3, r.Right - 16, r.Top + 15}, Endfield::SteelText(),
+                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Hidden);
 
             const u32 n = Internal::MinI32((i32)g_sparkLedger->CurveCount, (i32)MaxEquitySamples) > 0
                               ? (u32)Internal::MinI32((i32)g_sparkLedger->CurveCount, (i32)MaxEquitySamples)
@@ -57,9 +63,9 @@ namespace Trade::Charts
             const f32 dt = Internal::SampleFrameDt();
             const bool reduced = Internal::IsMotionReduced();
             bool sparkMoving = false;
-            if (!g_sparkAnim.Initialized || g_sparkAnim.BoundKind != g_sparkLedger->Kind || reduced)
+            if (!g_sparkAnim.Initialized || fabs(g_sparkAnim.BoundInitialEq - g_sparkLedger->InitialEquityUsdt) > 0.01 || reduced)
             {
-                g_sparkAnim.BoundKind = g_sparkLedger->Kind;
+                g_sparkAnim.BoundInitialEq = g_sparkLedger->InitialEquityUsdt;
                 g_sparkAnim.AnimLo = targetLo;
                 g_sparkAnim.AnimHi = targetHi;
                 g_sparkAnim.AnimLastEq = g_sparkLedger->EquityCurve[n - 1];
@@ -79,10 +85,10 @@ namespace Trade::Charts
             auto mapY = [&](f64 val) -> f32
             {
                 const f64 t = (val - lo) / span;
-                return (f32)(r.Bottom - 3) - (f32)(h - 6) * (f32)t;
+                return (f32)(r.Bottom - 3) - (f32)(h - 19) * (f32)t;
             };
 
-            const Rect32 innerClip = {r.Left + 1, r.Top + 1, r.Right - 1, r.Bottom - 1};
+            const Rect32 innerClip = {r.Left + 1, r.Top + 14, r.Right - 1, r.Bottom - 1};
             Renderer::PushClipRect(innerClip);
 
             f32* xs = SArena_PushArray<f32>(scratch.Arena(), n);
@@ -137,8 +143,8 @@ namespace Trade::Charts
     {
         g_sparkLedger = &ledger;
         UI::MakeElement(id, UI::ElementOptions{}
-                                .Width(UI::SizePixels(186))
-                                .Height(UI::SizePixels(66))
+                                .Width(UI::SizePixels(172))
+                                .Height(UI::SizePixels(56))
                                 .PixelSnapping(false)
                                 .RenderBackground(RenderEquitySparklineBg));
     }

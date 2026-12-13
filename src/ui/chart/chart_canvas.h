@@ -43,7 +43,7 @@ namespace Trade::Charts
         bool ShowBollinger;
         bool ShowVwap;
         bool ShowSar;
-        bool ShowPatterns;
+        bool ShowExtremes;
         bool UseChinese;
 
         // Synchronized multi-pane sub-chart toggles & full-height maximize mode

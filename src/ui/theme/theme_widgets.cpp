@@ -343,15 +343,15 @@ namespace Endfield
     void BuildStatPlate(const SChar* id, const SChar* label, const SChar* valueText, Color valueColor, const SChar* subText, Color subColor,
                         bool highlightCorner)
     {
-        // 66px row height aligns 1:1 with BuildEquitySparkline; Padding(5,12,5,13) yields 56px inner vertical budget
-        // which cleanly accommodates Noto Sans SC CJK line boxes (15 + 24 + 15 = 54px) with zero clipping.
+        // Compact 56px row height aligns 1:1 with BuildEquitySparkline; Padding(4,10,4,11) yields 48px inner vertical budget
+        // which cleanly accommodates Noto Sans SC CJK line boxes (13 + 21 + 13 = 47px) with zero clipping.
         UI::BeginContainer(id, UI::ElementOptions{}
                                    .FlexGrow(1)
                                    .MinWidth(UI::SizePixels(140))
-                                   .Height(UI::SizePixels(66))
+                                   .Height(UI::SizePixels(56))
                                    .Column()
                                    .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                   .Padding(UI::Padding(5, 12, 5, 13))
+                                   .Padding(UI::Padding(4, 10, 4, 11))
                                    .Hoverable()
                                    .SuppressInteractionOverlays()
                                    .PixelSnapping(false)
@@ -361,7 +361,7 @@ namespace Endfield
             UI::Text(S("lbl"), SString_FromCStr(UI::GetArena(), label),
                      UI::TextOptions{}
                          .Width(UI::SizeFill())
-                         .FontSize(10)
+                         .FontSize(9)
                          .FontFamily(FontForText(label, true))
                          .FontColor(SteelText())
                          .TextWrap(UI::TextWrap::NoWrap)
@@ -370,7 +370,7 @@ namespace Endfield
             UI::Text(S("val"), SString_FromCStr(UI::GetArena(), valueText),
                      UI::TextOptions{}
                          .Width(UI::SizeFill())
-                         .FontSize(18)
+                         .FontSize(16)
                          .Bold()
                          .FontFamily(FontForText(valueText, false))
                          .FontColor(valueColor)
@@ -380,7 +380,7 @@ namespace Endfield
             UI::Text(S("sub"), SString_FromCStr(UI::GetArena(), subText),
                      UI::TextOptions{}
                          .Width(UI::SizeFill())
-                         .FontSize(10)
+                         .FontSize(9)
                          .FontFamily(FontForText(subText, true))
                          .FontColor(subColor)
                          .TextWrap(UI::TextWrap::NoWrap)
