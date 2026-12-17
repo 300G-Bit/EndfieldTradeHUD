@@ -96,10 +96,14 @@ namespace Trade::Panels
 
                     const i32 cInstIdx = Trade::FindInstrumentIndex(&state->Engine, c.InstId);
                     const f64 cTick = (cInstIdx >= 0) ? state->Engine.Instruments[(u32)cInstIdx].TickSize : 0.0;
-                    SChar qStr[24], pStr[28], desc[256];
+                    SChar qStr[24], pStr[28], desc[288];
                     Trade::FormatQty(qStr, 24, c.Quantity);
                     Trade::FormatPrice(pStr, 28, c.Price, cTick);
-                    I18n::FormatConfirmDesc(desc, 256, lang, c.Side, c.OrdType, qStr, pStr, c.Leverage, c.EstMargin, c.EstFee);
+                    I18n::FormatConfirmDesc(desc, 288, lang, c.Side, c.OrdType, qStr, pStr, c.Leverage, c.EstMargin, c.EstFee);
+                    if (c.OrdType == Trade::OrderType::Limit && c.PostOnly)
+                    {
+                        SStr_Append(desc, 288, Trade::Tr(lang, S("  [只做Maker]"), S("  [POST-ONLY]")));
+                    }
                     UI::Text(S("d"), FrameText(desc),
                              UI::TextOptions{}
                                  .Width(UI::SizeFill())
@@ -164,7 +168,7 @@ namespace Trade::Panels
             if (idx >= 0)
             {
                 Trade::ExecuteOrderNow(&state->Engine, (u32)idx, c.Side, c.OrdType, c.Price, c.Quantity, c.Leverage, c.TpPrice, c.SlPrice,
-                                       c.ReduceOnly, c.Source, NowSeconds());
+                                       c.ReduceOnly, c.Source, NowSeconds(), c.PostOnly);
             }
         }
     }

@@ -16,7 +16,7 @@ namespace Trade::Panels
         i32 CatalogFilter; // 0=ALL, 1=US STOCK, 2=SWAP, 3=SPOT
         bool WatchAddOpen;
         bool SettingsOpen; // Full-page Argus-style settings view toggle
-        i32 BlotterTab;    // Sim: 0=POSITIONS, 1=OPEN ORDERS, 2=SIM FILLS | Live: 0=LIVE POSITIONS, 1=LIVE ASSETS
+        i32 BlotterTab;    // Sim: 0=POSITIONS, 1=OPEN ORDERS, 2=SIM FILLS, 3=ANALYTICS | Live: 0=LIVE POSITIONS, 1=LIVE ASSETS
         i32 SettingsTab;   // 0=GENERAL, 1=SIMULATION, 2=OKX ACCOUNT, 3=CHART & TRADE
 
         // Custom simulation capital draft in Settings
@@ -31,10 +31,23 @@ namespace Trade::Panels
         f64 TicketTp;
         f64 TicketSl;
         bool TicketReduceOnly;
+        bool TicketPostOnly;
+        bool TicketQtyInUsdt;
+        f64 TicketUsdtDraft;
         u32 TicketBoundInst;
 
-        // Chart-direct floating order card sync revision
+        // Chart-direct floating order card sync revision & v2 sizing state
         u32 SyncedDraftRevision;
+        bool ChartPostOnly;
+        bool ChartQtyInUsdt;
+        f64 ChartUsdtDraft;
+
+        // Blotter inline TP/SL and Limit-Amend editors
+        u64 EditingTpSlPosId;
+        f64 BlotterTpDraft;
+        f64 BlotterSlDraft;
+        u64 EditingAmendOrderId;
+        f64 BlotterAmendPxDraft;
 
         // Intraday 24h range normalized position [0..1] for telemetry gauge callback
         f32 ActiveRangeFrac;
@@ -60,6 +73,10 @@ namespace Trade::Panels
         UI::NumberField::State* ChartTpField;
         UI::NumberField::State* ChartSlField;
 
+        UI::NumberField::State* BlotterTpField;
+        UI::NumberField::State* BlotterSlField;
+        UI::NumberField::State* BlotterAmendPxField;
+
         UI::NumberField::State* SimCapitalField;
         UI::TextInput::State* WatchSearchInput;
         UI::TextInput::State* ApiKeyInput;
@@ -77,6 +94,9 @@ namespace Trade::Panels
     u8 PriceDecimalsForTick(f64 tick);
     u8 QtyDecimalsForLot(f64 lot);
     f64 EffectiveNumberFieldStep(f64 rawStep, u8 decimals);
+    f64 EffectiveMaxLeverage(const Trade::InstrumentSpec& spec);
+    f64 EffectiveMinOrderQty(const Trade::InstrumentSpec& spec);
+    u32 BuildLeveragePresets(const Trade::InstrumentSpec& spec, f64 outLevs[5]);
     bool ContainsSubstringIgnoreCase(const SChar* haystack, const SChar* needle);
     u32 TrimSearchQuery(const SChar* raw, SChar* outBuf, u32 cap);
     void EnsureFilteredCatalogCache(AppState* state, const SChar* rawQuery);
@@ -92,6 +112,7 @@ namespace Trade::Panels
                                  f64* ioTpPrice, f64* ioSlPrice);
 
     void HandleGlobalChartShortcuts(AppState* state);
+    void SelectInstrumentByIndex(AppState* state, u32 instIdx);
     void SyncTicketToInstrument(AppState* state, u32 instIdx);
     f64 ComputePercentOrderQty(const AppState* state, const Trade::InstrumentSpec& spec, Trade::OrderSide side, Trade::OrderType ordType,
                                f64 refPrice, f64 leverage, f64 fraction);
@@ -107,6 +128,9 @@ namespace Trade::Panels
     void BuildCenterStage(AppState* state);
     void BuildFloatingChartOrderCard(AppState* state);
     void BuildBlotterPanel(AppState* state);
+    void BuildBlotterLiveBody(AppState* state);
+    void BuildBlotterFillsTab(AppState* state);
+    void BuildBlotterAnalyticsTab(AppState* state);
     void BuildRightRail(AppState* state);
 
     void FlushEngineToast(AppState* state);

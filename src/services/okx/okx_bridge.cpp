@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 
 namespace Trade::Bridge
 {
@@ -10,6 +11,10 @@ namespace Trade::Bridge
     {
         Detail::WsBridgeState* g_ws = nullptr;
         u64 g_maxLiveMarketTsMs = 0;
+        u64 g_lastLiveAutoSyncUs = 0;
+        bool g_wasLiveMode = false;
+        bool g_initialLiveAutoSyncTried = false;
+        u8 g_lastAutoSyncAuthSig = 0xFFu;
 
         void SubSetAddUnique(Detail::WsSubSet* set, const char* channel, const SChar* instIdSChar)
         {
@@ -25,6 +30,70 @@ namespace Trade::Bridge
         void OnWsUiWake(void*)
         {
             if (g_ws) SAtomicStore(&g_ws->WakePending, 0);
+        }
+
+        void MaybeAutoSyncLiveAccount(EngineState* eng, u64 frameTimeUs)
+        {
+            if (!eng || eng->Mode != TradingMode::Live)
+            {
+                g_wasLiveMode = false;
+                return;
+            }
+
+            const bool justEnteredLive = !g_wasLiveMode;
+            g_wasLiveMode = true;
+
+            const u8 authSig =
+                (u8)((u8)eng->Prefs.AuthMode | (u8)((u8)eng->Prefs.Site << 2) | (eng->RealOkx.HasSavedApiCreds ? 0x80u : 0u));
+            if (authSig != g_lastAutoSyncAuthSig)
+            {
+                g_lastAutoSyncAuthSig = authSig;
+                g_initialLiveAutoSyncTried = false;
+            }
+
+            const u64 recordedSyncUs = eng->RealOkx.LastSyncEpochSec * 1000000ull;
+            if (recordedSyncUs > g_lastLiveAutoSyncUs && recordedSyncUs <= frameTimeUs)
+            {
+                g_lastLiveAutoSyncUs = recordedSyncUs;
+            }
+
+            if (IsOkxSyncInFlight() || IsOkxOAuthInFlight()) return;
+
+            const bool authEligible = (eng->Prefs.AuthMode == OkxAuthMode::ApiKey && eng->RealOkx.HasSavedApiCreds) ||
+                                      (eng->Prefs.AuthMode == OkxAuthMode::CliOAuth && !eng->RealOkx.OAuthLoginPending);
+            if (!authEligible) return;
+
+            constexpr u64 c_liveRefreshIntervalUs = 30000000ull; // 30s periodic read-only refresh
+            constexpr u64 c_retryCooldownUs = 30000000ull;       // 30s cooldown against retry spam
+
+            if (eng->RealOkx.LastSyncEpochSec == 0)
+            {
+                const u64 sinceLastTryUs = frameTimeUs >= g_lastLiveAutoSyncUs ? (frameTimeUs - g_lastLiveAutoSyncUs) : 0ull;
+                if (!g_initialLiveAutoSyncTried || (justEnteredLive && sinceLastTryUs >= c_retryCooldownUs))
+                {
+                    g_initialLiveAutoSyncTried = true;
+                    g_lastLiveAutoSyncUs = frameTimeUs;
+                    RequestOkxAccountSync(eng);
+                }
+                return;
+            }
+
+            if (eng->RealOkx.Synced)
+            {
+                const u64 elapsedUs = frameTimeUs >= g_lastLiveAutoSyncUs ? (frameTimeUs - g_lastLiveAutoSyncUs) : 0ull;
+                if (elapsedUs >= c_liveRefreshIntervalUs)
+                {
+                    g_lastLiveAutoSyncUs = frameTimeUs;
+                    if (eng->Prefs.AuthMode == OkxAuthMode::ApiKey)
+                        Detail::ApiRequestAccountSync(eng, true);
+                    else
+                        Detail::CliRequestReadOnlySync(eng, true);
+                }
+                else
+                {
+                    UI::RequestFrameAfter(c_liveRefreshIntervalUs - elapsedUs);
+                }
+            }
         }
 
         u32 DrainStagedWsEvents(EngineState* eng, u64 frameTimeUs)
@@ -71,35 +140,23 @@ namespace Trade::Bridge
                         if (touchedSel && eng->SelectedInstrument < MaxInstruments) touchedTech[eng->SelectedInstrument] = true;
                         break;
                     }
-                    case Detail::WsEventKind::Book5:
+                    case Detail::WsEventKind::Book:
                     {
                         const i32 idx = FindInstrumentIndex(eng, ev.InstId);
                         if (idx >= 0)
                         {
-                            OrderBookSnapshot& book = eng->Books[idx];
-                            const f64 ctFactor = eng->Instruments[idx].Type == InstType::Swap
-                                                     ? (eng->Instruments[idx].ContractVal > 0.0 ? eng->Instruments[idx].ContractVal : 1.0)
-                                                     : 1.0;
-
-                            book.AskCount = 0;
-                            f64 cumAsk = 0.0;
-                            for (u32 i = 0; i < ev.Book5.AskCount && book.AskCount < MaxBookLevels; i++)
-                            {
-                                const f64 sz = ev.Book5.AskRawSz[i] * ctFactor;
-                                cumAsk += sz;
-                                book.Asks[book.AskCount++] = {ev.Book5.AskPx[i], sz, cumAsk};
-                            }
-
-                            book.BidCount = 0;
-                            f64 cumBid = 0.0;
-                            for (u32 i = 0; i < ev.Book5.BidCount && book.BidCount < MaxBookLevels; i++)
-                            {
-                                const f64 sz = ev.Book5.BidRawSz[i] * ctFactor;
-                                cumBid += sz;
-                                book.Bids[book.BidCount++] = {ev.Book5.BidPx[i], sz, cumBid};
-                            }
-
-                            Detail::FinalizeOrderBookMetrics(eng, (u32)idx, ev.TsMs, false);
+                            Detail::ApplyRawBookToEngine(eng, (u32)idx, ev.Book.AskPx, ev.Book.AskRawSz, ev.Book.AskCount, ev.Book.BidPx,
+                                                         ev.Book.BidRawSz, ev.Book.BidCount, ev.TsMs, false);
+                        }
+                        break;
+                    }
+                    case Detail::WsEventKind::Trade:
+                    {
+                        const i32 idx = FindInstrumentIndex(eng, ev.InstId);
+                        if (idx >= 0)
+                        {
+                            Detail::ApplyLiveTradeToEngine(eng, (u32)idx, ev.Trade.Price, ev.Trade.RawSize, ev.Trade.Side, ev.TsMs,
+                                                           ev.Trade.TradeId, true);
                         }
                         break;
                     }
@@ -231,7 +288,7 @@ namespace Trade::Bridge
                 {
                     if (touchedTech[i]) RecomputeTechnicals(eng, i);
                 }
-                StepMarketAndMatching(eng, frameTimeUs / 1000000ull);
+                StepMarketAndMatching(eng, Detail::EffectiveMarketNowSec(frameTimeUs));
             }
             else
             {
@@ -277,9 +334,10 @@ namespace Trade::Bridge
             const u32 selIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
             const InstrumentSpec& sel = eng->Instruments[selIdx];
 
-            // 1. Highest priority: SelectedInstrument live channels (never starved even with 64 watchlist symbols)
+            // 1. Highest priority: SelectedInstrument live channels (12-level L2 books + public trades tape + tickers + mark/index)
             SubSetAddUnique(outPub, "tickers", sel.InstId);
-            SubSetAddUnique(outPub, "books5", sel.InstId);
+            SubSetAddUnique(outPub, "books", sel.InstId);
+            SubSetAddUnique(outPub, "trades", sel.InstId);
             SubSetAddUnique(outPub, "mark-price", sel.InstId);
 
             SChar indexId[32];
@@ -377,6 +435,17 @@ namespace Trade::Bridge
         {
             return g_maxLiveMarketTsMs;
         }
+
+        u64 EffectiveMarketNowSec(u64 fallbackFrameTimeUs)
+        {
+            if (!UI::IsAutomated())
+            {
+                if (g_maxLiveMarketTsMs >= MinValidEpochMs) return g_maxLiveMarketTsMs / 1000ull;
+                const time_t wallSec = ::time(nullptr);
+                if (wallSec >= 1700000000) return (u64)wallSec;
+            }
+            return fallbackFrameTimeUs / 1000000ull;
+        }
     } // namespace Detail
 
     void Initialize(SArena* permanentArena, EngineState* eng)
@@ -392,6 +461,10 @@ namespace Trade::Bridge
         g_ws->StateRefs = 1u;
         g_ws->Engine = eng;
         g_maxLiveMarketTsMs = 0;
+        g_lastLiveAutoSyncUs = 0;
+        g_wasLiveMode = false;
+        g_initialLiveAutoSyncTried = false;
+        g_lastAutoSyncAuthSig = 0xFFu;
 
         if (UI::IsAutomated())
         {
@@ -440,6 +513,10 @@ namespace Trade::Bridge
         Detail::ApiFinishShutdown();
         Detail::RestShutdown();
         g_maxLiveMarketTsMs = 0;
+        g_lastLiveAutoSyncUs = 0;
+        g_wasLiveMode = false;
+        g_initialLiveAutoSyncTried = false;
+        g_lastAutoSyncAuthSig = 0xFFu;
     }
 
     void RequestCatalogRefresh(EngineState* eng)
@@ -495,6 +572,9 @@ namespace Trade::Bridge
             eng->LastMarketUpdateMs = g_maxLiveMarketTsMs;
         }
 
+        // Seamless read-only Live mode initial auto-connect + 30s background account refresh
+        MaybeAutoSyncLiveAccount(eng, frameTimeUs);
+
         const bool wsLive = IsWebSocketConnected();
         eng->MarketStreamMode = wsLive ? StreamMode::WebSocketLive : StreamMode::RestPolling;
 
@@ -509,15 +589,12 @@ namespace Trade::Bridge
             mkt->LastPolledBar = eng->SelectedBarIndex;
             mkt->LastFastPollUs = frameTimeUs;
             mkt->LastCandlePollUs = frameTimeUs;
-            // Always refresh 300-bar candle snapshot on symbol/bar switch so bars missed while unselected never leave gaps
             RequestMarketRefresh(eng, true);
             return;
         }
 
-        // True 0% idle CPU when WebSocket is connected: no periodic REST polling timers!
         if (wsLive)
         {
-            // If /ws/v5/business is still handshaking or reconnecting, refresh candles lightly only when needed
             if (g_ws && !Detail::WsPlatformIsBusinessConnected(g_ws) && frameTimeUs - mkt->LastCandlePollUs >= 15000000ull)
             {
                 mkt->LastCandlePollUs = frameTimeUs;
@@ -526,7 +603,6 @@ namespace Trade::Bridge
             return;
         }
 
-        // Fallback REST polling every 2.5s only while WebSocket is disconnected
         if (frameTimeUs - mkt->LastFastPollUs >= 2500000ull)
         {
             mkt->LastFastPollUs = frameTimeUs;
@@ -544,14 +620,14 @@ namespace Trade::Bridge
     {
         if (!eng) return;
         if (eng->Prefs.AuthMode == OkxAuthMode::ApiKey)
-            Detail::ApiRequestAccountSync(eng);
+            Detail::ApiRequestAccountSync(eng, false);
         else
-            Detail::CliRequestReadOnlySync(eng);
+            Detail::CliRequestReadOnlySync(eng, false);
     }
 
     void RequestOkxCliReadOnlySync(EngineState* eng)
     {
-        Detail::CliRequestReadOnlySync(eng);
+        Detail::CliRequestReadOnlySync(eng, false);
     }
 
     bool SaveOkxApiCredentials(EngineState* eng, const SChar* apiKey, const SChar* secretKey, const SChar* passphrase)

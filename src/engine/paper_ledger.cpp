@@ -42,6 +42,15 @@ namespace Trade
             ledger->TableRevision++;
         }
 
+        void AccumulateGrossTradePnl(PaperLedger* ledger, f64 netTradePnl)
+        {
+            if (!ledger || !std::isfinite(netTradePnl)) return;
+            if (netTradePnl > 0.0)
+                ledger->GrossProfitUsdt += netTradePnl;
+            else if (netTradePnl < 0.0)
+                ledger->GrossLossUsdt += -netTradePnl;
+        }
+
         f64 LookupFeeRate(const EngineState* eng, InstType type, bool isMaker)
         {
             if (type == InstType::Spot) return isMaker ? eng->RealOkx.SpotMakerFee : eng->RealOkx.SpotTakerFee;
@@ -381,6 +390,20 @@ namespace Trade
             ledger->TotalSpotValue = totalSpotVal;
             ledger->TotalUnrealizedPnl = totalUpnl;
             ledger->TotalEquityUsdt = ledger->CashUsdt + totalSpotVal + totalMargin + lockedOpenOrders + totalUpnl;
+
+            if (std::isfinite(ledger->TotalEquityUsdt))
+            {
+                if (!std::isfinite(ledger->PeakEquityUsdt) || ledger->PeakEquityUsdt <= 0.0)
+                {
+                    ledger->PeakEquityUsdt = Max64(0.0, ledger->InitialEquityUsdt);
+                }
+                if (ledger->TotalEquityUsdt > ledger->PeakEquityUsdt) ledger->PeakEquityUsdt = ledger->TotalEquityUsdt;
+                if (ledger->PeakEquityUsdt > 0.0)
+                {
+                    const f64 dd = ((ledger->PeakEquityUsdt - ledger->TotalEquityUsdt) / ledger->PeakEquityUsdt) * 100.0;
+                    if (dd > ledger->MaxDrawdownPct) ledger->MaxDrawdownPct = Min64(100.0, dd);
+                }
+            }
         }
 
         void ApplyFillToPositions(EngineState* eng, PaperLedger* ledger, PaperOrder* ord)
@@ -450,6 +473,7 @@ namespace Trade
                     const f64 pnl = (fillPx - p.AvgEntry) * closeQty - ord->FeeUsdt - entryFeeShare;
                     ledger->CashUsdt += grossProceeds - ord->FeeUsdt;
                     ledger->RealizedPnlUsdt += pnl;
+                    AccumulateGrossTradePnl(ledger, pnl);
                     ord->RealizedPnl = pnl;
                     ledger->ClosedTrades++;
                     if (pnl > 0.0) ledger->WinningTrades++;
@@ -547,6 +571,7 @@ namespace Trade
 
                         ledger->CashUsdt += releasedMargin + rawPnl - ord->FeeUsdt;
                         ledger->RealizedPnlUsdt += netClosePnl;
+                        AccumulateGrossTradePnl(ledger, netClosePnl);
                         ord->RealizedPnl = netClosePnl;
                         ledger->ClosedTrades++;
                         if (netClosePnl > 0.0) ledger->WinningTrades++;
@@ -601,61 +626,6 @@ namespace Trade
             ledger->TableRevision++;
             RefreshLedgerValuation(eng, ledger);
         }
-
-        void LiquidateSwapPositionAt(EngineState* eng, PaperLedger* ledger, u32 posIdx, f64 execPx, f64 tickSize, u64 nowSec)
-        {
-            if (!eng || !ledger || posIdx >= ledger->PositionCount) return;
-            const PaperPosition p = ledger->Positions[posIdx];
-            const f64 rawLoss = (p.Side == PosSide::Long) ? (p.AvgEntry - execPx) * p.Quantity : (execPx - p.AvgEntry) * p.Quantity;
-            const f64 maxRemMargin = Max64(0.0, p.MarginUsed - Max64(0.0, rawLoss));
-            const f64 takerRate = Max64(0.0, LookupFeeRate(eng, InstType::Swap, false));
-            const f64 liqFee = Min64(maxRemMargin, execPx * p.Quantity * takerRate);
-            const f64 refundMargin = Max64(0.0, maxRemMargin - liqFee);
-            const f64 netLiqPnl = refundMargin - p.MarginUsed - p.UnamortizedOpenFee;
-
-            ledger->CashUsdt += refundMargin;
-            if (ledger->CashUsdt < 0.0) ledger->CashUsdt = 0.0;
-            ledger->RealizedPnlUsdt += netLiqPnl;
-            ledger->TotalFeesUsdt += liqFee;
-            ledger->ClosedTrades++;
-
-            for (u32 k = posIdx + 1; k < ledger->PositionCount; k++)
-                ledger->Positions[k - 1] = ledger->Positions[k];
-            ledger->PositionCount--;
-
-            ReconcileOpenOrdersForInstrument(eng, ledger, p.InstId, InstType::Swap);
-
-            PaperOrder liqOrd = {};
-            liqOrd.OrderId = ledger->NextOrderId++;
-            SStr_Copy(liqOrd.InstId, p.InstId);
-            liqOrd.Type = InstType::Swap;
-            liqOrd.Side = (p.Side == PosSide::Long) ? OrderSide::Sell : OrderSide::Buy;
-            liqOrd.OrdType = OrderType::Market;
-            liqOrd.Source = OrderSource::Liquidation;
-            liqOrd.Price = execPx;
-            liqOrd.FilledPrice = execPx;
-            liqOrd.Quantity = p.Quantity;
-            liqOrd.Leverage = p.Leverage;
-            liqOrd.ReduceOnly = true;
-            liqOrd.FeeUsdt = liqFee;
-            liqOrd.RealizedPnl = netLiqPnl;
-            liqOrd.Status = OrderStatus::Filled;
-            liqOrd.CreatedSec = nowSec;
-            RecordFill(ledger, liqOrd);
-
-            if (eng->Mode == TradingMode::Sim)
-            {
-                SChar msg[160], pxBuf[32];
-                FormatPrice(pxBuf, 32, execPx, tickSize);
-                if (eng->Language == UiLang::EnUS)
-                    SStr_Format(msg, S("%s %s %.0fx liquidated @ %s USDT (isolated margin capped)"), p.InstId,
-                                p.Side == PosSide::Long ? S("LONG") : S("SHORT"), p.Leverage, pxBuf);
-                else
-                    SStr_Format(msg, S("%s %s %.0fx 于标记价 %s USDT 触发强制平仓（损失上限已锁定为仓位保证金）"), p.InstId,
-                                p.Side == PosSide::Long ? S("多单") : S("空单"), p.Leverage, pxBuf);
-                PushToast(eng, 4, PickLang(eng, S("触发强制平仓"), S("POSITION LIQUIDATED")), msg);
-            }
-        }
     } // namespace EngineDetail
 
     void ResetSimLedger(EngineState* eng, f64 initialUsdt, u64 nowSec)
@@ -675,6 +645,7 @@ namespace Trade
         SStr_Copy(sim.Name, SimLedgerDisplayName(eng->Language));
         sim.InitialEquityUsdt = clamped;
         sim.CashUsdt = clamped;
+        sim.PeakEquityUsdt = clamped;
         sim.NextOrderId = nextOrd;
         sim.NextPositionId = 1;
         sim.TableRevision = 1;

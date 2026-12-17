@@ -14,6 +14,7 @@ namespace Trade::Bridge::Detail
             CliProcControl Proc;
             CliExecResult Exec;
             u8 AuthState; // 0=other/logged_in, 1=pending, 2=not_logged_in
+            bool SilentSuccess;
             OkxAccountParseMeta ParseMeta;
             OkxRealSnapshot Result;
             Tasks::Handle TaskHandle;
@@ -232,13 +233,23 @@ namespace Trade::Bridge::Detail
                     job->Result.OAuthLoginPending = false;
                 }
                 rx = job->Result;
-                rx.LastSyncEpochSec = UI::GetFrameTimeUs() / 1000000ull;
-                eng->PendingToastKind = rx.Synced ? 2 : 3;
+                const u64 syncSec = UI::GetFrameTimeUs() / 1000000ull;
+                rx.LastSyncEpochSec = syncSec > 0 ? syncSec : 1ull;
                 if (rx.Synced)
-                    SStr_Copy(eng->LastToastTitle, isEn ? S("OKX ACCOUNT CONNECTED") : S("OKX 账户已连接"));
+                {
+                    if (!job->SilentSuccess)
+                    {
+                        eng->PendingToastKind = 2;
+                        SStr_Copy(eng->LastToastTitle, isEn ? S("OKX ACCOUNT CONNECTED") : S("OKX 账户已连接"));
+                        SStr_Copy(eng->LastToastMsg, rx.StatusNote);
+                    }
+                }
                 else
+                {
+                    eng->PendingToastKind = 3;
                     FormatCliFailure(job->Exec, job->AuthState, isEn, eng->LastToastTitle, 80, rx.StatusNote, 160);
-                SStr_Copy(eng->LastToastMsg, rx.StatusNote);
+                    SStr_Copy(eng->LastToastMsg, rx.StatusNote);
+                }
             }
             job->TaskHandle = Tasks::InvalidHandle;
             SAtomicStore(&job->InFlight, 0);
@@ -365,13 +376,19 @@ namespace Trade::Bridge::Detail
         if (g_cliJob) SAtomicStore(&g_cliJob->InFlight, 0);
     }
 
-    void CliRequestReadOnlySync(EngineState* eng)
+    void CliRequestReadOnlySync(EngineState* eng, bool silentIfAlreadySynced)
     {
         if (!g_cliJob || !eng) return;
         if (UI::IsAutomated())
         {
             OkxRealSnapshot& rx = eng->RealOkx;
             rx.CliLoggedIn = rx.Synced = true;
+            const u64 syncSec = UI::GetFrameTimeUs() / 1000000ull;
+            rx.LastSyncEpochSec = syncSec > 0 ? syncSec : 1ull;
+            rx.SpotMakerFee = 0.0008;
+            rx.SpotTakerFee = 0.0010;
+            rx.SwapMakerFee = 0.0002;
+            rx.SwapTakerFee = 0.0005;
             rx.TotalValuationUsdt = 42650.0;
             rx.TradingEquityUsdt = 32650.0;
             rx.FundingTotalUsdt = 10000.0;
@@ -385,6 +402,7 @@ namespace Trade::Bridge::Detail
         if (SAtomicCompareExchange(&g_cliJob->InFlight, 0, 1))
         {
             SAtomicStore(&g_cliJob->Proc.CancelRequested, 0);
+            g_cliJob->SilentSuccess = silentIfAlreadySynced && eng->RealOkx.Synced;
             g_cliJob->Engine = eng;
             g_cliJob->TaskHandle = Tasks::Submit(CliSyncWorker, CliSyncDone, g_cliJob);
             if (!Tasks::IsValid(g_cliJob->TaskHandle)) SAtomicStore(&g_cliJob->InFlight, 0);

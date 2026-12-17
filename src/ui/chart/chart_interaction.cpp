@@ -169,6 +169,43 @@ namespace Trade::Charts::Internal
                     {
                         CancelSimOrder(eng, hit.TargetId);
                     }
+                    else if (hit.Action == InlineBtnAction::SpawnPositionTp || hit.Action == InlineBtnAction::SpawnPositionSl ||
+                             hit.Action == InlineBtnAction::ClearPositionTp || hit.Action == InlineBtnAction::ClearPositionSl)
+                    {
+                        const PaperLedger& ledger = ActiveLedger(eng);
+                        for (u32 pIdx = 0; pIdx < ledger.PositionCount; pIdx++)
+                        {
+                            const PaperPosition& p = ledger.Positions[pIdx];
+                            if (p.Id != hit.TargetId) continue;
+
+                            const bool isLongPos = (p.Type == InstType::Spot || p.Side == PosSide::Long);
+                            const f64 refPx = spec.LastPrice > 0.0 ? spec.LastPrice : p.AvgEntry;
+                            f64 nextTp = p.TpPrice;
+                            f64 nextSl = p.SlPrice;
+
+                            if (hit.Action == InlineBtnAction::SpawnPositionTp)
+                            {
+                                const f64 mult = isLongPos ? 1.015 : 0.985;
+                                nextTp = ClampDirectionalTpSlPrice(refPx * mult, refPx, spec.TickSize, isLongPos, true);
+                            }
+                            else if (hit.Action == InlineBtnAction::SpawnPositionSl)
+                            {
+                                const f64 mult = isLongPos ? 0.990 : 1.010;
+                                nextSl = ClampDirectionalTpSlPrice(refPx * mult, refPx, spec.TickSize, isLongPos, false);
+                            }
+                            else if (hit.Action == InlineBtnAction::ClearPositionTp)
+                            {
+                                nextTp = 0.0;
+                            }
+                            else if (hit.Action == InlineBtnAction::ClearPositionSl)
+                            {
+                                nextSl = 0.0;
+                            }
+
+                            UpdatePositionTpSl(eng, p.Id, nextTp, nextSl);
+                            break;
+                        }
+                    }
 
                     handledInline = true;
                     rt.SuppressPanUntilRelease = true;
@@ -386,19 +423,27 @@ namespace Trade::Charts
         const f64 snappedPx = Internal::MaxF(spec.TickSize > 0.0 ? spec.TickSize : 1e-10, SnapPriceToTick(seedPx, spec.TickSize));
 
         const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.001;
+        const f64 minQty = Internal::MaxF(lot, spec.MinOrderQty);
         const f64 rawQty = 1000.0 / Internal::MaxF(1e-9, snappedPx);
         f64 snappedQty = SnapQtyToLot(rawQty, lot);
-        if (snappedQty < lot) snappedQty = lot;
+        if (snappedQty < minQty)
+        {
+            const f64 ceilLots = ceil((minQty - 1e-12) / lot);
+            snappedQty = ceilLots > 1.0 ? (ceilLots * lot) : lot;
+        }
+
+        const f64 maxLev = (spec.Type == InstType::Swap) ? Internal::MaxF(1.0, spec.MaxLeverage > 0.0 ? spec.MaxLeverage : 20.0) : 1.0;
 
         vs->Draft.Active = true;
         vs->Draft.Type = OrderType::Limit;
         vs->Draft.Side = (snappedPx <= spec.LastPrice) ? OrderSide::Buy : OrderSide::Sell;
         vs->Draft.Price = snappedPx;
         vs->Draft.Quantity = snappedQty;
-        vs->Draft.Leverage = (spec.Type == InstType::Swap) ? 5.0 : 1.0;
+        vs->Draft.Leverage = (spec.Type == InstType::Swap) ? Internal::MinF(5.0, maxLev) : 1.0;
         vs->Draft.TpPrice = 0.0;
         vs->Draft.SlPrice = 0.0;
         vs->Draft.Revision++;
+        UI::RequestNextFrame(UI::FrameReason::Animation);
     }
 
     void OpenChartOrderFromSpaceKey(EngineState* eng, ViewState* vs)

@@ -594,6 +594,10 @@ namespace Trade::Panels
                     {
                         state->TicketType = Trade::OrderType::Limit;
                         state->TicketPrice = Trade::SnapPriceToTick(pickedBookPx, spec.TickSize);
+                        if (state->TicketQtyInUsdt && state->TicketPrice > 0.0)
+                        {
+                            state->TicketQty = Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / state->TicketPrice, spec.LotSize);
+                        }
                         ResetNumberFieldState(state->PriceField);
                         if (!state->Engine.Prefs.ShowRightOrderRail && state->Engine.Mode == Trade::TradingMode::Sim)
                         {

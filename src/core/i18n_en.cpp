@@ -75,6 +75,7 @@ namespace Trade::I18nDetail
         .OrderSourceTpSl = S("TP/SL"),
         .OrderSourceManual = S("MANUAL"),
         .OrderSourceLiq = S("LIQ"),
+        .OrderSourceFund = S("FUND"),
         .MktCloseBtn = S("MKT CLOSE"),
         .CancelOrderBtn = S("CANCEL"),
 

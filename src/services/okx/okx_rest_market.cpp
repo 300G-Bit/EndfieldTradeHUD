@@ -12,25 +12,63 @@ namespace Trade::Bridge::Detail
 
         void StartTickerPoll(bool isSwap);
 
+        void CancelHttpReqSlot(Http::RequestId* ioSlot)
+        {
+            if (ioSlot && *ioSlot != Http::InvalidRequestId)
+            {
+                Http::Cancel(*ioSlot);
+                *ioSlot = Http::InvalidRequestId;
+            }
+        }
+
+        void StartScopedInstGet(Http::RequestId* ioSlot, SChar* slotInstId, const SChar* wantInstId, const SChar* url, Http::ResponseFn cb)
+        {
+            if (*ioSlot != Http::InvalidRequestId && SStr_CompareIgnoreCaseAscii(slotInstId, wantInstId) != 0) CancelHttpReqSlot(ioSlot);
+
+            if (*ioSlot == Http::InvalidRequestId)
+            {
+                SStr_Copy(slotInstId, 32, wantInstId);
+                Http::Request req = {};
+                req.Method = Http::Method::Get;
+                req.Url = url;
+                req.ResponseCallback = cb;
+                req.UserData = g_mkt;
+                *ioSlot = Http::Start(req);
+            }
+        }
+
+        bool ClaimMarketJsonArray(Http::Response* resp, Http::RequestId MarketPollContext::* reqMember, Json::Value* outRoot,
+                                  MarketPollContext** outCtx, EngineState** outEng, const Json::Value** outArr)
+        {
+            if (!resp || !outRoot) return false;
+            MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
+            if (!ctx || resp->Id == Http::InvalidRequestId || resp->Id != ctx->*reqMember) return false;
+            ctx->*reqMember = Http::InvalidRequestId;
+            if (!ctx->Engine) return false;
+
+            bool ok = false;
+            ParseUtf8HttpBody(resp, outRoot, &ok);
+            if (!ok) return false;
+
+            const Json::Value* arr = UnwrapOkxData(outRoot);
+            if (!Json::IsArray(arr) || arr->ArrayValue.Count == 0) return false;
+
+            *outCtx = ctx;
+            *outEng = ctx->Engine;
+            *outArr = arr;
+            return true;
+        }
+
         void HandleTickersHttpResponse(Http::Response* resp, bool isSwap)
         {
-            if (!resp) return;
-            MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
-            if (!ctx) return;
-            Http::RequestId& reqSlot = isSwap ? ctx->TickerSwapReq : ctx->TickerSpotReq;
-            if (resp->Id == Http::InvalidRequestId || resp->Id != reqSlot) return;
-            reqSlot = Http::InvalidRequestId;
-
             Json::Value root = {};
-            bool ok = false;
-            ParseUtf8HttpBody(resp, &root, &ok);
-            if (!ok) return;
+            MarketPollContext* ctx = nullptr;
+            EngineState* eng = nullptr;
+            const Json::Value* arr = nullptr;
+            if (!ClaimMarketJsonArray(resp, isSwap ? &MarketPollContext::TickerSwapReq : &MarketPollContext::TickerSpotReq, &root, &ctx,
+                                      &eng, &arr))
+                return;
 
-            const Json::Value* arr = UnwrapOkxData(&root);
-            if (!Json::IsArray(arr)) return;
-
-            EngineState* eng = ctx->Engine;
-            if (!eng) return;
             bool touchedSelCandles = false;
             u64 latestTs = 0;
 
@@ -55,7 +93,7 @@ namespace Trade::Bridge::Detail
 
             NoteLiveMarketTimestampMs(eng, latestTs);
             if (touchedSelCandles && eng->SelectedInstrument < eng->InstrumentCount) RecomputeTechnicals(eng, eng->SelectedInstrument);
-            StepMarketAndMatching(eng, UI::GetFrameTimeUs() / 1000000ull);
+            StepMarketAndMatching(eng, EffectiveMarketNowSec(UI::GetFrameTimeUs()));
         }
 
         void OnSwapTickersResponse(Http::Response* resp)
@@ -84,88 +122,112 @@ namespace Trade::Bridge::Detail
 
         void OnOrderBookResponse(Http::Response* resp)
         {
-            if (!resp) return;
-            MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
-            if (!ctx || resp->Id == Http::InvalidRequestId || resp->Id != ctx->BookReq) return;
-            ctx->BookReq = Http::InvalidRequestId;
-
             Json::Value root = {};
-            bool ok = false;
-            ParseUtf8HttpBody(resp, &root, &ok);
-            if (!ok) return;
+            MarketPollContext* ctx = nullptr;
+            EngineState* eng = nullptr;
+            const Json::Value* arr = nullptr;
+            if (!ClaimMarketJsonArray(resp, &MarketPollContext::BookReq, &root, &ctx, &eng, &arr)) return;
 
-            const Json::Value* arr = UnwrapOkxData(&root);
-            if (!Json::IsArray(arr) || arr->ArrayValue.Count == 0) return;
-
-            EngineState* eng = ctx->Engine;
-            if (!eng) return;
             const i32 foundIdx = FindInstrumentIndex(eng, ctx->BookReqInstId);
             if (foundIdx < 0) return;
 
             const u32 instIdx = (u32)foundIdx;
             const Json::Value* bObj = &arr->ArrayValue.Items[0];
             if (!Json::IsObject(bObj)) return;
-            OrderBookSnapshot& book = eng->Books[instIdx];
-            const f64 ctFactor = eng->Instruments[instIdx].Type == InstType::Swap
-                                     ? (eng->Instruments[instIdx].ContractVal > 0.0 ? eng->Instruments[instIdx].ContractVal : 1.0)
-                                     : 1.0;
-
-            if (const Json::Value* asks = Json::Get(bObj, S("asks")); Json::IsArray(asks))
-            {
-                book.AskCount = 0;
-                f64 cum = 0.0;
-                for (u32 i = 0; i < asks->ArrayValue.Count && book.AskCount < 5 && book.AskCount < MaxBookLevels; i++)
-                {
-                    const Json::Value* row = &asks->ArrayValue.Items[i];
-                    if (!Json::IsArray(row) || row->ArrayValue.Count < 2) continue;
-                    const f64 px = ParseJsonNumberFlexible(&row->ArrayValue.Items[0], 0.0);
-                    const f64 sz = ParseJsonNumberFlexible(&row->ArrayValue.Items[1], 0.0) * ctFactor;
-                    if (px <= 0.0) continue;
-                    cum += sz;
-                    book.Asks[book.AskCount++] = {px, sz, cum};
-                }
-            }
-
-            if (const Json::Value* bids = Json::Get(bObj, S("bids")); Json::IsArray(bids))
-            {
-                book.BidCount = 0;
-                f64 cum = 0.0;
-                for (u32 i = 0; i < bids->ArrayValue.Count && book.BidCount < 5 && book.BidCount < MaxBookLevels; i++)
-                {
-                    const Json::Value* row = &bids->ArrayValue.Items[i];
-                    if (!Json::IsArray(row) || row->ArrayValue.Count < 2) continue;
-                    const f64 px = ParseJsonNumberFlexible(&row->ArrayValue.Items[0], 0.0);
-                    const f64 sz = ParseJsonNumberFlexible(&row->ArrayValue.Items[1], 0.0) * ctFactor;
-                    if (px <= 0.0) continue;
-                    cum += sz;
-                    book.Bids[book.BidCount++] = {px, sz, cum};
-                }
-            }
 
             const u64 ts = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
+            const OrderBookSnapshot& curBook = eng->Books[instIdx];
+            if (SStr_CompareIgnoreCaseAscii(curBook.InstId, eng->Instruments[instIdx].InstId) == 0 &&
+                curBook.UpdatedMs >= MinValidEpochMs && ts >= MinValidEpochMs && ts < curBook.UpdatedMs)
+            {
+                return;
+            }
+
+            f64 askPx[MaxBookLevels] = {}, askRaw[MaxBookLevels] = {};
+            f64 bidPx[MaxBookLevels] = {}, bidRaw[MaxBookLevels] = {};
+            u32 askCount = 0, bidCount = 0;
+            ParseJsonBookSideSorted(Json::Get(bObj, S("asks")), true, askPx, askRaw, MaxBookLevels, &askCount);
+            ParseJsonBookSideSorted(Json::Get(bObj, S("bids")), false, bidPx, bidRaw, MaxBookLevels, &bidCount);
+            if (askCount == 0 && bidCount == 0) return;
+
             NoteLiveMarketTimestampMs(eng, ts);
             const u64 effectiveBookTs = ts >= MinValidEpochMs ? ts : GetMaxLiveMarketTimestampMs();
-            FinalizeOrderBookMetrics(eng, instIdx, effectiveBookTs, !IsWebSocketConnected());
-            StepMarketAndMatching(eng, UI::GetFrameTimeUs() / 1000000ull);
+            ApplyRawBookToEngine(eng, instIdx, askPx, askRaw, askCount, bidPx, bidRaw, bidCount, effectiveBookTs, !IsWebSocketConnected());
+            StepMarketAndMatching(eng, EffectiveMarketNowSec(UI::GetFrameTimeUs()));
+        }
+
+        void OnTradesResponse(Http::Response* resp)
+        {
+            Json::Value root = {};
+            MarketPollContext* ctx = nullptr;
+            EngineState* eng = nullptr;
+            const Json::Value* arr = nullptr;
+            if (!ClaimMarketJsonArray(resp, &MarketPollContext::TradesReq, &root, &ctx, &eng, &arr)) return;
+
+            const i32 foundIdx = FindInstrumentIndex(eng, ctx->TradesReqInstId);
+            if (foundIdx < 0) return;
+            const u32 instIdx = (u32)foundIdx;
+
+            ParsedRawTrade items[MaxRecentTrades] = {};
+            u32 count = 0;
+            for (u32 i = 0; i < arr->ArrayValue.Count && count < MaxRecentTrades; i++)
+            {
+                ParsedRawTrade tr = {};
+                if (ParseOkxTradeObject(&arr->ArrayValue.Items[i], ctx->TradesReqInstId, &tr)) items[count++] = tr;
+            }
+            if (count == 0) return;
+
+            const bool newestFirst = (count > 1) && ((items[0].TradeId > 0 && items[count - 1].TradeId > 0)
+                                                         ? (items[0].TradeId > items[count - 1].TradeId)
+                                                         : (items[0].TimestampMs > items[count - 1].TimestampMs));
+            if (newestFirst)
+            {
+                for (u32 l = 0, r = count - 1; l < r; l++, r--)
+                {
+                    const ParsedRawTrade tmp = items[l];
+                    items[l] = items[r];
+                    items[r] = tmp;
+                }
+            }
+
+            const bool hadLiveTrades = ctx->HasLiveTrades[instIdx];
+            const u32 preCount = eng->RecentTradeCounts[instIdx];
+            const u64 oldestLiveTs = (hadLiveTrades && preCount > 0) ? eng->RecentTrades[instIdx][preCount - 1].TimestampMs : UINT64_MAX;
+
+            u64 latestTs = 0;
+            for (u32 k = 0; k < count; k++)
+            {
+                if (items[k].TimestampMs >= MinValidEpochMs && items[k].TimestampMs > latestTs) latestTs = items[k].TimestampMs;
+                ApplyLiveTradeToEngine(eng, instIdx, items[k].Price, items[k].RawSize, items[k].Side, items[k].TimestampMs,
+                                       items[k].TradeId, false);
+            }
+
+            if (hadLiveTrades && oldestLiveTs < UINT64_MAX && eng->RecentTradeCounts[instIdx] < MaxRecentTrades)
+            {
+                const InstrumentSpec& s = eng->Instruments[instIdx];
+                const f64 ctFactor = (s.Type == InstType::Swap) ? (s.ContractVal > 0.0 ? s.ContractVal : 1.0) : 1.0;
+                for (i32 k = (i32)count - 1; k >= 0 && eng->RecentTradeCounts[instIdx] < MaxRecentTrades; k--)
+                {
+                    if (items[k].TimestampMs > 0 && items[k].TimestampMs < oldestLiveTs)
+                    {
+                        const u32 slot = eng->RecentTradeCounts[instIdx]++;
+                        eng->RecentTrades[instIdx][slot] = {items[k].Price, items[k].RawSize * ctFactor, items[k].Side,
+                                                            items[k].TimestampMs};
+                    }
+                }
+            }
+
+            NoteLiveMarketTimestampMs(eng, latestTs);
         }
 
         void OnFundingRateResponse(Http::Response* resp)
         {
-            if (!resp) return;
-            MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
-            if (!ctx || resp->Id == Http::InvalidRequestId || resp->Id != ctx->FundingReq) return;
-            ctx->FundingReq = Http::InvalidRequestId;
-
             Json::Value root = {};
-            bool ok = false;
-            ParseUtf8HttpBody(resp, &root, &ok);
-            if (!ok) return;
+            MarketPollContext* ctx = nullptr;
+            EngineState* eng = nullptr;
+            const Json::Value* arr = nullptr;
+            if (!ClaimMarketJsonArray(resp, &MarketPollContext::FundingReq, &root, &ctx, &eng, &arr)) return;
 
-            const Json::Value* arr = UnwrapOkxData(&root);
-            if (!Json::IsArray(arr) || arr->ArrayValue.Count == 0) return;
-
-            EngineState* eng = ctx->Engine;
-            if (!eng) return;
             const Json::Value* item = &arr->ArrayValue.Items[0];
             if (!Json::IsObject(item)) return;
 
@@ -188,21 +250,12 @@ namespace Trade::Bridge::Detail
 
         void OnOpenInterestResponse(Http::Response* resp)
         {
-            if (!resp) return;
-            MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
-            if (!ctx || resp->Id == Http::InvalidRequestId || resp->Id != ctx->OpenInterestReq) return;
-            ctx->OpenInterestReq = Http::InvalidRequestId;
-
             Json::Value root = {};
-            bool ok = false;
-            ParseUtf8HttpBody(resp, &root, &ok);
-            if (!ok) return;
+            MarketPollContext* ctx = nullptr;
+            EngineState* eng = nullptr;
+            const Json::Value* arr = nullptr;
+            if (!ClaimMarketJsonArray(resp, &MarketPollContext::OpenInterestReq, &root, &ctx, &eng, &arr)) return;
 
-            const Json::Value* arr = UnwrapOkxData(&root);
-            if (!Json::IsArray(arr) || arr->ArrayValue.Count == 0) return;
-
-            EngineState* eng = ctx->Engine;
-            if (!eng) return;
             const Json::Value* item = &arr->ArrayValue.Items[0];
             if (!Json::IsObject(item)) return;
 
@@ -226,23 +279,14 @@ namespace Trade::Bridge::Detail
 
         void HandleCatalogInstrumentsResponse(Http::Response* resp, bool isSwap)
         {
-            if (!resp) return;
-            MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
-            if (!ctx) return;
-            Http::RequestId& reqSlot = isSwap ? ctx->CatalogSwapReq : ctx->CatalogSpotReq;
-            if (resp->Id == Http::InvalidRequestId || resp->Id != reqSlot) return;
-            reqSlot = Http::InvalidRequestId;
-
             Json::Value root = {};
-            bool ok = false;
-            ParseUtf8HttpBody(resp, &root, &ok);
-            if (!ok) return;
-
-            const Json::Value* arr = UnwrapOkxData(&root);
-            if (!Json::IsArray(arr)) return;
-
-            EngineState* eng = ctx->Engine;
-            if (!eng) return;
+            MarketPollContext* ctx = nullptr;
+            EngineState* eng = nullptr;
+            const Json::Value* arr = nullptr;
+            if (!ClaimMarketJsonArray(resp, isSwap ? &MarketPollContext::CatalogSwapReq : &MarketPollContext::CatalogSpotReq, &root, &ctx,
+                                      &eng, &arr))
+                return;
+            (void)ctx;
 
             auto parseInstCategory = [](const Json::Value* v) -> InstCategory
             {
@@ -269,8 +313,8 @@ namespace Trade::Bridge::Detail
                 SChar baseCcy[16] = {};
                 SChar quoteCcy[12] = {};
                 const InstCategory category = parseInstCategory(Json::Get(item, S("instCategory")));
-                f64 tickSz = ParseJsonNumberFlexible(Json::Get(item, S("tickSz")), 0.0);
-                f64 lotRaw = ParseJsonNumberFlexible(Json::Get(item, S("lotSz")), 0.0);
+                const f64 tickSz = ParseJsonNumberFlexible(Json::Get(item, S("tickSz")), 0.0);
+                const f64 lotRaw = ParseJsonNumberFlexible(Json::Get(item, S("lotSz")), 0.0);
                 f64 ctVal = 1.0;
 
                 if (isSwap)
@@ -279,71 +323,76 @@ namespace Trade::Bridge::Detail
                     const SChar* settleCcy = Json::AsString(Json::Get(item, S("settleCcy")));
                     if (SStr_CompareIgnoreCaseAscii(ctType, S("linear")) != 0 || SStr_CompareIgnoreCaseAscii(settleCcy, S("USDT")) != 0)
                         continue;
-
-                    const SChar* ctValCcy = Json::AsString(Json::Get(item, S("ctValCcy")));
-                    if (ctValCcy && ctValCcy[0])
-                        SStr_Copy(baseCcy, ctValCcy);
-                    else
-                        ExtractBaseBeforeDash(instId, baseCcy, 16);
-                    SStr_Copy(quoteCcy, S("USDT"));
-
                     ctVal = ParseJsonNumberFlexible(Json::Get(item, S("ctVal")), 1.0);
                     if (ctVal <= 0.0) ctVal = 1.0;
                 }
-                else
+                else if (SStr_CompareIgnoreCaseAscii(Json::AsString(Json::Get(item, S("quoteCcy"))), S("USDT")) != 0)
                 {
-                    const SChar* bCcy = Json::AsString(Json::Get(item, S("baseCcy")));
-                    const SChar* qCcy = Json::AsString(Json::Get(item, S("quoteCcy")));
-                    if (SStr_CompareIgnoreCaseAscii(qCcy, S("USDT")) != 0) continue;
-                    if (bCcy && bCcy[0])
-                        SStr_Copy(baseCcy, bCcy);
-                    else
-                        ExtractBaseBeforeDash(instId, baseCcy, 16);
-                    SStr_Copy(quoteCcy, S("USDT"));
-                    ctVal = 1.0;
+                    continue;
                 }
+
+                const SChar* rawBase = Json::AsString(Json::Get(item, isSwap ? S("ctValCcy") : S("baseCcy")));
+                if (rawBase && rawBase[0])
+                    SStr_Copy(baseCcy, rawBase);
+                else
+                    ExtractBaseBeforeDash(instId, baseCcy, 16);
+                SStr_Copy(quoteCcy, S("USDT"));
 
                 if (!baseCcy[0] || tickSz <= 0.0) continue;
                 const f64 lotBase = (lotRaw > 0.0 ? lotRaw : 1.0) * ctVal;
 
-                // Also refine precision & category on active watchlist instruments if present
+                f64 minRaw = 0.0;
+                const bool hasMinSz = TryParseJsonNumberFlexible(Json::Get(item, S("minSz")), &minRaw) && minRaw > 0.0;
+                const f64 minOrderBase = hasMinSz ? MaxF64(lotBase, minRaw * ctVal) : lotBase;
+
+                f64 maxLever = 1.0;
+                if (isSwap)
+                {
+                    f64 rawLever = 0.0;
+                    maxLever = (TryParseJsonNumberFlexible(Json::Get(item, S("lever")), &rawLever) && rawLever > 0.0)
+                                   ? MinF64(100.0, MaxF64(1.0, rawLever))
+                                   : 20.0;
+                }
+
                 const i32 activeIdx = FindInstrumentIndex(eng, instId);
                 if (activeIdx >= 0)
                 {
-                    eng->Instruments[activeIdx].Category = category;
-                    eng->Instruments[activeIdx].TickSize = tickSz;
-                    eng->Instruments[activeIdx].ContractVal = ctVal;
-                    if (lotBase > 0.0) eng->Instruments[activeIdx].LotSize = lotBase;
+                    InstrumentSpec& active = eng->Instruments[activeIdx];
+                    active.Category = category;
+                    active.TickSize = tickSz;
+                    active.ContractVal = ctVal;
+                    if (lotBase > 0.0) active.LotSize = lotBase;
+                    active.MinOrderQty = minOrderBase;
+                    active.MaxLeverage = maxLever;
                 }
 
+                CatalogInstrument* dstCat = nullptr;
                 const i32 existingCat = FindCatalogIndex(eng, instId);
                 if (existingCat >= 0)
                 {
-                    CatalogInstrument& c = eng->Catalog[existingCat];
-                    SStr_Copy(c.BaseCcy, baseCcy);
-                    SStr_Copy(c.QuoteCcy, quoteCcy);
-                    c.Type = isSwap ? InstType::Swap : InstType::Spot;
-                    c.Category = category;
-                    c.TickSize = tickSz;
-                    c.LotSize = lotBase;
-                    c.ContractVal = ctVal;
+                    dstCat = &eng->Catalog[existingCat];
                 }
                 else if (eng->CatalogCount < MaxCatalogItems)
                 {
-                    CatalogInstrument& c = eng->Catalog[eng->CatalogCount++];
-                    c = {};
-                    SStr_Copy(c.InstId, instId);
-                    SStr_Copy(c.BaseCcy, baseCcy);
-                    SStr_Copy(c.QuoteCcy, quoteCcy);
-                    c.Type = isSwap ? InstType::Swap : InstType::Spot;
-                    c.Category = category;
-                    c.TickSize = tickSz;
-                    c.LotSize = lotBase;
-                    c.ContractVal = ctVal;
+                    dstCat = &eng->Catalog[eng->CatalogCount++];
+                    *dstCat = {};
+                    SStr_Copy(dstCat->InstId, instId);
+                }
+
+                if (dstCat)
+                {
+                    SStr_Copy(dstCat->BaseCcy, baseCcy);
+                    SStr_Copy(dstCat->QuoteCcy, quoteCcy);
+                    dstCat->Type = isSwap ? InstType::Swap : InstType::Spot;
+                    dstCat->Category = category;
+                    dstCat->TickSize = tickSz;
+                    dstCat->LotSize = lotBase;
+                    dstCat->ContractVal = ctVal;
+                    dstCat->MinOrderQty = minOrderBase;
+                    dstCat->MaxLeverage = maxLever;
                 }
             }
 
-            // Enrich LastPrice / Change24hPct / VolUsd24h for newly inserted catalog instruments
             StartTickerPoll(isSwap);
         }
 
@@ -371,30 +420,18 @@ namespace Trade::Bridge::Detail
 
     void RestShutdown()
     {
-        if (g_hist && g_hist->ReqId != Http::InvalidRequestId)
-        {
-            Http::Cancel(g_hist->ReqId);
-            g_hist->ReqId = Http::InvalidRequestId;
-        }
-
+        if (g_hist) CancelHttpReqSlot(&g_hist->ReqId);
         if (g_mkt)
         {
-            if (g_mkt->TickerSwapReq != Http::InvalidRequestId) Http::Cancel(g_mkt->TickerSwapReq);
-            if (g_mkt->TickerSpotReq != Http::InvalidRequestId) Http::Cancel(g_mkt->TickerSpotReq);
-            if (g_mkt->BookReq != Http::InvalidRequestId) Http::Cancel(g_mkt->BookReq);
-            if (g_mkt->CandleReq != Http::InvalidRequestId) Http::Cancel(g_mkt->CandleReq);
-            if (g_mkt->FundingReq != Http::InvalidRequestId) Http::Cancel(g_mkt->FundingReq);
-            if (g_mkt->OpenInterestReq != Http::InvalidRequestId) Http::Cancel(g_mkt->OpenInterestReq);
-            if (g_mkt->CatalogSwapReq != Http::InvalidRequestId) Http::Cancel(g_mkt->CatalogSwapReq);
-            if (g_mkt->CatalogSpotReq != Http::InvalidRequestId) Http::Cancel(g_mkt->CatalogSpotReq);
-            g_mkt->TickerSwapReq = Http::InvalidRequestId;
-            g_mkt->TickerSpotReq = Http::InvalidRequestId;
-            g_mkt->BookReq = Http::InvalidRequestId;
-            g_mkt->CandleReq = Http::InvalidRequestId;
-            g_mkt->FundingReq = Http::InvalidRequestId;
-            g_mkt->OpenInterestReq = Http::InvalidRequestId;
-            g_mkt->CatalogSwapReq = Http::InvalidRequestId;
-            g_mkt->CatalogSpotReq = Http::InvalidRequestId;
+            CancelHttpReqSlot(&g_mkt->TickerSwapReq);
+            CancelHttpReqSlot(&g_mkt->TickerSpotReq);
+            CancelHttpReqSlot(&g_mkt->BookReq);
+            CancelHttpReqSlot(&g_mkt->TradesReq);
+            CancelHttpReqSlot(&g_mkt->CandleReq);
+            CancelHttpReqSlot(&g_mkt->FundingReq);
+            CancelHttpReqSlot(&g_mkt->OpenInterestReq);
+            CancelHttpReqSlot(&g_mkt->CatalogSwapReq);
+            CancelHttpReqSlot(&g_mkt->CatalogSpotReq);
         }
     }
 
@@ -448,35 +485,16 @@ namespace Trade::Bridge::Detail
             if (high24 > 0.0) s.High24h = high24;
             if (low24 > 0.0) s.Low24h = low24;
 
-            // OKX v5 units:
-            // SPOT: vol24h = base qty, volCcy24h = quote (USDT) turnover
-            // SWAP: vol24h = contracts, volCcy24h = base qty (ctValCcy)
             const f64 px = s.LastPrice > 0.0 ? s.LastPrice : last;
-            if (isSwap)
-            {
-                const f64 ctVal = s.ContractVal > 0.0 ? s.ContractVal : 1.0;
-                const f64 baseVol = volCcy24Raw > 0.0 ? volCcy24Raw : (vol24Raw * ctVal);
-                if (baseVol > 0.0)
-                {
-                    s.VolBase24h = baseVol;
-                    if (px > 0.0) s.VolUsd24h = baseVol * px;
-                }
-            }
-            else
-            {
-                if (vol24Raw > 0.0) s.VolBase24h = vol24Raw;
-                if (volCcy24Raw > 0.0)
-                    s.VolUsd24h = volCcy24Raw;
-                else if (vol24Raw > 0.0 && px > 0.0)
-                    s.VolUsd24h = vol24Raw * px;
-
-                if (last > 0.0) s.IndexPrice = last;
-            }
-
+            const f64 ctVal = isSwap ? (s.ContractVal > 0.0 ? s.ContractVal : 1.0) : 1.0;
+            const f64 baseVol = isSwap ? (volCcy24Raw > 0.0 ? volCcy24Raw : (vol24Raw * ctVal)) : vol24Raw;
+            const f64 usdVol = (!isSwap && volCcy24Raw > 0.0) ? volCcy24Raw : ((baseVol > 0.0 && px > 0.0) ? (baseVol * px) : 0.0);
+            if (baseVol > 0.0) s.VolBase24h = baseVol;
+            if (usdVol > 0.0) s.VolUsd24h = usdVol;
+            if (!isSwap && last > 0.0) s.IndexPrice = last;
             if ((u32)idx != eng->SelectedInstrument) SynthesizeOrderBookFromPrice(eng, (u32)idx);
         }
 
-        // Enrich SWAP IndexPrice fallback from <Base>-USDT SPOT ticker if IndexPrice not yet set
         if (!isSwapHint && last > 0.0)
         {
             for (u32 i = 0; i < eng->InstrumentCount; i++)
@@ -489,29 +507,79 @@ namespace Trade::Bridge::Detail
             }
         }
 
-        // Enrich public CatalogInstrument entry if present
         const i32 cIdx = FindCatalogIndex(eng, instId);
         if (cIdx >= 0)
         {
             CatalogInstrument& c = eng->Catalog[cIdx];
             if (last > 0.0) c.LastPrice = last;
             if (open24 > 0.0 && c.LastPrice > 0.0) c.Change24hPct = ((c.LastPrice - open24) / open24) * 100.0;
-
             const f64 px = c.LastPrice > 0.0 ? c.LastPrice : last;
-            if (c.Type == InstType::Swap)
-            {
-                const f64 ctVal = c.ContractVal > 0.0 ? c.ContractVal : 1.0;
-                const f64 baseVol = volCcy24Raw > 0.0 ? volCcy24Raw : (vol24Raw * ctVal);
-                if (baseVol > 0.0 && px > 0.0) c.VolUsd24h = baseVol * px;
-            }
-            else
-            {
-                if (volCcy24Raw > 0.0)
-                    c.VolUsd24h = volCcy24Raw;
-                else if (vol24Raw > 0.0 && px > 0.0)
-                    c.VolUsd24h = vol24Raw * px;
-            }
+            const bool cSwap = (c.Type == InstType::Swap);
+            const f64 ctVal = cSwap ? (c.ContractVal > 0.0 ? c.ContractVal : 1.0) : 1.0;
+            const f64 baseVol = cSwap ? (volCcy24Raw > 0.0 ? volCcy24Raw : (vol24Raw * ctVal)) : vol24Raw;
+            const f64 usdVol = (!cSwap && volCcy24Raw > 0.0) ? volCcy24Raw : ((baseVol > 0.0 && px > 0.0) ? (baseVol * px) : 0.0);
+            if (usdVol > 0.0) c.VolUsd24h = usdVol;
         }
+    }
+
+    void ApplyRawBookToEngine(EngineState* eng, u32 instIdx, const f64* askPx, const f64* askRawSz, u32 askCount, const f64* bidPx,
+                              const f64* bidRawSz, u32 bidCount, u64 updatedMs, bool updateLastFromMid)
+    {
+        if (!eng || instIdx >= eng->InstrumentCount) return;
+        OrderBookSnapshot& book = eng->Books[instIdx];
+        const InstrumentSpec& spec = eng->Instruments[instIdx];
+        const f64 ctFactor = (spec.Type == InstType::Swap) ? (spec.ContractVal > 0.0 ? spec.ContractVal : 1.0) : 1.0;
+
+        book.AskCount = 0;
+        f64 cumAsk = 0.0;
+        for (u32 i = 0; i < askCount && book.AskCount < MaxBookLevels; i++)
+        {
+            if (askPx[i] <= 0.0 || askRawSz[i] <= 0.0) continue;
+            const f64 sz = askRawSz[i] * ctFactor;
+            cumAsk += sz;
+            book.Asks[book.AskCount++] = {askPx[i], sz, cumAsk};
+        }
+
+        book.BidCount = 0;
+        f64 cumBid = 0.0;
+        for (u32 i = 0; i < bidCount && book.BidCount < MaxBookLevels; i++)
+        {
+            if (bidPx[i] <= 0.0 || bidRawSz[i] <= 0.0) continue;
+            const f64 sz = bidRawSz[i] * ctFactor;
+            cumBid += sz;
+            book.Bids[book.BidCount++] = {bidPx[i], sz, cumBid};
+        }
+
+        FinalizeOrderBookMetrics(eng, instIdx, updatedMs, updateLastFromMid);
+    }
+
+    void ApplyLiveTradeToEngine(EngineState* eng, u32 instIdx, f64 price, f64 rawSize, OrderSide side, u64 tsMs, u64 tradeId, bool fromWs)
+    {
+        if (!eng || instIdx >= eng->InstrumentCount || price <= 0.0 || rawSize <= 0.0) return;
+
+        if (g_mkt)
+        {
+            if (!g_mkt->HasLiveTrades[instIdx])
+            {
+                eng->RecentTradeCounts[instIdx] = 0;
+                g_mkt->HasLiveTrades[instIdx] = true;
+            }
+            else if (tradeId > 0 && g_mkt->LastTradeId[instIdx] > 0)
+            {
+                if (tradeId <= g_mkt->LastTradeId[instIdx]) return;
+            }
+            else if (tsMs > 0 && g_mkt->LastTradeTsMs[instIdx] > 0)
+            {
+                if (fromWs ? (tsMs < g_mkt->LastTradeTsMs[instIdx]) : (tsMs <= g_mkt->LastTradeTsMs[instIdx])) return;
+            }
+
+            if (tradeId > g_mkt->LastTradeId[instIdx]) g_mkt->LastTradeId[instIdx] = tradeId;
+            if (tsMs > g_mkt->LastTradeTsMs[instIdx]) g_mkt->LastTradeTsMs[instIdx] = tsMs;
+        }
+
+        const InstrumentSpec& s = eng->Instruments[instIdx];
+        const f64 ctFactor = (s.Type == InstType::Swap) ? (s.ContractVal > 0.0 ? s.ContractVal : 1.0) : 1.0;
+        PushRecentMarketTrade(eng, instIdx, price, rawSize * ctFactor, side, tsMs);
     }
 
     void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid)
@@ -576,82 +644,43 @@ namespace Trade::Bridge::Detail
             StartTickerPoll(false);
         }
 
-        if (g_mkt->BookReq != Http::InvalidRequestId && SStr_CompareIgnoreCaseAscii(g_mkt->BookReqInstId, spec.InstId) != 0)
-        {
-            Http::Cancel(g_mkt->BookReq);
-            g_mkt->BookReq = Http::InvalidRequestId;
-        }
+        SChar bookUrl[192];
+        SStr_Format(bookUrl, S("https://www.okx.com/api/v5/market/books?instId=%s&sz=12"), spec.InstId);
+        StartScopedInstGet(&g_mkt->BookReq, g_mkt->BookReqInstId, spec.InstId, bookUrl, OnOrderBookResponse);
 
-        if (g_mkt->BookReq == Http::InvalidRequestId)
+        if (g_mkt->TradesReq != Http::InvalidRequestId && SStr_CompareIgnoreCaseAscii(g_mkt->TradesReqInstId, spec.InstId) != 0)
+            CancelHttpReqSlot(&g_mkt->TradesReq);
+        if (includeCandles || !IsWebSocketConnected() || !g_mkt->HasLiveTrades[instIdx])
         {
-            SStr_Copy(g_mkt->BookReqInstId, spec.InstId);
-            SChar url[192];
-            // Align REST orderbook sz=5 with WS books5 (5 levels) so selection never flashes 10 -> 5 rows
-            SStr_Format(url, S("https://www.okx.com/api/v5/market/books?instId=%s&sz=5"), spec.InstId);
-            Http::Request req = {};
-            req.Method = Http::Method::Get;
-            req.Url = url;
-            req.ResponseCallback = OnOrderBookResponse;
-            req.UserData = g_mkt;
-            g_mkt->BookReq = Http::Start(req);
+            SChar tradesUrl[192];
+            SStr_Format(tradesUrl, S("https://www.okx.com/api/v5/market/trades?instId=%s&limit=32"), spec.InstId);
+            StartScopedInstGet(&g_mkt->TradesReq, g_mkt->TradesReqInstId, spec.InstId, tradesUrl, OnTradesResponse);
         }
 
         if (includeCandles) StartCandleSnapshotRequest(g_mkt, eng, spec);
 
-        // Enrich SWAP funding-rate & open-interest on first selection or when WS is disconnected
         if (spec.Type == InstType::Swap && (!IsWebSocketConnected() || !g_mkt->HasLiveSwapAux[instIdx]))
         {
-            if (g_mkt->FundingReq != Http::InvalidRequestId && SStr_CompareIgnoreCaseAscii(g_mkt->FundingReqInstId, spec.InstId) != 0)
-            {
-                Http::Cancel(g_mkt->FundingReq);
-                g_mkt->FundingReq = Http::InvalidRequestId;
-            }
-            if (g_mkt->FundingReq == Http::InvalidRequestId)
-            {
-                SStr_Copy(g_mkt->FundingReqInstId, spec.InstId);
-                SChar url[192];
-                SStr_Format(url, S("https://www.okx.com/api/v5/public/funding-rate?instId=%s"), spec.InstId);
-                Http::Request req = {};
-                req.Method = Http::Method::Get;
-                req.Url = url;
-                req.ResponseCallback = OnFundingRateResponse;
-                req.UserData = g_mkt;
-                g_mkt->FundingReq = Http::Start(req);
-            }
+            SChar fundUrl[192];
+            SStr_Format(fundUrl, S("https://www.okx.com/api/v5/public/funding-rate?instId=%s"), spec.InstId);
+            StartScopedInstGet(&g_mkt->FundingReq, g_mkt->FundingReqInstId, spec.InstId, fundUrl, OnFundingRateResponse);
 
-            if (g_mkt->OpenInterestReq != Http::InvalidRequestId && SStr_CompareIgnoreCaseAscii(g_mkt->OiReqInstId, spec.InstId) != 0)
-            {
-                Http::Cancel(g_mkt->OpenInterestReq);
-                g_mkt->OpenInterestReq = Http::InvalidRequestId;
-            }
-            if (g_mkt->OpenInterestReq == Http::InvalidRequestId)
-            {
-                SStr_Copy(g_mkt->OiReqInstId, spec.InstId);
-                SChar url[192];
-                SStr_Format(url, S("https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=%s"), spec.InstId);
-                Http::Request req = {};
-                req.Method = Http::Method::Get;
-                req.Url = url;
-                req.ResponseCallback = OnOpenInterestResponse;
-                req.UserData = g_mkt;
-                g_mkt->OpenInterestReq = Http::Start(req);
-            }
+            SChar oiUrl[192];
+            SStr_Format(oiUrl, S("https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=%s"), spec.InstId);
+            StartScopedInstGet(&g_mkt->OpenInterestReq, g_mkt->OiReqInstId, spec.InstId, oiUrl, OnOpenInterestResponse);
         }
     }
 
     bool RestIsMarketPollInFlight()
     {
         return g_mkt && (g_mkt->TickerSwapReq != Http::InvalidRequestId || g_mkt->TickerSpotReq != Http::InvalidRequestId ||
-                         g_mkt->BookReq != Http::InvalidRequestId || g_mkt->CandleReq != Http::InvalidRequestId);
+                         g_mkt->BookReq != Http::InvalidRequestId || g_mkt->TradesReq != Http::InvalidRequestId ||
+                         g_mkt->CandleReq != Http::InvalidRequestId);
     }
 
     void RestOnBarChanged(EngineState* eng)
     {
-        if (g_hist && g_hist->ReqId != Http::InvalidRequestId)
-        {
-            Http::Cancel(g_hist->ReqId);
-            g_hist->ReqId = Http::InvalidRequestId;
-        }
+        if (g_hist) CancelHttpReqSlot(&g_hist->ReqId);
         if (g_mkt && eng)
         {
             for (u32 i = 0; i < MaxInstruments; i++)

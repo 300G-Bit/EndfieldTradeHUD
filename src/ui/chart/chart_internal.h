@@ -9,8 +9,8 @@ namespace Trade::Charts::Internal
 {
     inline constexpr f32 kMinVisibleBarsF = 16.0f;
     inline constexpr f32 kMaxVisibleBarsF = 640.0f;
-    inline constexpr u32 kMaxInlineButtons = 24;
-    inline constexpr u32 kMaxDraggableLines = 32;
+    inline constexpr u32 kMaxInlineButtons = 64;
+    inline constexpr u32 kMaxDraggableLines = 64;
 
     struct ScratchScope
     {
@@ -62,7 +62,11 @@ namespace Trade::Charts::Internal
         ClearDraftSl,
         SpawnDraftTp,
         SpawnDraftSl,
-        CancelOpenOrder
+        CancelOpenOrder,
+        SpawnPositionTp,
+        SpawnPositionSl,
+        ClearPositionTp,
+        ClearPositionSl
     };
 
     struct InlineBtnHit

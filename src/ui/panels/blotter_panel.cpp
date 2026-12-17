@@ -14,12 +14,27 @@ namespace Trade::Panels
         f64 LookupTickForSymbol(const Trade::EngineState& eng, const SChar* instId)
         {
             const i32 idx = Trade::FindInstrumentIndex(&eng, instId);
-            return (idx >= 0 && eng.Instruments[(u32)idx].TickSize > 0.0) ? eng.Instruments[(u32)idx].TickSize : 0.0;
+            return (idx >= 0 && eng.Instruments[(u32)idx].TickSize > 0.0) ? eng.Instruments[(u32)idx].TickSize : 0.01;
+        }
+
+        void FormatSyncAgeTag(SChar* outBuf, u32 cap, Trade::UiLang lang, u64 lastSyncSec, u64 nowSec)
+        {
+            if (!outBuf || cap == 0) return;
+            if (lastSyncSec == 0)
+            {
+                SStr_Copy(outBuf, cap, Trade::Tr(lang, S("未同步"), S("UNSYNCED")));
+                return;
+            }
+            const u64 age = (nowSec >= lastSyncSec) ? (nowSec - lastSyncSec) : 0;
+            if (age < 60)
+                SStr_Format(outBuf, cap, Trade::IsZh(lang) ? S("同步于 %llus 前") : S("SYNCED %llus AGO"), (unsigned long long)age);
+            else
+                SStr_Format(outBuf, cap, Trade::IsZh(lang) ? S("同步于 %llum 前") : S("SYNCED %llum AGO"), (unsigned long long)(age / 60));
         }
     } // namespace
 
     // =========================================================================
-    // Lower Blotter Panel: Sim (Positions / Orders / Fills) or Live (Positions / Assets)
+    // Lower Blotter Panel: Sim (Positions / Orders / Fills / Analytics) or Live (Positions / Assets)
     // =========================================================================
     void BuildBlotterPanel(AppState* state)
     {
@@ -27,9 +42,11 @@ namespace Trade::Panels
         const bool isLive = (state->Engine.Mode == Trade::TradingMode::Live);
         const Trade::PaperLedger& ledger = Trade::ActiveLedger(&state->Engine);
         const Trade::OkxRealSnapshot& live = state->Engine.RealOkx;
+        const Trade::InstrumentSpec& activeInst = Trade::ActiveInstrument(&state->Engine);
+        const u64 nowSec = NowSeconds();
 
         if (isLive && state->BlotterTab > 1) state->BlotterTab = 0;
-        if (!isLive && state->BlotterTab > 2) state->BlotterTab = 0;
+        if (!isLive && state->BlotterTab > 3) state->BlotterTab = 0;
 
         UI::BeginContainer(S("blotter_panel"), UI::ElementOptions{}
                                                    .Width(UI::SizeFill())
@@ -54,8 +71,9 @@ namespace Trade::Panels
                     if (BuildToolbarPill(S("tab_live_assets"), t1, state->BlotterTab == 1, true, 24, 10, 11)) state->BlotterTab = 1;
 
                     const bool compactNote = state->Engine.Prefs.ShowRightOrderRail || (UI::GetWindowSize().Width < 1560);
-                    SChar noteBuf[96];
-                    const SChar* tabNote = live.StatusNote;
+                    SChar ageTag[40], noteBuf[128];
+                    FormatSyncAgeTag(ageTag, 40, lang, live.LastSyncEpochSec, nowSec);
+                    const SChar* tabNote = nullptr;
                     if (!live.Synced)
                     {
                         tabNote = live.OAuthLoginPending ? Trade::Tr(lang, S("OKX: 等待授权"), S("OKX: AWAITING AUTH"))
@@ -63,8 +81,13 @@ namespace Trade::Panels
                     }
                     else if (compactNote)
                     {
-                        SStr_Format(noteBuf, Trade::IsZh(lang) ? S("OKX 已连接 · %.2f USDT") : S("OKX SYNCED · %.2f USDT"),
-                                    live.TotalValuationUsdt);
+                        SStr_Format(noteBuf, S("OKX · %s"), ageTag);
+                        tabNote = noteBuf;
+                    }
+                    else
+                    {
+                        SStr_Format(noteBuf, Trade::IsZh(lang) ? S("OKX 只读 · 净值 %.2f USDT · %s") : S("OKX RO · NET %.2f USDT · %s"),
+                                    live.TotalValuationUsdt, ageTag);
                         tabNote = noteBuf;
                     }
 
@@ -73,6 +96,7 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .FlexShrink(0)
                                  .FontSize(10)
+                                 .TabularNums(true)
                                  .FontFamily(Endfield::FontForText(tabNote, true))
                                  .FontColor(Endfield::SteelText())
                                  .TextWrap(UI::TextWrap::NoWrap));
@@ -96,9 +120,26 @@ namespace Trade::Panels
                     I18n::FormatTabOrders(t1, 40, lang, ledger.OpenOrderCount);
                     I18n::FormatTabFills(t2, 40, lang, ledger.FillCount);
 
-                    if (BuildToolbarPill(S("tab_positions"), t0, state->BlotterTab == 0, false, 24, 10, 11)) state->BlotterTab = 0;
-                    if (BuildToolbarPill(S("tab_orders"), t1, state->BlotterTab == 1, false, 24, 10, 11)) state->BlotterTab = 1;
-                    if (BuildToolbarPill(S("tab_fills"), t2, state->BlotterTab == 2, false, 24, 10, 11)) state->BlotterTab = 2;
+                    if (BuildToolbarPill(S("tab_positions"), t0, state->BlotterTab == 0, false, 24, 8, 11)) state->BlotterTab = 0;
+                    if (BuildToolbarPill(S("tab_orders"), t1, state->BlotterTab == 1, false, 24, 8, 11)) state->BlotterTab = 1;
+                    if (BuildToolbarPill(S("tab_fills"), t2, state->BlotterTab == 2, false, 24, 8, 11)) state->BlotterTab = 2;
+                    if (BuildToolbarPill(S("tab_analytics"), Trade::Tr(lang, S("盈亏分析"), S("ANALYTICS")), state->BlotterTab == 3, false,
+                                         24, 8, 11))
+                    {
+                        state->BlotterTab = 3;
+                    }
+
+                    if (ledger.OpenOrderCount > 0)
+                    {
+                        UI::MakeElement(S("sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(4)).Height(UI::SizePixels(1)));
+                        if (UI::Button::Build(S("btn_cancel_all_orders"), FrameText(Trade::Tr(lang, S("全部撤单"), S("CANCEL ALL"))),
+                                              UI::Button::Options{}.FlexShrink(0).Small().Secondary().KeyboardFocusable(false))
+                                .Activated())
+                        {
+                            state->EditingAmendOrderId = 0;
+                            Trade::CancelAllSimOrders(&state->Engine);
+                        }
+                    }
                 }
             }
             UI::EndContainer();
@@ -118,133 +159,17 @@ namespace Trade::Panels
             {
                 if (isLive)
                 {
-                    if (!live.Synced)
-                    {
-                        UI::BeginContainer(S("live_empty_row"), UI::ElementOptions{}
-                                                                    .Width(UI::SizeFill())
-                                                                    .Padding(UI::Padding(6, 8))
-                                                                    .Row()
-                                                                    .AlignItems(UI::AlignItems::Center)
-                                                                    .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                    .Gap(10));
-                        {
-                            const SChar* hintTxt = I18n::EmptyLiveAccountHint(lang);
-                            UI::Text(S("live_hint"), FrameText(hintTxt),
-                                     UI::TextOptions{}
-                                         .FlexShrink(1)
-                                         .MinWidth(UI::SizePixels(0))
-                                         .FontSize(11)
-                                         .FontFamily(Endfield::FontForText(hintTxt, true))
-                                         .FontColor(Endfield::CyanInk())
-                                         .TextWrap(UI::TextWrap::Wrap));
-                            if (UI::Button::Build(S("btn_blotter_open_live_settings"),
-                                                  FrameText(Trade::Tr(lang, S("前往配置 OKX"), S("Configure OKX"))),
-                                                  UI::Button::Options{}.FlexShrink(0).Small().Outline().KeyboardFocusable(false).Leading(
-                                                      UI::Button::Affix{}.Icon(Icons::Id::Settings)))
-                                    .Activated())
-                            {
-                                state->Engine.Confirm.Active = false;
-                                state->SimCapitalDraft = state->Engine.Prefs.SimInitialUsdt;
-                                ResetNumberFieldState(state->SimCapitalField);
-                                state->SettingsTab = 2;
-                                state->SettingsOpen = true;
-                            }
-                        }
-                        UI::EndContainer();
-                    }
-                    else if (state->BlotterTab == 0)
-                    {
-                        if (live.PositionCount == 0)
-                        {
-                            const SChar* emptyTxt = Trade::Tr(lang, S("[ 当前无实盘合约持仓 ]"), S("[ NO LIVE POSITIONS ]"));
-                            UI::Text(S("empty_live_pos"), FrameText(emptyTxt),
-                                     UI::TextOptions{}
-                                         .FontSize(11)
-                                         .FontFamily(Endfield::FontForText(emptyTxt, true))
-                                         .FontColor(Endfield::SteelText()));
-                        }
-                        for (u32 i = 0; i < live.PositionCount; i++)
-                        {
-                            const Trade::RealPositionItem& rp = live.Positions[i];
-                            SChar rowId[32], line[200], upnl[32];
-                            SStr_Format(rowId, S("live_pos_%u"), i);
-                            I18n::FormatRealPositionRow(line, 200, lang, rp.InstId, rp.Side, rp.Leverage, rp.Quantity, rp.AvgEntry,
-                                                        rp.MarkPrice);
-                            Trade::FormatSignedUsdt(upnl, 32, rp.UnrealizedPnl);
-
-                            UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                             .Width(UI::SizeFill())
-                                                                             .Padding(UI::Padding(5, 10))
-                                                                             .Row()
-                                                                             .AlignItems(UI::AlignItems::Center)
-                                                                             .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                             .Gap(8)
-                                                                             .BackgroundColor(Endfield::PanelBg())
-                                                                             .Border(UI::Border(1, 1, 1, 3))
-                                                                             .BorderColor(Endfield::Tokens::Yellow));
-                            {
-                                UI::Text(S("txt"), FrameText(line),
-                                         UI::TextOptions{}
-                                             .FlexShrink(1)
-                                             .MinWidth(UI::SizePixels(0))
-                                             .FontSize(11)
-                                             .FontFamily(Endfield::FontForText(line, true))
-                                             .FontColor(Endfield::BodyText())
-                                             .TextWrap(UI::TextWrap::Wrap));
-                                UI::Text(S("upl"), FrameText(upnl),
-                                         UI::TextOptions{}
-                                             .FlexShrink(0)
-                                             .FontSize(11)
-                                             .Bold()
-                                             .FontFamily(Endfield::MonoFontFamily())
-                                             .FontColor(rp.UnrealizedPnl >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk()));
-                            }
-                            UI::EndContainer();
-                        }
-                    }
-                    else
-                    {
-                        for (u32 i = 0; i < live.BalanceCount; i++)
-                        {
-                            const Trade::RealAssetItem& b = live.Balances[i];
-                            SChar rowId[32], line[200];
-                            SStr_Format(rowId, S("live_bal_%u"), i);
-                            I18n::FormatRealBalanceRow(line, 200, lang, b.Ccy, b.TotalBal, b.AvailBal, b.FrozenBal);
-
-                            UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                             .Width(UI::SizeFill())
-                                                                             .Padding(UI::Padding(5, 10))
-                                                                             .Row()
-                                                                             .AlignItems(UI::AlignItems::Center)
-                                                                             .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                             .Gap(8)
-                                                                             .BackgroundColor(Endfield::PanelBg())
-                                                                             .Border(UI::Border(1, 1, 1, 3))
-                                                                             .BorderColor(Endfield::Tokens::Cyan));
-                            {
-                                UI::Text(S("txt"), FrameText(line),
-                                         UI::TextOptions{}
-                                             .FlexShrink(1)
-                                             .MinWidth(UI::SizePixels(0))
-                                             .FontSize(11)
-                                             .FontFamily(Endfield::FontForText(line, true))
-                                             .FontColor(Endfield::BodyText())
-                                             .TextWrap(UI::TextWrap::Wrap));
-                                SChar usdTxt[32];
-                                SStr_Format(usdTxt, S("~%.2f USD"), b.UsdValue);
-                                UI::Text(S("usd"), FrameText(usdTxt),
-                                         UI::TextOptions{}
-                                             .FlexShrink(0)
-                                             .FontSize(11)
-                                             .FontFamily(Endfield::MonoFontFamily())
-                                             .FontColor(Endfield::CyanInk()));
-                            }
-                            UI::EndContainer();
-                        }
-                    }
+                    BuildBlotterLiveBody(state);
                 }
                 else if (state->BlotterTab == 0)
                 {
+                    bool editingPosFound = false;
+                    for (u32 i = 0; i < ledger.PositionCount; i++)
+                    {
+                        if (ledger.Positions[i].Id == state->EditingTpSlPosId) editingPosFound = true;
+                    }
+                    if (!editingPosFound) state->EditingTpSlPosId = 0;
+
                     if (ledger.PositionCount == 0)
                     {
                         const SChar* emptyTxt = I18n::EmptyPositions(lang);
@@ -255,12 +180,22 @@ namespace Trade::Panels
                                      .FontColor(Endfield::SteelText()));
                     }
                     u64 pendingClosePosId = 0;
+                    u64 pendingHalfClosePosId = 0;
+                    u64 pendingSaveTpSlPosId = 0;
+                    u64 pendingClearTpSlPosId = 0;
+                    bool pendingSaveInvalid = false;
+                    bool pendingSaveLong = true;
+                    i32 pendingFocusPosInst = -1;
+
                     for (u32 i = 0; i < ledger.PositionCount; i++)
                     {
                         const Trade::PaperPosition p = ledger.Positions[i];
                         const bool isLong = (p.Type == Trade::InstType::Spot || p.Side == Trade::PosSide::Long);
-                        SChar rowId[32], closeId[32], infoLine[220], pnlLine[80];
+                        SChar rowId[32], focusId[32], tpslBtnId[32], halfId[32], closeId[32], infoLine[220], pnlLine[80];
                         SStr_Format(rowId, S("pos_row_%u"), i);
+                        SStr_Format(focusId, S("focus_pos_%u"), i);
+                        SStr_Format(tpslBtnId, S("pos_tpsl_%u"), i);
+                        SStr_Format(halfId, S("close_half_%u"), i);
                         SStr_Format(closeId, S("close_pos_%u"), i);
 
                         const f64 pTick = LookupTickForSymbol(state->Engine, p.InstId);
@@ -309,19 +244,56 @@ namespace Trade::Panels
                                          .FlexShrink(1)
                                          .MinWidth(UI::SizePixels(0))
                                          .FontSize(11)
+                                         .TabularNums(true)
                                          .FontFamily(Endfield::FontForText(infoLine, true))
                                          .FontColor(Endfield::BodyText())
                                          .TextWrap(UI::TextWrap::Wrap));
 
                             UI::BeginContainer(S("rhs"),
-                                               UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(8));
+                                               UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(5));
                             {
                                 UI::Text(S("pnl"), FrameText(pnlLine),
                                          UI::TextOptions{}
                                              .FontSize(11)
                                              .Bold()
+                                             .TabularNums(true)
                                              .FontFamily(Endfield::MonoFontFamily())
                                              .FontColor(p.UnrealizedPnl >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk()));
+
+                                const i32 pInstIdx = Trade::FindInstrumentIndex(&state->Engine, p.InstId);
+                                if (pInstIdx >= 0 && SStr_Compare(p.InstId, activeInst.InstId) != 0)
+                                {
+                                    if (BuildToolbarPill(UI::CopyFrameText(focusId), Trade::Tr(lang, S("定位"), S("FOCUS")), false, true,
+                                                         22, 6, 10))
+                                    {
+                                        pendingFocusPosInst = pInstIdx;
+                                    }
+                                }
+
+                                const bool editingThis = (state->EditingTpSlPosId == p.Id);
+                                if (BuildToolbarPill(UI::CopyFrameText(tpslBtnId), S("TP/SL"), editingThis, true, 22, 6, 10))
+                                {
+                                    if (editingThis)
+                                    {
+                                        state->EditingTpSlPosId = 0;
+                                    }
+                                    else
+                                    {
+                                        state->EditingTpSlPosId = p.Id;
+                                        state->BlotterTpDraft = p.TpPrice;
+                                        state->BlotterSlDraft = p.SlPrice;
+                                        ResetNumberFieldState(state->BlotterTpField);
+                                        ResetNumberFieldState(state->BlotterSlField);
+                                    }
+                                }
+
+                                if (UI::Button::Build(UI::CopyFrameText(halfId), FrameText(S("50%")),
+                                                      UI::Button::Options{}.Small().Secondary().KeyboardFocusable(false))
+                                        .Activated())
+                                {
+                                    pendingHalfClosePosId = p.Id;
+                                }
+
                                 if (UI::Button::Build(UI::CopyFrameText(closeId), FrameText(I18n::MktCloseBtn(lang)),
                                                       UI::Button::Options{}.Small().Danger().KeyboardFocusable(false))
                                         .Activated())
@@ -332,11 +304,141 @@ namespace Trade::Panels
                             UI::EndContainer();
                         }
                         UI::EndContainer();
+
+                        if (state->EditingTpSlPosId == p.Id)
+                        {
+                            const u8 pxDec = PriceDecimalsForTick(pTick);
+                            const f64 tpSlStep = EffectiveNumberFieldStep(pTick * 10.0, pxDec);
+                            const f64 refPx = p.MarkPrice > 0.0 ? p.MarkPrice : p.AvgEntry;
+                            const Trade::OrderSide entrySide = isLong ? Trade::OrderSide::Buy : Trade::OrderSide::Sell;
+                            const bool tpBad = IsTpPriceInvalid(p.Type, entrySide, refPx, state->BlotterTpDraft);
+                            const bool slBad = IsSlPriceInvalid(p.Type, entrySide, refPx, state->BlotterSlDraft);
+
+                            UI::BeginContainer(S("pos_tpsl_editor"), UI::ElementOptions{}
+                                                                         .Width(UI::SizeFill())
+                                                                         .Padding(UI::Padding(5, 10))
+                                                                         .Row()
+                                                                         .FlexWrap(true)
+                                                                         .AlignItems(UI::AlignItems::Center)
+                                                                         .Gap(6, 4)
+                                                                         .BackgroundColor(Endfield::PanelBg())
+                                                                         .Border(UI::Border(1, 1, 1, 2))
+                                                                         .BorderColor(Endfield::Tokens::Cyan));
+                            {
+                                UI::Text(S("tp_l"), FrameText(S("TP")),
+                                         UI::TextOptions{}
+                                             .FontSize(10)
+                                             .Bold()
+                                             .FontFamily(Endfield::MonoFontFamily())
+                                             .FontColor(Endfield::PositiveInk()));
+                                const UI::NumberField::Result tr =
+                                    UI::NumberField::Build(S("blotter_tp_field"), state->BlotterTpField, state->BlotterTpDraft,
+                                                           UI::NumberField::Options{}
+                                                               .Small()
+                                                               .Min(0.0)
+                                                               .Step(tpSlStep)
+                                                               .Decimals(pxDec)
+                                                               .Status(tpBad ? UI::ValidationState::Error : UI::ValidationState::None)
+                                                               .Width(UI::SizePixels(108)));
+                                if (tr.Changed) state->BlotterTpDraft = tr.Value > 0.0 ? Trade::SnapPriceToTick(tr.Value, pTick) : 0.0;
+
+                                if (BuildToolbarPill(S("btn_blotter_tp_preset"), isLong ? S("+1.5%") : S("-1.5%"), false, true, 20, 5, 9) &&
+                                    refPx > 0.0)
+                                {
+                                    state->BlotterTpDraft = Trade::SnapPriceToTick(refPx * (isLong ? 1.015 : 0.985), pTick);
+                                    ResetNumberFieldState(state->BlotterTpField);
+                                }
+
+                                UI::Text(S("sl_l"), FrameText(S("SL")),
+                                         UI::TextOptions{}
+                                             .FontSize(10)
+                                             .Bold()
+                                             .FontFamily(Endfield::MonoFontFamily())
+                                             .FontColor(Endfield::NegativeInk()));
+                                const UI::NumberField::Result sr =
+                                    UI::NumberField::Build(S("blotter_sl_field"), state->BlotterSlField, state->BlotterSlDraft,
+                                                           UI::NumberField::Options{}
+                                                               .Small()
+                                                               .Min(0.0)
+                                                               .Step(tpSlStep)
+                                                               .Decimals(pxDec)
+                                                               .Status(slBad ? UI::ValidationState::Error : UI::ValidationState::None)
+                                                               .Width(UI::SizePixels(108)));
+                                if (sr.Changed) state->BlotterSlDraft = sr.Value > 0.0 ? Trade::SnapPriceToTick(sr.Value, pTick) : 0.0;
+
+                                if (BuildToolbarPill(S("btn_blotter_sl_preset"), isLong ? S("-1.0%") : S("+1.0%"), false, true, 20, 5, 9) &&
+                                    refPx > 0.0)
+                                {
+                                    state->BlotterSlDraft = Trade::SnapPriceToTick(refPx * (isLong ? 0.99 : 1.01), pTick);
+                                    ResetNumberFieldState(state->BlotterSlField);
+                                }
+
+                                const UI::Button::Result saveRes =
+                                    UI::Button::Build(S("btn_blotter_tpsl_save"), FrameText(Trade::Tr(lang, S("保存"), S("SAVE"))),
+                                                      UI::Button::Options{}.Small().Primary().KeyboardFocusable(false));
+                                if (saveRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                                if (saveRes.Activated())
+                                {
+                                    pendingSaveTpSlPosId = p.Id;
+                                    pendingSaveInvalid = (tpBad || slBad);
+                                    pendingSaveLong = isLong;
+                                }
+
+                                if (UI::Button::Build(S("btn_blotter_tpsl_clear"), FrameText(Trade::Tr(lang, S("清除"), S("CLEAR"))),
+                                                      UI::Button::Options{}.Small().Secondary().KeyboardFocusable(false))
+                                        .Activated())
+                                {
+                                    pendingClearTpSlPosId = p.Id;
+                                }
+
+                                if (UI::Button::Build(S("btn_blotter_tpsl_cancel"), FrameText(Trade::Tr(lang, S("取消"), S("CANCEL"))),
+                                                      UI::Button::Options{}.Small().Ghost().KeyboardFocusable(false))
+                                        .Activated())
+                                {
+                                    state->EditingTpSlPosId = 0;
+                                }
+                            }
+                            UI::EndContainer();
+                        }
                     }
-                    if (pendingClosePosId != 0) Trade::CloseSimPositionMarket(&state->Engine, pendingClosePosId, NowSeconds());
+
+                    if (pendingSaveTpSlPosId != 0)
+                    {
+                        if (pendingSaveInvalid)
+                        {
+                            const SChar* msg = pendingSaveLong ? Trade::Tr(lang, S("多仓止盈需高于标记价，止损需低于标记价"),
+                                                                           S("LONG: TP must be > mark, SL < mark"))
+                                                               : Trade::Tr(lang, S("空仓止盈需低于标记价，止损需高于标记价"),
+                                                                           S("SHORT: TP must be < mark, SL > mark"));
+                            UI::Toast::Show(state->Toasts, {.Title = FrameText(Trade::Tr(lang, S("止盈止损无效"), S("INVALID TP/SL"))),
+                                                            .Message = FrameText(msg),
+                                                            .Kind = UI::Toast::Kind::Warning,
+                                                            .DurationMs = 2200});
+                        }
+                        else if (Trade::UpdatePositionTpSl(&state->Engine, pendingSaveTpSlPosId, state->BlotterTpDraft,
+                                                           state->BlotterSlDraft))
+                        {
+                            state->EditingTpSlPosId = 0;
+                        }
+                    }
+                    if (pendingClearTpSlPosId != 0)
+                    {
+                        Trade::UpdatePositionTpSl(&state->Engine, pendingClearTpSlPosId, 0.0, 0.0);
+                        state->EditingTpSlPosId = 0;
+                    }
+                    if (pendingHalfClosePosId != 0) Trade::CloseSimPositionPartial(&state->Engine, pendingHalfClosePosId, 0.5, nowSec);
+                    if (pendingClosePosId != 0) Trade::CloseSimPositionMarket(&state->Engine, pendingClosePosId, nowSec);
+                    if (pendingFocusPosInst >= 0) SelectInstrumentByIndex(state, (u32)pendingFocusPosInst);
                 }
                 else if (state->BlotterTab == 1)
                 {
+                    bool editingOrdFound = false;
+                    for (u32 i = 0; i < ledger.OpenOrderCount; i++)
+                    {
+                        if (ledger.OpenOrders[i].OrderId == state->EditingAmendOrderId) editingOrdFound = true;
+                    }
+                    if (!editingOrdFound) state->EditingAmendOrderId = 0;
+
                     if (ledger.OpenOrderCount == 0)
                     {
                         const SChar* emptyTxt = I18n::EmptyOrders(lang);
@@ -347,16 +449,22 @@ namespace Trade::Panels
                                      .FontColor(Endfield::SteelText()));
                     }
                     u64 pendingCancelOrdId = 0;
+                    i32 pendingAmendOrdIdx = -1;
+                    i32 pendingFocusOrdInst = -1;
+
                     for (u32 i = 0; i < ledger.OpenOrderCount; i++)
                     {
                         const Trade::PaperOrder o = ledger.OpenOrders[i];
                         const f64 oTick = LookupTickForSymbol(state->Engine, o.InstId);
-                        SChar rowId[32], canId[32], line[200], qStr[24], pStr[28];
+                        SChar rowId[32], focusId[32], amendId[32], canId[32], line[224], qStr[24], pStr[28];
                         SStr_Format(rowId, S("ord_row_%u"), i);
+                        SStr_Format(focusId, S("focus_ord_%u"), i);
+                        SStr_Format(amendId, S("amend_ord_%u"), i);
                         SStr_Format(canId, S("cancel_ord_%u"), i);
                         Trade::FormatQty(qStr, 24, o.Quantity);
                         Trade::FormatPrice(pStr, 28, o.Price, oTick);
-                        I18n::FormatOpenOrderRow(line, 200, lang, o.OrderId, o.InstId, o.Side, qStr, pStr, o.Leverage);
+                        I18n::FormatOpenOrderRow(line, 224, lang, o.OrderId, o.InstId, o.Side, qStr, pStr, o.Leverage);
+                        if (o.PostOnly) SStr_Append(line, 224, Trade::Tr(lang, S("  [只做Maker]"), S("  [POST-ONLY]")));
 
                         UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
                                                                          .Width(UI::SizeFill())
@@ -374,78 +482,114 @@ namespace Trade::Panels
                                          .FlexShrink(1)
                                          .MinWidth(UI::SizePixels(0))
                                          .FontSize(11)
+                                         .TabularNums(true)
                                          .FontFamily(Endfield::FontForText(line, true))
                                          .FontColor(Endfield::BodyText())
                                          .TextWrap(UI::TextWrap::Wrap));
-                            if (UI::Button::Build(UI::CopyFrameText(canId), FrameText(I18n::CancelOrderBtn(lang)),
-                                                  UI::Button::Options{}.FlexShrink(0).Small().Secondary().KeyboardFocusable(false))
-                                    .Activated())
+
+                            UI::BeginContainer(S("rhs"),
+                                               UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(5));
                             {
-                                pendingCancelOrdId = o.OrderId;
+                                const i32 oInstIdx = Trade::FindInstrumentIndex(&state->Engine, o.InstId);
+                                if (oInstIdx >= 0 && SStr_Compare(o.InstId, activeInst.InstId) != 0)
+                                {
+                                    if (BuildToolbarPill(UI::CopyFrameText(focusId), Trade::Tr(lang, S("定位"), S("FOCUS")), false, true,
+                                                         22, 6, 10))
+                                    {
+                                        pendingFocusOrdInst = oInstIdx;
+                                    }
+                                }
+
+                                const bool amendingThis = (state->EditingAmendOrderId == o.OrderId);
+                                if (BuildToolbarPill(UI::CopyFrameText(amendId), Trade::Tr(lang, S("改价"), S("AMEND")), amendingThis, true,
+                                                     22, 7, 10))
+                                {
+                                    if (amendingThis)
+                                    {
+                                        state->EditingAmendOrderId = 0;
+                                    }
+                                    else
+                                    {
+                                        state->EditingAmendOrderId = o.OrderId;
+                                        state->BlotterAmendPxDraft = o.Price;
+                                        ResetNumberFieldState(state->BlotterAmendPxField);
+                                    }
+                                }
+
+                                if (UI::Button::Build(UI::CopyFrameText(canId), FrameText(I18n::CancelOrderBtn(lang)),
+                                                      UI::Button::Options{}.FlexShrink(0).Small().Secondary().KeyboardFocusable(false))
+                                        .Activated())
+                                {
+                                    pendingCancelOrdId = o.OrderId;
+                                }
                             }
+                            UI::EndContainer();
                         }
                         UI::EndContainer();
+
+                        if (state->EditingAmendOrderId == o.OrderId)
+                        {
+                            const u8 pxDec = PriceDecimalsForTick(oTick);
+                            const f64 pxStep = EffectiveNumberFieldStep(oTick, pxDec);
+
+                            UI::BeginContainer(S("ord_amend_editor"), UI::ElementOptions{}
+                                                                          .Width(UI::SizeFill())
+                                                                          .Padding(UI::Padding(5, 10))
+                                                                          .Row()
+                                                                          .FlexWrap(true)
+                                                                          .AlignItems(UI::AlignItems::Center)
+                                                                          .Gap(6, 4)
+                                                                          .BackgroundColor(Endfield::PanelBg())
+                                                                          .Border(UI::Border(1, 1, 1, 2))
+                                                                          .BorderColor(Endfield::Tokens::Cyan));
+                            {
+                                const SChar* lbl = Trade::Tr(lang, S("新限价"), S("NEW LIMIT PX"));
+                                UI::Text(S("l"), FrameText(lbl),
+                                         UI::TextOptions{}
+                                             .FontSize(10)
+                                             .FontFamily(Endfield::FontForText(lbl, true))
+                                             .FontColor(Endfield::CyanInk()));
+
+                                const UI::NumberField::Result pr = UI::NumberField::Build(
+                                    S("blotter_amend_px_field"), state->BlotterAmendPxField, state->BlotterAmendPxDraft,
+                                    UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDec).Width(UI::SizePixels(126)));
+                                if (pr.Changed) state->BlotterAmendPxDraft = Trade::SnapPriceToTick(pr.Value, oTick);
+
+                                const UI::Button::Result saveRes =
+                                    UI::Button::Build(S("btn_blotter_amend_save"), FrameText(Trade::Tr(lang, S("确认改价"), S("SAVE"))),
+                                                      UI::Button::Options{}.Small().Primary().KeyboardFocusable(false));
+                                if (saveRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                                if (saveRes.Activated()) pendingAmendOrdIdx = (i32)i;
+
+                                if (UI::Button::Build(S("btn_blotter_amend_cancel"), FrameText(Trade::Tr(lang, S("取消"), S("CANCEL"))),
+                                                      UI::Button::Options{}.Small().Ghost().KeyboardFocusable(false))
+                                        .Activated())
+                                {
+                                    state->EditingAmendOrderId = 0;
+                                }
+                            }
+                            UI::EndContainer();
+                        }
+                    }
+
+                    if (pendingAmendOrdIdx >= 0 && (u32)pendingAmendOrdIdx < ledger.OpenOrderCount)
+                    {
+                        const Trade::PaperOrder ao = ledger.OpenOrders[(u32)pendingAmendOrdIdx];
+                        if (Trade::AmendSimOrder(&state->Engine, ao.OrderId, state->BlotterAmendPxDraft, ao.TpPrice, ao.SlPrice, nowSec))
+                        {
+                            state->EditingAmendOrderId = 0;
+                        }
                     }
                     if (pendingCancelOrdId != 0) Trade::CancelSimOrder(&state->Engine, pendingCancelOrdId);
+                    if (pendingFocusOrdInst >= 0) SelectInstrumentByIndex(state, (u32)pendingFocusOrdInst);
+                }
+                else if (state->BlotterTab == 2)
+                {
+                    BuildBlotterFillsTab(state);
                 }
                 else
                 {
-                    if (ledger.FillCount == 0)
-                    {
-                        const SChar* emptyTxt = I18n::EmptyFills(lang);
-                        UI::Text(S("empty_fills"), FrameText(emptyTxt),
-                                 UI::TextOptions{}
-                                     .FontSize(11)
-                                     .FontFamily(Endfield::FontForText(emptyTxt, true))
-                                     .FontColor(Endfield::SteelText()));
-                    }
-                    for (i32 i = (i32)ledger.FillCount - 1; i >= 0; i--)
-                    {
-                        const Trade::PaperOrder& f = ledger.FillHistory[i];
-                        const f64 fTick = LookupTickForSymbol(state->Engine, f.InstId);
-                        const bool hasRealizedPnl = (fabs(f.RealizedPnl) >= 1e-8);
-                        SChar rowId[32], line[220], qStr[24], pStr[28], pnlStr[28];
-                        SStr_Format(rowId, S("fill_row_%d"), i);
-                        Trade::FormatQty(qStr, 24, f.Quantity);
-                        Trade::FormatPrice(pStr, 28, f.FilledPrice, fTick);
-                        if (hasRealizedPnl)
-                            Trade::FormatSignedUsdt(pnlStr, 28, f.RealizedPnl);
-                        else
-                            SStr_Copy(pnlStr, S("--"));
-                        I18n::FormatFillRow(line, 220, lang, f.OrderId, f.Source, f.InstId, f.Side, qStr, pStr, f.FeeUsdt);
-
-                        UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                         .Width(UI::SizeFill())
-                                                                         .Padding(UI::Padding(5, 10))
-                                                                         .Row()
-                                                                         .AlignItems(UI::AlignItems::Center)
-                                                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                         .Gap(8)
-                                                                         .BackgroundColor(Endfield::PanelBg())
-                                                                         .Border(UI::Border(1))
-                                                                         .BorderColor(Endfield::SubtleRingColor()));
-                        {
-                            UI::Text(S("txt"), FrameText(line),
-                                     UI::TextOptions{}
-                                         .FlexShrink(1)
-                                         .MinWidth(UI::SizePixels(0))
-                                         .FontSize(11)
-                                         .FontFamily(Endfield::FontForText(line, true))
-                                         .FontColor(Endfield::BodyText())
-                                         .TextWrap(UI::TextWrap::Wrap));
-                            const Color fillPnlCol = !hasRealizedPnl
-                                                         ? Endfield::SteelText()
-                                                         : (f.RealizedPnl > 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk());
-                            UI::Text(S("pnl"), FrameText(pnlStr),
-                                     UI::TextOptions{}
-                                         .FlexShrink(0)
-                                         .FontSize(11)
-                                         .Bold(hasRealizedPnl)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(fillPnlCol));
-                        }
-                        UI::EndContainer();
-                    }
+                    BuildBlotterAnalyticsTab(state);
                 }
             }
             UI::EndContainer();

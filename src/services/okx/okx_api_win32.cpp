@@ -37,6 +37,7 @@ namespace Trade::Bridge::Detail
             u32 CancelRequested;
             u32 CredGeneration;
             u32 JobGeneration;
+            bool SilentSuccess;
             OkxSite Site;
             SChar AppDataDir[FileSystem::MaxPathLength];
 #if defined(_WIN32)
@@ -495,11 +496,13 @@ namespace Trade::Bridge::Detail
                 eng->RealOkx = job->Result;
                 if (!eng->RealOkx.HasSavedApiCreds && prevHasCreds) eng->RealOkx.HasSavedApiCreds = true;
                 if (!eng->RealOkx.ApiKeyHint[0] && prevHint[0]) SStr_Copy(eng->RealOkx.ApiKeyHint, prevHint);
-                eng->RealOkx.LastSyncEpochSec = UI::GetFrameTimeUs() / 1000000ull;
+                const u64 syncSec = UI::GetFrameTimeUs() / 1000000ull;
+                eng->RealOkx.LastSyncEpochSec = syncSec > 0 ? syncSec : 1ull;
 
                 if (eng->RealOkx.Synced)
                 {
-                    SetApiToast(eng, 2, S("OKX API CONNECTED"), S("OKX API 已连接"), eng->RealOkx.StatusNote, eng->RealOkx.StatusNote);
+                    if (!job->SilentSuccess)
+                        SetApiToast(eng, 2, S("OKX API CONNECTED"), S("OKX API 已连接"), eng->RealOkx.StatusNote, eng->RealOkx.StatusNote);
                 }
                 else
                 {
@@ -590,6 +593,7 @@ namespace Trade::Bridge::Detail
         if (ok)
         {
             eng->RealOkx.HasSavedApiCreds = true;
+            eng->RealOkx.LastSyncEpochSec = 0;
             BuildMaskedKeyHint(creds.ApiKey, eng->RealOkx.ApiKeyHint, 28);
             eng->Prefs.AuthMode = OkxAuthMode::ApiKey;
             SaveEngineState(eng);
@@ -637,14 +641,20 @@ namespace Trade::Bridge::Detail
                     S("本地加密保存的 OKX API 凭证已删除。"));
     }
 
-    void ApiRequestAccountSync(EngineState* eng)
+    void ApiRequestAccountSync(EngineState* eng, bool silentIfAlreadySynced)
     {
         if (!g_apiJob || !eng) return;
         if (UI::IsAutomated())
         {
             OkxRealSnapshot& rx = eng->RealOkx;
             rx.ApiConnected = rx.Synced = rx.HasSavedApiCreds = true;
+            const u64 syncSec = UI::GetFrameTimeUs() / 1000000ull;
+            rx.LastSyncEpochSec = syncSec > 0 ? syncSec : 1ull;
             if (!rx.ApiKeyHint[0]) SStr_Copy(rx.ApiKeyHint, S("demo****9901"));
+            rx.SpotMakerFee = 0.0008;
+            rx.SpotTakerFee = 0.0010;
+            rx.SwapMakerFee = 0.0002;
+            rx.SwapTakerFee = 0.0005;
             rx.TotalValuationUsdt = 58420.0;
             rx.TradingEquityUsdt = 43420.0;
             rx.FundingTotalUsdt = 15000.0;
@@ -653,15 +663,8 @@ namespace Trade::Bridge::Detail
             rx.Balances[1] = {{u'B', u'T', u'C', 0}, 0.18, 0.18, 0.0, 0.18 * 96815.0};
             rx.Balances[2] = {{u'S', u'O', u'L', 0}, 41.2, 41.2, 0.0, 41.2 * 218.2};
             rx.PositionCount = 1;
-            rx.Positions[0] = {{u'N', u'V', u'D', u'A', u'-', u'U', u'S', u'D', u'T', u'-', u'S', u'W', u'A', u'P', 0},
-                               InstType::Swap,
-                               PosSide::Long,
-                               25.0,
-                               135.20,
-                               138.40,
-                               80.0,
-                               3.0,
-                               1126.67};
+            rx.Positions[0] = {{}, InstType::Swap, PosSide::Long, 25.0, 135.20, 138.40, 80.0, 3.0, 1126.67};
+            SStr_Copy(rx.Positions[0].InstId, S("NVDA-USDT-SWAP"));
             SStr_Copy(rx.StatusNote, eng->Language == UiLang::EnUS ? S("OKX CONNECTED (API KEY READ-ONLY) // AUTOMATED SNAPSHOT")
                                                                    : S("OKX 已连接（API Key 只读） // 自动化测试快照"));
             return;
@@ -678,6 +681,7 @@ namespace Trade::Bridge::Detail
         {
             SAtomicStore(&g_apiJob->CancelRequested, 0);
             g_apiJob->JobGeneration = SAtomicLoad(&g_apiJob->CredGeneration);
+            g_apiJob->SilentSuccess = silentIfAlreadySynced && eng->RealOkx.Synced;
             g_apiJob->Engine = eng;
             g_apiJob->Site = eng->Prefs.Site;
             SStr_Copy(g_apiJob->AppDataDir, eng->AppDataDir);

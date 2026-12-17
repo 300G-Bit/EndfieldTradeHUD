@@ -14,6 +14,8 @@ namespace Trade
     inline constexpr u32 MaxRealBalances = 32;
     inline constexpr u32 MaxRealPositions = 24;
     inline constexpr u32 MaxEquitySamples = 96;
+    inline constexpr u32 MaxRecentTrades = 48;
+    inline constexpr u32 MaxAnalyticsSymbols = 16;
 
     enum class InstType : u8
     {
@@ -51,6 +53,7 @@ namespace Trade
         Manual = 0,
         TpSl = 1,
         Liquidation = 2,
+        Funding = 3,
     };
 
     enum class TradingMode : u8
@@ -106,6 +109,8 @@ namespace Trade
         f64 TickSize;
         f64 LotSize;
         f64 ContractVal; // Base currency per contract for SWAP (e.g. 0.01 BTC), 1.0 for SPOT
+        f64 MinOrderQty; // Base currency minimum order quantity
+        f64 MaxLeverage; // 1.0 for SPOT, 1.0..100.0 for SWAP
         f64 LastPrice;
         f64 Open24h;
         f64 High24h;
@@ -134,9 +139,19 @@ namespace Trade
         f64 TickSize;
         f64 LotSize;
         f64 ContractVal;
+        f64 MinOrderQty;
+        f64 MaxLeverage;
         f64 LastPrice;
         f64 Change24hPct;
         f64 VolUsd24h;
+    };
+
+    struct MarketTradeItem
+    {
+        f64 Price;
+        f64 Size; // Base currency quantity
+        OrderSide Side;
+        u64 TimestampMs;
     };
 
     struct CandleBar
@@ -265,6 +280,7 @@ namespace Trade
         f64 TpPrice;
         f64 SlPrice;
         bool ReduceOnly;
+        bool PostOnly;
         u64 CreatedSec;
         f64 LockedCash;
     };
@@ -276,6 +292,11 @@ namespace Trade
         f64 CashUsdt; // Free/available USDT balance
         f64 RealizedPnlUsdt;
         f64 TotalFeesUsdt;
+        f64 CumulativeFundingUsdt;
+        f64 GrossProfitUsdt;
+        f64 GrossLossUsdt;
+        f64 PeakEquityUsdt;
+        f64 MaxDrawdownPct;
         u32 WinningTrades;
         u32 ClosedTrades;
         u64 NextOrderId;
@@ -316,9 +337,37 @@ namespace Trade
         f64 TpPrice;
         f64 SlPrice;
         bool ReduceOnly;
+        bool PostOnly;
         f64 EstNotional;
         f64 EstMargin;
         f64 EstFee;
+    };
+
+    struct SymbolPnlStat
+    {
+        SChar InstId[32];
+        u32 TradeCount;
+        u32 WinCount;
+        f64 RealizedPnlUsdt;
+        f64 FeesUsdt;
+    };
+
+    struct LedgerAnalytics
+    {
+        f64 NetRealizedPnlUsdt;
+        f64 TotalReturnPct;
+        f64 WinRatePct;
+        f64 ProfitFactor;
+        f64 MaxDrawdownPct;
+        f64 AvgWinUsdt;
+        f64 AvgLossUsdt;
+        f64 TotalFeesUsdt;
+        f64 CumulativeFundingUsdt;
+        u32 ClosedTrades;
+        u32 WinningTrades;
+        u32 LosingTrades;
+        SymbolPnlStat BySymbol[MaxAnalyticsSymbols];
+        u32 SymbolCount;
     };
 
     struct UiPreferences
@@ -337,6 +386,7 @@ namespace Trade
 
     static_assert(__is_trivially_destructible(InstrumentSpec), "InstrumentSpec must stay trivially destructible");
     static_assert(__is_trivially_destructible(CatalogInstrument), "CatalogInstrument must stay trivially destructible");
+    static_assert(__is_trivially_destructible(MarketTradeItem), "MarketTradeItem must stay trivially destructible");
     static_assert(__is_trivially_destructible(CandleBar), "CandleBar must stay trivially destructible");
     static_assert(__is_trivially_destructible(OrderBookSnapshot), "OrderBookSnapshot must stay trivially destructible");
     static_assert(__is_trivially_destructible(TechnicalSnapshot), "TechnicalSnapshot must stay trivially destructible");
@@ -345,6 +395,8 @@ namespace Trade
     static_assert(__is_trivially_destructible(PaperOrder), "PaperOrder must stay trivially destructible");
     static_assert(__is_trivially_destructible(PaperLedger), "PaperLedger must stay trivially destructible");
     static_assert(__is_trivially_destructible(PendingConfirmOrder), "PendingConfirmOrder must stay trivially destructible");
+    static_assert(__is_trivially_destructible(SymbolPnlStat), "SymbolPnlStat must stay trivially destructible");
+    static_assert(__is_trivially_destructible(LedgerAnalytics), "LedgerAnalytics must stay trivially destructible");
     static_assert(__is_trivially_destructible(UiPreferences), "UiPreferences must stay trivially destructible");
 
     // Price formatting helper tailored to tick precision (including micro-priced tokens like PEPE)

@@ -227,6 +227,7 @@ namespace Trade::Bridge::Detail
                 ep->ActiveSubs = {};
                 ep->AppliedGen = 0;
                 SLockRelease(&ep->SendLock);
+                if (!ep->IsBusiness) ResetWsL2Book(bridge);
 
                 HINTERNET hSession = ::WinHttpOpen(L"EndfieldTradeHUD/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                                    WINHTTP_NO_PROXY_BYPASS, 0);

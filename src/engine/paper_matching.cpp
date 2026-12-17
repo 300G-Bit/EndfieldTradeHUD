@@ -7,13 +7,14 @@ namespace Trade
     using EngineDetail::ContraTopPrice;
     using EngineDetail::FloorQtyToLot;
     using EngineDetail::IsMarketableLimit;
+    using EngineDetail::ValidateMinOrderSize;
     using EngineDetail::ValidateReduceOnlyAndHoldings;
     using EngineDetail::ValidateTpSlDirectional;
 
     namespace
     {
         PaperOrder InitPaperOrder(u64 orderId, const SChar* instId, InstType type, OrderSide side, OrderType ordType, OrderSource source,
-                                  f64 price, f64 qty, f64 lev, f64 tp, f64 sl, bool reduceOnly, u64 nowSec)
+                                  f64 price, f64 qty, f64 lev, f64 tp, f64 sl, bool reduceOnly, bool postOnly, u64 nowSec)
         {
             PaperOrder ord = {};
             ord.OrderId = orderId;
@@ -28,13 +29,31 @@ namespace Trade
             ord.TpPrice = tp;
             ord.SlPrice = sl;
             ord.ReduceOnly = reduceOnly;
+            ord.PostOnly = (ordType == OrderType::Limit) && postOnly;
             ord.CreatedSec = nowSec;
             return ord;
+        }
+
+        f64 ClampInstrumentLeverage(const InstrumentSpec& spec, f64 leverage)
+        {
+            if (spec.Type == InstType::Spot) return 1.0;
+            const f64 maxLev =
+                (std::isfinite(spec.MaxLeverage) && spec.MaxLeverage >= 1.0) ? EngineDetail::Min64(100.0, spec.MaxLeverage) : 20.0;
+            if (!std::isfinite(leverage) || leverage < 1.0) return 1.0;
+            return EngineDetail::Min64(maxLev, leverage);
+        }
+
+        void PushPostOnlyRejectToast(EngineState* eng)
+        {
+            EngineDetail::PushToast(
+                eng, 3, EngineDetail::PickLang(eng, S("只做 Maker 委托被拒：价格穿过对手盘"), S("POST-ONLY REJECTED: CROSSES SPREAD")),
+                EngineDetail::PickLang(eng, S("Post-Only 限价单不能立即吃单成交，请将委托限价移至对手盘外侧。"),
+                                       S("Post-Only limit order cannot take liquidity; move limit price outside the contra book quote.")));
         }
     } // namespace
 
     bool StageOrSubmitOrder(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
-                            f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, bool requireConfirm, u64 nowSec)
+                            f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, bool requireConfirm, u64 nowSec, bool postOnly)
     {
         if (!eng) return false;
         if (eng->Mode == TradingMode::Live)
@@ -79,7 +98,14 @@ namespace Trade
         const f64 cleanTp = tpPrice > 0.0 ? SnapPriceToTick(tpPrice, tick) : 0.0;
         const f64 cleanSl = slPrice > 0.0 ? SnapPriceToTick(slPrice, tick) : 0.0;
 
+        const bool effPostOnly = (ordType == OrderType::Limit) && postOnly;
         const bool marketableLimit = (ordType == OrderType::Limit) && IsMarketableLimit(eng, instIdx, side, refPx);
+        if (effPostOnly && marketableLimit)
+        {
+            PushPostOnlyRejectToast(eng);
+            return false;
+        }
+
         const bool immediateExec = (ordType == OrderType::Market) || marketableLimit;
         f64 minRef = refPx;
         f64 maxRef = refPx;
@@ -97,6 +123,7 @@ namespace Trade
         }
 
         const PaperLedger& ledger = ActiveLedger(eng);
+        if (!ValidateMinOrderSize(eng, ledger, spec, side, snappedQty, reduceOnly)) return false;
         if (!ValidateReduceOnlyAndHoldings(eng, ledger, spec, side, ordType, snappedQty, reduceOnly)) return false;
 
         if (!EngineDetail::HasPositionSlotForOrder(ledger, spec.InstId, spec.Type, side, reduceOnly, true))
@@ -108,7 +135,7 @@ namespace Trade
             return false;
         }
 
-        const f64 lev = (spec.Type == InstType::Spot || !std::isfinite(leverage)) ? 1.0 : EngineDetail::Max64(1.0, leverage);
+        const f64 lev = ClampInstrumentLeverage(spec, leverage);
         const f64 notional = refPx * snappedQty;
         const f64 estMargin = notional / lev;
         const f64 feeRate = EngineDetail::LookupFeeRate(eng, spec.Type, !immediateExec);
@@ -122,8 +149,8 @@ namespace Trade
         }
         else
         {
-            PaperOrder probe =
-                InitPaperOrder(0, spec.InstId, spec.Type, side, ordType, source, refPx, snappedQty, lev, cleanTp, cleanSl, reduceOnly, 0);
+            PaperOrder probe = InitPaperOrder(0, spec.InstId, spec.Type, side, ordType, source, refPx, snappedQty, lev, cleanTp, cleanSl,
+                                              reduceOnly, effPostOnly, 0);
             reqCash = EngineDetail::ComputeRestingOrderLock(eng, ledger, probe);
         }
 
@@ -151,17 +178,19 @@ namespace Trade
             c.TpPrice = cleanTp;
             c.SlPrice = cleanSl;
             c.ReduceOnly = reduceOnly;
+            c.PostOnly = effPostOnly;
             c.EstNotional = notional;
             c.EstMargin = estMargin;
             c.EstFee = estFee;
             return true;
         }
 
-        return ExecuteOrderNow(eng, instIdx, side, ordType, refPx, snappedQty, lev, cleanTp, cleanSl, reduceOnly, source, nowSec);
+        return ExecuteOrderNow(eng, instIdx, side, ordType, refPx, snappedQty, lev, cleanTp, cleanSl, reduceOnly, source, nowSec,
+                               effPostOnly);
     }
 
     bool ExecuteOrderNow(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
-                         f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, u64 nowSec)
+                         f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, u64 nowSec, bool postOnly)
     {
         if (!eng) return false;
         if (eng->Mode == TradingMode::Live)
@@ -189,9 +218,16 @@ namespace Trade
         const f64 cleanTp = tpPrice > 0.0 ? SnapPriceToTick(tpPrice, tick) : 0.0;
         const f64 cleanSl = slPrice > 0.0 ? SnapPriceToTick(slPrice, tick) : 0.0;
 
-        const f64 lev = (spec.Type == InstType::Spot || !std::isfinite(leverage)) ? 1.0 : EngineDetail::Max64(1.0, leverage);
+        const f64 lev = ClampInstrumentLeverage(spec, leverage);
+        const bool effPostOnly = (ordType == OrderType::Limit) && postOnly;
         const bool marketableLimit = (ordType == OrderType::Limit) && IsMarketableLimit(eng, instIdx, side, cleanLimitPx);
+        if (effPostOnly && marketableLimit)
+        {
+            PushPostOnlyRejectToast(eng);
+            return false;
+        }
 
+        if (!ValidateMinOrderSize(eng, ledger, spec, side, execQty, reduceOnly)) return false;
         if (!ValidateReduceOnlyAndHoldings(eng, ledger, spec, side, ordType, execQty, reduceOnly)) return false;
         if (!EngineDetail::HasPositionSlotForOrder(ledger, spec.InstId, spec.Type, side, reduceOnly,
                                                    !(ordType == OrderType::Market || marketableLimit)))
@@ -263,7 +299,7 @@ namespace Trade
             }
 
             PaperOrder ord = InitPaperOrder(ledger.NextOrderId++, spec.InstId, spec.Type, side, ordType, source, cleanLimitPx, execQty, lev,
-                                            cleanTp, cleanSl, reduceOnly, nowSec);
+                                            cleanTp, cleanSl, reduceOnly, false, nowSec);
             ord.FilledPrice = fillPx;
             ord.FeeUsdt = feeUsdt;
             ord.Status = OrderStatus::Filled;
@@ -307,7 +343,7 @@ namespace Trade
         }
 
         PaperOrder ord = InitPaperOrder(ledger.NextOrderId++, spec.InstId, spec.Type, side, ordType, source, cleanLimitPx, execQty, lev,
-                                        cleanTp, cleanSl, reduceOnly, nowSec);
+                                        cleanTp, cleanSl, reduceOnly, effPostOnly, nowSec);
 
         const f64 lockAmt = EngineDetail::ComputeRestingOrderLock(eng, ledger, ord);
         if (lockAmt > ledger.CashUsdt + 1e-4)
@@ -370,9 +406,14 @@ namespace Trade
             updated.TpPrice = snappedTp;
             updated.SlPrice = snappedSl;
 
-            // Check whether amended limit price crosses best contra book quote -> immediate marketable limit fill
+            // Check whether amended limit price crosses best contra book quote -> PostOnly reject or immediate marketable limit fill
             if (instIdx >= 0 && IsMarketableLimit(eng, (u32)instIdx, updated.Side, snappedPx))
             {
+                if (updated.PostOnly)
+                {
+                    PushPostOnlyRejectToast(eng);
+                    return false;
+                }
                 const InstrumentSpec& spec = eng->Instruments[instIdx];
                 if (!ValidateReduceOnlyAndHoldings(eng, ledger, spec, updated.Side, updated.OrdType, updated.Quantity, updated.ReduceOnly,
                                                    updated.OrderId))
@@ -485,107 +526,34 @@ namespace Trade
         return false;
     }
 
-    bool UpdatePositionTpSl(EngineState* eng, u64 posId, f64 newTpPrice, f64 newSlPrice)
-    {
-        if (!eng) return false;
-        PaperLedger& ledger = ActiveLedger(eng);
-        for (u32 i = 0; i < ledger.PositionCount; i++)
-        {
-            PaperPosition& p = ledger.Positions[i];
-            if (p.Id != posId) continue;
-
-            const i32 instIdx = FindInstrumentIndex(eng, p.InstId);
-            const f64 tick = (instIdx >= 0 && eng->Instruments[instIdx].TickSize > 0.0) ? eng->Instruments[instIdx].TickSize : 0.01;
-            const f64 curPx = (instIdx >= 0 && eng->Instruments[instIdx].LastPrice > 0.0) ? eng->Instruments[instIdx].LastPrice
-                                                                                          : (p.MarkPrice > 0.0 ? p.MarkPrice : p.AvgEntry);
-
-            if (!std::isfinite(newTpPrice) || !std::isfinite(newSlPrice) || newTpPrice < 0.0 || newSlPrice < 0.0)
-            {
-                return ValidateTpSlDirectional(eng, p.Type, p.Type == InstType::Spot || p.Side == PosSide::Long, false, false, curPx, curPx,
-                                               newTpPrice, newSlPrice);
-            }
-
-            const f64 snappedTp = newTpPrice > 0.0 ? SnapPriceToTick(newTpPrice, tick) : 0.0;
-            const f64 snappedSl = newSlPrice > 0.0 ? SnapPriceToTick(newSlPrice, tick) : 0.0;
-            if (!ValidateTpSlDirectional(eng, p.Type, p.Type == InstType::Spot || p.Side == PosSide::Long, false, false, curPx, curPx,
-                                         snappedTp, snappedSl))
-            {
-                return false;
-            }
-
-            p.TpPrice = snappedTp;
-            p.SlPrice = snappedSl;
-            ledger.TableRevision++;
-            SaveEngineState(eng);
-
-            SChar tpBuf[32], slBuf[32], msg[160];
-            if (p.TpPrice > 0.0)
-                FormatPrice(tpBuf, 32, p.TpPrice, tick);
-            else
-                SStr_Copy(tpBuf, S("--"));
-            if (p.SlPrice > 0.0)
-                FormatPrice(slBuf, 32, p.SlPrice, tick);
-            else
-                SStr_Copy(slBuf, S("--"));
-
-            if (eng->Language == UiLang::EnUS)
-                SStr_Format(msg, S("%s  TP: %s  |  SL: %s"), p.InstId, tpBuf, slBuf);
-            else
-                SStr_Format(msg, S("%s  止盈: %s  |  止损: %s"), p.InstId, tpBuf, slBuf);
-            EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("持仓止盈止损已更新"), S("POSITION TP/SL UPDATED")), msg);
-            return true;
-        }
-        return false;
-    }
-
-    bool CancelSimOrder(EngineState* eng, u64 orderId)
-    {
-        if (!eng) return false;
-        PaperLedger& ledger = ActiveLedger(eng);
-        for (u32 i = 0; i < ledger.OpenOrderCount; i++)
-        {
-            if (ledger.OpenOrders[i].OrderId == orderId)
-            {
-                ledger.CashUsdt += EngineDetail::OrderLockedCash(ledger.OpenOrders[i]);
-                for (u32 k = i + 1; k < ledger.OpenOrderCount; k++)
-                    ledger.OpenOrders[k - 1] = ledger.OpenOrders[k];
-                ledger.OpenOrderCount--;
-                ledger.TableRevision++;
-                EngineDetail::RefreshLedgerValuation(eng, &ledger);
-                SaveEngineState(eng);
-                EngineDetail::PushToast(
-                    eng, 1, EngineDetail::PickLang(eng, S("委托已撤销"), S("ORDER CANCELLED")),
-                    EngineDetail::PickLang(eng, S("模拟限价挂单已移除并释放占用资金。"), S("Resting simulated limit order removed.")));
-                return true;
-            }
-        }
-        return false;
-    }
-
-    bool CloseSimPositionMarket(EngineState* eng, u64 posId, u64 nowSec)
-    {
-        if (!eng) return false;
-        PaperLedger& ledger = ActiveLedger(eng);
-        for (u32 i = 0; i < ledger.PositionCount; i++)
-        {
-            const PaperPosition& p = ledger.Positions[i];
-            if (p.Id == posId)
-            {
-                const i32 instIdx = FindInstrumentIndex(eng, p.InstId);
-                if (instIdx < 0) return false;
-                const OrderSide closeSide = (p.Type == InstType::Spot || p.Side == PosSide::Long) ? OrderSide::Sell : OrderSide::Buy;
-                return ExecuteOrderNow(eng, (u32)instIdx, closeSide, OrderType::Market, p.MarkPrice, p.Quantity, p.Leverage, 0.0, 0.0, true,
-                                       OrderSource::Manual, nowSec);
-            }
-        }
-        return false;
-    }
-
     void StepMarketAndMatching(EngineState* eng, u64 nowSec)
     {
         if (!eng) return;
         bool changed = false;
         PaperLedger& ledger = eng->SimLedger;
+
+        // Synthesize a live public tape trade on offline simulation ticks so TRADES panel updates smoothly
+        if (eng->MarketStreamMode == StreamMode::OfflineSim && eng->SelectedInstrument < eng->InstrumentCount)
+        {
+            const u32 sel = eng->SelectedInstrument;
+            const InstrumentSpec& selSpec = eng->Instruments[sel];
+            if (selSpec.LastPrice > 0.0)
+            {
+                u32 h = (u32)(nowSec * 2654435761ull) ^ (sel * 2246822519u + eng->RecentTradeCounts[sel] * 3266489917u);
+                h ^= h >> 16;
+                const OrderSide tSide = (h & 1u) ? OrderSide::Buy : OrderSide::Sell;
+                const f64 tick = selSpec.TickSize > 0.0 ? selSpec.TickSize : 0.01;
+                const f64 lot = selSpec.LotSize > 0.0 ? selSpec.LotSize : 0.001;
+                const f64 minQty = EngineDetail::Max64(lot, selSpec.MinOrderQty > 0.0 ? selSpec.MinOrderQty : lot);
+                const f64 quotePx = ContraTopPrice(eng, sel, tSide);
+                const f64 px = SnapPriceToTick(quotePx > 0.0 ? quotePx : selSpec.LastPrice, tick);
+                const f64 unit = EngineDetail::Max64(minQty, 750.0 / EngineDetail::Max64(1e-8, selSpec.LastPrice));
+                const f64 mult = 0.30 + ((f64)((h >> 3) & 0xFFu) / 255.0) * 1.60;
+                const f64 sz = EngineDetail::Max64(minQty, SnapQtyToLot(unit * mult, lot));
+                const u64 tsMs = (nowSec >= 1000000000ull) ? (nowSec * 1000ull) : eng->LastMarketUpdateMs;
+                PushRecentMarketTrade(eng, sel, px, sz, tSide, tsMs);
+            }
+        }
 
         // 1. Check resting open limit orders
         for (i32 i = (i32)ledger.OpenOrderCount - 1; i >= 0; i--)
@@ -664,82 +632,10 @@ namespace Trade
                 EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("限价挂单已成交"), S("LIMIT ORDER FILLED")), ord.InstId);
         }
 
-        // Refresh MarkPrice & EstLiqPrice before liquidation and TP/SL checks
+        // Refresh MarkPrice & EstLiqPrice before 8h funding settlement, TP/SL, and forced liquidation
         EngineDetail::RefreshLedgerValuation(eng, &ledger);
-
-        // 2. Check protective TP / SL triggers (when SL sits strictly inside liquidation threshold) & Forced SWAP Liquidation
-        for (i32 i = (i32)ledger.PositionCount - 1; i >= 0; i--)
-        {
-            if ((u32)i >= ledger.PositionCount) continue;
-            const PaperPosition p = ledger.Positions[i];
-            const i32 instIdx = FindInstrumentIndex(eng, p.InstId);
-            if (instIdx < 0) continue;
-
-            const InstrumentSpec& spec = eng->Instruments[instIdx];
-            const f64 lastPx = spec.LastPrice;
-            const f64 markPx = spec.MarkPrice > 0.0 ? spec.MarkPrice : lastPx;
-
-            bool liqHit = false;
-            if (p.Type == InstType::Swap && p.EstLiqPrice > 0.0 && markPx > 0.0)
-            {
-                if (p.Side == PosSide::Long && markPx <= p.EstLiqPrice) liqHit = true;
-                if (p.Side == PosSide::Short && markPx >= p.EstLiqPrice) liqHit = true;
-            }
-
-            bool tpHit = false;
-            bool slHit = false;
-            if (lastPx > 0.0)
-            {
-                if (p.Type == InstType::Spot || p.Side == PosSide::Long)
-                {
-                    if (p.TpPrice > 0.0 && lastPx >= p.TpPrice) tpHit = true;
-                    if (p.SlPrice > 0.0 && lastPx <= p.SlPrice) slHit = true;
-                }
-                else
-                {
-                    if (p.TpPrice > 0.0 && lastPx <= p.TpPrice) tpHit = true;
-                    if (p.SlPrice > 0.0 && lastPx >= p.SlPrice) slHit = true;
-                }
-            }
-
-            // If user placed a protective SL strictly ahead of EstLiqPrice, honor SL before liquidation on coarse tick jumps
-            const bool slProtectsAheadOfLiq =
-                slHit && (p.Type == InstType::Swap) &&
-                ((p.Side == PosSide::Long && p.SlPrice > p.EstLiqPrice) || (p.Side == PosSide::Short && p.SlPrice < p.EstLiqPrice));
-
-            if (liqHit && !slProtectsAheadOfLiq)
-            {
-                EngineDetail::LiquidateSwapPositionAt(eng, &ledger, (u32)i, markPx, spec.TickSize, nowSec);
-                changed = true;
-                continue;
-            }
-
-            if (tpHit || slHit)
-            {
-                const OrderSide closeSide = (p.Type == InstType::Spot || p.Side == PosSide::Long) ? OrderSide::Sell : OrderSide::Buy;
-                f64 execPx = ComputeBookWalkFillPrice(eng, (u32)instIdx, closeSide, p.Quantity, 0.0);
-                if (!std::isfinite(execPx) || execPx <= 0.0) execPx = lastPx;
-
-                PaperOrder closeOrd = InitPaperOrder(ledger.NextOrderId++, p.InstId, p.Type, closeSide, OrderType::Market,
-                                                     OrderSource::TpSl, execPx, p.Quantity, p.Leverage, 0.0, 0.0, true, nowSec);
-                closeOrd.FilledPrice = execPx;
-                closeOrd.FeeUsdt = execPx * p.Quantity * EngineDetail::LookupFeeRate(eng, p.Type, false);
-                closeOrd.Status = OrderStatus::Filled;
-
-                EngineDetail::ApplyFillToPositions(eng, &ledger, &closeOrd);
-                if (ledger.CashUsdt < 0.0) ledger.CashUsdt = 0.0;
-                EngineDetail::RecordFill(&ledger, closeOrd);
-                changed = true;
-
-                if (eng->Mode == TradingMode::Sim)
-                {
-                    EngineDetail::PushToast(eng, tpHit ? 2 : 3,
-                                            tpHit ? EngineDetail::PickLang(eng, S("止盈已触发"), S("TAKE-PROFIT TRIGGERED"))
-                                                  : EngineDetail::PickLang(eng, S("止损已触发"), S("STOP-LOSS TRIGGERED")),
-                                            p.InstId);
-                }
-            }
-        }
+        if (EngineDetail::SettleSwapFundingIfDue(eng, &ledger, nowSec)) changed = true;
+        if (EngineDetail::StepPositionTriggersAndLiquidation(eng, &ledger, nowSec)) changed = true;
 
         EngineDetail::RefreshLedgerValuation(eng, &ledger);
         const f64 lastSample = ledger.CurveCount > 0 ? ledger.EquityCurve[ledger.CurveCount - 1] : -1.0;

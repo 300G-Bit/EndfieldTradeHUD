@@ -53,8 +53,19 @@ namespace App
         g->TicketType = Trade::OrderType::Market;
         g->TicketLeverage = 3.0;
         g->TicketReduceOnly = false;
+        g->TicketPostOnly = false;
+        g->TicketQtyInUsdt = false;
+        g->TicketUsdtDraft = 1000.0;
         g->TicketBoundInst = UINT32_MAX;
         g->SyncedDraftRevision = 0;
+        g->ChartPostOnly = false;
+        g->ChartQtyInUsdt = false;
+        g->ChartUsdtDraft = 1000.0;
+        g->EditingTpSlPosId = 0;
+        g->BlotterTpDraft = 0.0;
+        g->BlotterSlDraft = 0.0;
+        g->EditingAmendOrderId = 0;
+        g->BlotterAmendPxDraft = 0.0;
         g->ActiveRangeFrac = 0.5f;
         g->CatalogCacheValid = false;
 
@@ -67,6 +78,10 @@ namespace App
         g->ChartQtyField = UI::NumberField::MakeState();
         g->ChartTpField = UI::NumberField::MakeState();
         g->ChartSlField = UI::NumberField::MakeState();
+
+        g->BlotterTpField = UI::NumberField::MakeState();
+        g->BlotterSlField = UI::NumberField::MakeState();
+        g->BlotterAmendPxField = UI::NumberField::MakeState();
 
         g->SimCapitalField = UI::NumberField::MakeState();
         g->WatchSearchInput = UI::TextInput::MakeState(128);
@@ -157,6 +172,10 @@ namespace App
         UI::NumberField::ReleaseState(g->ChartQtyField);
         UI::NumberField::ReleaseState(g->ChartTpField);
         UI::NumberField::ReleaseState(g->ChartSlField);
+
+        UI::NumberField::ReleaseState(g->BlotterTpField);
+        UI::NumberField::ReleaseState(g->BlotterSlField);
+        UI::NumberField::ReleaseState(g->BlotterAmendPxField);
 
         UI::NumberField::ReleaseState(g->SimCapitalField);
         UI::TextInput::ReleaseState(g->WatchSearchInput);

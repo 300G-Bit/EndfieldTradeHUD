@@ -75,6 +75,7 @@ namespace Trade::I18nDetail
         .OrderSourceTpSl = S("止盈止损"),
         .OrderSourceManual = S("手动"),
         .OrderSourceLiq = S("强平"),
+        .OrderSourceFund = S("资金费"),
         .MktCloseBtn = S("市价平仓"),
         .CancelOrderBtn = S("撤单"),
 

@@ -14,6 +14,8 @@ namespace Trade
         u32 CandleCounts[MaxInstruments];
         TechnicalSnapshot Technicals[MaxInstruments];
         OrderBookSnapshot Books[MaxInstruments];
+        MarketTradeItem RecentTrades[MaxInstruments][MaxRecentTrades];
+        u32 RecentTradeCounts[MaxInstruments];
 
         CatalogInstrument Catalog[MaxCatalogItems];
         u32 CatalogCount;
@@ -65,15 +67,22 @@ namespace Trade
 
     // Simulated order operations (100% local shadow ledger — NEVER calls live OKX order placement)
     bool StageOrSubmitOrder(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
-                            f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, bool requireConfirm, u64 nowSec);
+                            f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, bool requireConfirm, u64 nowSec,
+                            bool postOnly = false);
 
     bool ExecuteOrderNow(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
-                         f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, u64 nowSec);
+                         f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, u64 nowSec, bool postOnly = false);
 
     bool AmendSimOrder(EngineState* eng, u64 orderId, f64 newLimitPrice, f64 newTpPrice, f64 newSlPrice, u64 nowSec);
     bool UpdatePositionTpSl(EngineState* eng, u64 posId, f64 newTpPrice, f64 newSlPrice);
     bool CancelSimOrder(EngineState* eng, u64 orderId);
+    u32 CancelAllSimOrders(EngineState* eng, i32 filterInstIdx = -1);
     bool CloseSimPositionMarket(EngineState* eng, u64 posId, u64 nowSec);
+    bool CloseSimPositionPartial(EngineState* eng, u64 posId, f64 fraction, u64 nowSec);
+
+    // Public trade tape & portfolio analytics
+    void PushRecentMarketTrade(EngineState* eng, u32 instIdx, f64 price, f64 sizeBase, OrderSide side, u64 tsMs);
+    void ComputeLedgerAnalytics(const EngineState* eng, LedgerAnalytics* outAnalytics);
 
     // Ledger management (arbitrary user-configurable virtual capital)
     void ResetSimLedger(EngineState* eng, f64 initialUsdt, u64 nowSec);

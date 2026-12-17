@@ -38,10 +38,13 @@ namespace Trade::EngineDetail
                                  f64 maxRefPx, f64 tpPrice, f64 slPrice);
     bool ValidateReduceOnlyAndHoldings(EngineState* eng, const PaperLedger& ledger, const InstrumentSpec& spec, OrderSide side,
                                        OrderType ordType, f64 quantity, bool reduceOnly, u64 excludeOrderId = 0);
+    bool ValidateMinOrderSize(EngineState* eng, const PaperLedger& ledger, const InstrumentSpec& spec, OrderSide side, f64 snappedQty,
+                              bool reduceOnly);
 
     // Ledger accounting & valuation (paper_ledger.cpp)
     void PushEquityPoint(PaperLedger* ledger, f64 equity, f64 baseline);
     void RecordFill(PaperLedger* ledger, const PaperOrder& filled);
+    void AccumulateGrossTradePnl(PaperLedger* ledger, f64 netTradePnl);
     f64 LookupFeeRate(const EngineState* eng, InstType type, bool isMaker);
     f64 OrderLockedCash(const PaperOrder& ord);
     i32 FindLedgerPositionIndex(const PaperLedger& ledger, const SChar* instId, InstType type);
@@ -56,5 +59,9 @@ namespace Trade::EngineDetail
     void ReconcileOpenOrdersForInstrument(EngineState* eng, PaperLedger* ledger, const SChar* instId, InstType type);
     void RefreshLedgerValuation(EngineState* eng, PaperLedger* ledger);
     void ApplyFillToPositions(EngineState* eng, PaperLedger* ledger, PaperOrder* ord);
+
+    // Risk, liquidation & 8h funding settlement (paper_risk.cpp)
     void LiquidateSwapPositionAt(EngineState* eng, PaperLedger* ledger, u32 posIdx, f64 execPx, f64 tickSize, u64 nowSec);
+    bool SettleSwapFundingIfDue(EngineState* eng, PaperLedger* ledger, u64 nowSec);
+    bool StepPositionTriggersAndLiquidation(EngineState* eng, PaperLedger* ledger, u64 nowSec);
 } // namespace Trade::EngineDetail

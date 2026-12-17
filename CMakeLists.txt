@@ -21,6 +21,7 @@ loopui_add_app(EndfieldTradeHUD
         src/engine/paper_engine.cpp
         src/engine/paper_ledger.cpp
         src/engine/paper_matching.cpp
+        src/engine/paper_risk.cpp
         src/engine/paper_storage.cpp
         src/engine/paper_technicals.cpp
 
@@ -30,6 +31,7 @@ loopui_add_app(EndfieldTradeHUD
         src/services/okx/okx_cli_proc_win32.cpp
         src/services/okx/okx_cli_win32.cpp
         src/services/okx/okx_parser.cpp
+        src/services/okx/okx_parser_account.cpp
         src/services/okx/okx_rest_candles.cpp
         src/services/okx/okx_rest_market.cpp
         src/services/okx/okx_ws_win32.cpp
@@ -52,6 +54,7 @@ loopui_add_app(EndfieldTradeHUD
 
         # UI layer — Panels
         src/ui/panels/app_bar.cpp
+        src/ui/panels/blotter_analytics.cpp
         src/ui/panels/blotter_panel.cpp
         src/ui/panels/chart_order_card.cpp
         src/ui/panels/chart_stage.cpp

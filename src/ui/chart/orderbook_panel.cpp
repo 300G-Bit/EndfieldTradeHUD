@@ -9,10 +9,13 @@ namespace Trade::Charts
             u32 BoundInstIdx = 0xFFFFFFFFu;
             bool Initialized = false;
             bool HasAnyDepth = false;
+            bool ShowTrades = false;
             u64 PanelElementId = 0;
             i32 LastPanelH = 0;
             u64 AskRowId[MaxBookLevels] = {};
             u64 BidRowId[MaxBookLevels] = {};
+            u64 TradeRowId[MaxRecentTrades] = {};
+            u8 TradeRowSide[MaxRecentTrades] = {};
             f32 AskDepthFrac[MaxBookLevels] = {};
             f32 BidDepthFrac[MaxBookLevels] = {};
             f32 BidShareFrac = 0.5f;
@@ -22,10 +25,64 @@ namespace Trade::Charts
 
         u32 ComputeOrderBookLevelTier(i32 effH)
         {
-            if (effH >= 268) return 5u;
-            if (effH >= 224) return 4u;
-            if (effH >= 166) return 3u;
+            if (effH >= 492) return 10u;
+            if (effH >= 454) return 9u;
+            if (effH >= 416) return 8u;
+            if (effH >= 378) return 7u;
+            if (effH >= 340) return 6u;
+            if (effH >= 262) return 5u;
+            if (effH >= 228) return 4u;
+            if (effH >= 182) return 3u;
             return 2u;
+        }
+
+        u32 ComputeTradesRowCapacity(i32 effH, bool compact)
+        {
+            const i32 chromeH = compact ? 52 : 60;
+            const i32 pitchH = compact ? 16 : 19;
+            const i32 fit = (effH - chromeH) / pitchH;
+            return (u32)Internal::ClampI32(fit, 3, (i32)MaxRecentTrades);
+        }
+
+        void FormatTradeTimeHms(SChar* out, u32 cap, u64 tsMs)
+        {
+            if (tsMs == 0)
+            {
+                SStr_Copy(out, cap, S("--:--:--"));
+                return;
+            }
+            const u64 secOfDay = ((tsMs / 1000ull) + 8ull * 3600ull) % 86400ull;
+            const u32 hh = (u32)(secOfDay / 3600ull);
+            const u32 mm = (u32)((secOfDay % 3600ull) / 60ull);
+            const u32 ss = (u32)(secOfDay % 60ull);
+            SStr_Format(out, cap, S("%02u:%02u:%02u"), hh, mm, ss);
+        }
+
+        bool BuildOrderBookModeTab(const SChar* id, const SChar* label, bool active, u16 heightPx)
+        {
+            const UI::ElementRenderFn bgFn = active ? Endfield::RenderActiveModeBtnBg : Endfield::RenderToolbarPillBg;
+            const Color textCol = active ? Endfield::TitleText() : Endfield::SecondaryText();
+
+            UI::Button::Begin(id, UI::Button::Options{}
+                                      .FlexGrow(1)
+                                      .MinWidth(UI::SizePixels(0))
+                                      .Height(UI::SizePixels(heightPx))
+                                      .Padding(UI::Padding(0, 6))
+                                      .Border(UI::Border(0))
+                                      .BackgroundColor(Color(0, 0, 0, 0))
+                                      .JustifyContent(UI::JustifyContent::Center)
+                                      .AlignItems(UI::AlignItems::Center)
+                                      .KeyboardFocusable(false)
+                                      .PixelSnapping(false)
+                                      .SuppressInteractionOverlays()
+                                      .RenderBackground(bgFn));
+            {
+                UI::TextOptions txtOpts{};
+                txtOpts.FontSize(9).FontFamily(Endfield::FontForText(label, false)).FontColor(textCol).TextWrap(UI::TextWrap::NoWrap);
+                if (active) txtOpts.Bold();
+                UI::Text(S("lbl"), FrameText(label), txtOpts);
+            }
+            return UI::Button::End().Activated();
         }
 
         void RenderOrderBookRowDepth(UI::Element* el, f32 frac, Color barColor)
@@ -86,6 +143,30 @@ namespace Trade::Charts
             RenderOrderBookRowDepth(el, frac, Endfield::PositiveInk());
         }
 
+        void RenderTradeRowBg(UI::Element* el)
+        {
+            const f32 hotT = el->State.SampleHotT();
+            if (hotT <= 0.005f) return;
+
+            const Rect32 box = el->Geometry.BorderRect;
+            if (box.Right - box.Left <= 4 || box.Bottom - box.Top <= 2) return;
+
+            const Color hoverBg = Endfield::IsDark() ? Color(255, 255, 255, (u8)(20.0f * hotT)) : Color(15, 15, 15, (u8)(16.0f * hotT));
+            Renderer::FillRect(box, hoverBg);
+
+            bool isBuy = true;
+            for (u32 i = 0; i < MaxRecentTrades; i++)
+            {
+                if (g_obAnim.TradeRowId[i] == el->ID.Value)
+                {
+                    isBuy = (g_obAnim.TradeRowSide[i] == (u8)OrderSide::Buy);
+                    break;
+                }
+            }
+            const Color pipCol = (isBuy ? Endfield::PositiveInk() : Endfield::NegativeInk()).WithOpacity(0.85f * hotT);
+            Renderer::FillRect({box.Left, box.Top + 2, box.Left + 2, box.Bottom - 2}, pipCol);
+        }
+
         void RenderObiTrackBg(UI::Element* el)
         {
             const Rect32 box = el->Geometry.BorderRect;
@@ -127,7 +208,7 @@ namespace Trade::Charts
         const InstrumentSpec& spec = eng->Instruments[instIdx];
         const OrderBookSnapshot& book = eng->Books[instIdx];
 
-        // Adapt visible depth levels cleanly to tighter viewports (e.g. 1280x800) while showing full 5+5 at 1480x920+
+        // Adapt visible depth levels (up to 10+10 from 12-level book) or trade tape rows cleanly to actual panel height
         if (g_obAnim.PanelElementId != 0)
         {
             if (const UI::Element* prevPanel = UI::GetElement(UI::ElementID(g_obAnim.PanelElementId)))
@@ -137,15 +218,18 @@ namespace Trade::Charts
             }
         }
         const i32 winH = UI::GetWindowSize().Height;
-        const i32 effH = g_obAnim.LastPanelH > 40 ? g_obAnim.LastPanelH : (winH >= 880 ? 285 : (winH >= 760 ? 185 : 150));
-        const u32 levels = ComputeOrderBookLevelTier(effH);
-        const bool compact = (levels < 5u);
-        const u16 rowH = levels >= 5u ? 18 : (levels == 4u ? 16 : (levels == 3u ? 15 : 14));
-        const u16 padV = compact ? 4 : 6;
+        const i32 effH = g_obAnim.LastPanelH > 40 ? g_obAnim.LastPanelH : (winH >= 880 ? 305 : (winH >= 760 ? 185 : 150));
+        const u32 rawLevels = ComputeOrderBookLevelTier(effH);
+        const u32 levels = rawLevels <= MaxBookLevels ? rawLevels : MaxBookLevels;
+        const bool compact = (effH < 302);
+        const bool ultraTight = (effH < 198);
+        const u16 modeBtnH = compact ? 18 : 20;
+        const u16 rowH = !compact ? 17 : (ultraTight ? 14 : 15);
+        const u16 padV = !compact ? 5 : (ultraTight ? 3 : 4);
         const u16 gapV = compact ? 1 : 2;
-        const u16 midPadV = compact ? 2 : 4;
-        const i32 obiTopMargin = compact ? 2 : 4;
-        const bool showObi = (effH >= 136);
+        const u16 midPadV = compact ? 2 : 3;
+        const i32 obiTopMargin = compact ? 1 : 3;
+        const bool showObi = (effH >= 155);
 
         const u32 askShow = book.AskCount < levels ? book.AskCount : levels;
         const u32 bidShow = book.BidCount < levels ? book.BidCount : levels;
@@ -201,7 +285,7 @@ namespace Trade::Charts
                 Internal::DampF32(g_obAnim.BidShareFrac, targetBidShare, 16.0f, dt, 0.006f, reduced, obMoving);
         }
 
-        if (obMoving) UI::RequestNextFrame(UI::FrameReason::Animation);
+        if (!g_obAnim.ShowTrades && obMoving) UI::RequestNextFrame(UI::FrameReason::Animation);
 
         const Font::Family labelFont = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
 
@@ -217,237 +301,380 @@ namespace Trade::Charts
                                                           .Border(UI::Border(1))
                                                           .BorderColor(Endfield::RingColor()));
         {
-            UI::BeginContainer(S("ob_hdr"),
-                               UI::ElementOptions{}.Width(UI::SizeFill()).Row().JustifyContent(UI::JustifyContent::SpaceBetween));
+            // Dual-Mode Switch: [盘口 | 逐笔] / [BOOK | TRADES]
+            UI::BeginContainer(S("ob_mode_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(4));
             {
-                UI::Text(
-                    S("h_px"), FrameText(useChinese ? S("价格 (USDT)") : S("PRICE (USDT)")),
-                    UI::TextOptions{}.FontSize(9).FontFamily(labelFont).FontColor(Endfield::SteelText()).TextWrap(UI::TextWrap::NoWrap));
-                UI::Text(
-                    S("h_sz"), FrameText(useChinese ? S("数量 / 深度") : S("SIZE / DEPTH")),
-                    UI::TextOptions{}.FontSize(9).FontFamily(labelFont).FontColor(Endfield::SteelText()).TextWrap(UI::TextWrap::NoWrap));
+                if (BuildOrderBookModeTab(S("tab_ob_book"), useChinese ? S("盘口") : S("BOOK"), !g_obAnim.ShowTrades, modeBtnH))
+                {
+                    g_obAnim.ShowTrades = false;
+                }
+                if (BuildOrderBookModeTab(S("tab_ob_trades"), useChinese ? S("逐笔") : S("TRADES"), g_obAnim.ShowTrades, modeBtnH))
+                {
+                    g_obAnim.ShowTrades = true;
+                }
             }
             UI::EndContainer();
 
-            for (i32 i = (i32)levels - 1; i >= 0; i--)
+            if (!g_obAnim.ShowTrades)
             {
-                const bool validLvl = ((u32)i < askShow && book.Asks[i].Price > 0.0);
-                SChar rowId[24], pxTxt[28], szTxt[28];
-                SStr_Format(rowId, S("ask_%d"), i);
-                if (validLvl)
+                UI::BeginContainer(S("ob_hdr"),
+                                   UI::ElementOptions{}.Width(UI::SizeFill()).Row().JustifyContent(UI::JustifyContent::SpaceBetween));
                 {
-                    FormatPrice(pxTxt, 28, book.Asks[i].Price, spec.TickSize);
-                    FormatQty(szTxt, 28, book.Asks[i].Size);
-
-                    UI::Element& rowEl = UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                                          .Width(UI::SizeFill())
-                                                                                          .Height(UI::SizePixels(rowH))
-                                                                                          .Row()
-                                                                                          .AlignItems(UI::AlignItems::Center)
-                                                                                          .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                                          .Padding(UI::Padding(0, 4))
-                                                                                          .Hoverable()
-                                                                                          .Clickable()
-                                                                                          .SuppressInteractionOverlays()
-                                                                                          .PixelSnapping(false)
-                                                                                          .RenderBackground(RenderAskDepthRowBg));
-                    {
-                        UI::Text(S("px"), FrameText(pxTxt),
-                                 UI::TextOptions{}
-                                     .FontSize(11)
-                                     .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::NegativeInk())
-                                     .TabularNums(true)
-                                     .TextWrap(UI::TextWrap::NoWrap));
-                        UI::Text(S("sz"), FrameText(szTxt),
-                                 UI::TextOptions{}
-                                     .FontSize(10)
-                                     .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::BodyText())
-                                     .TabularNums(true)
-                                     .TextWrap(UI::TextWrap::NoWrap));
-                    }
-                    UI::EndContainer();
-                    if ((u32)i < MaxBookLevels) g_obAnim.AskRowId[(u32)i] = rowEl.ID.Value;
-                    if (UI::ResultFromElement(&rowEl).Activated()) clickedPrice = book.Asks[i].Price;
-                }
-                else
-                {
-                    UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                     .Width(UI::SizeFill())
-                                                                     .Height(UI::SizePixels(rowH))
-                                                                     .Row()
-                                                                     .AlignItems(UI::AlignItems::Center)
-                                                                     .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                     .Padding(UI::Padding(0, 4)));
-                    {
-                        UI::Text(S("px"), FrameText(S("--")),
-                                 UI::TextOptions{}
-                                     .FontSize(11)
-                                     .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::SteelText())
-                                     .TabularNums(true)
-                                     .TextWrap(UI::TextWrap::NoWrap));
-                        UI::Text(S("sz"), FrameText(S("--")),
-                                 UI::TextOptions{}
-                                     .FontSize(10)
-                                     .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::SteelText())
-                                     .TabularNums(true)
-                                     .TextWrap(UI::TextWrap::NoWrap));
-                    }
-                    UI::EndContainer();
-                }
-            }
-
-            UI::BeginContainer(S("ob_mid"), UI::ElementOptions{}
-                                                .Width(UI::SizeFill())
-                                                .Padding(UI::Padding(midPadV, 6))
-                                                .Row()
-                                                .AlignItems(UI::AlignItems::Center)
-                                                .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                .BackgroundColor(Endfield::Tokens::CounterBg)
-                                                .Border(UI::Border(1))
-                                                .BorderColor(Endfield::Tokens::DarkRing));
-            {
-                SChar midPx[32], sprTxt[40];
-                if (spec.LastPrice > 0.0)
-                    FormatPrice(midPx, 32, spec.LastPrice, spec.TickSize);
-                else
-                    SStr_Copy(midPx, 32, S("--"));
-
-                if (hasBothSides)
-                {
-                    if (useChinese)
-                        SStr_Format(sprTxt, S("点差 %.1f bps"), book.SpreadBps);
-                    else
-                        SStr_Format(sprTxt, S("SPR %.1f bps"), book.SpreadBps);
-                }
-                else
-                {
-                    SStr_Copy(sprTxt, 40, useChinese ? S("点差 --") : S("SPR --"));
-                }
-                UI::Text(S("last"), FrameText(midPx),
-                         UI::TextOptions{}
-                             .FontSize(compact ? 12 : 13)
-                             .Bold()
-                             .FontFamily(Endfield::MonoFontFamily())
-                             .FontColor(Endfield::Tokens::Yellow)
-                             .TabularNums(true)
-                             .TextWrap(UI::TextWrap::NoWrap));
-                UI::Text(S("spr"), FrameText(sprTxt),
-                         UI::TextOptions{}
-                             .FontSize(9)
-                             .FontFamily(labelFont)
-                             .FontColor(Endfield::Tokens::DarkSteel)
-                             .TabularNums(true)
-                             .TextWrap(UI::TextWrap::NoWrap));
-            }
-            UI::EndContainer();
-
-            for (u32 i = 0; i < levels; i++)
-            {
-                const bool validLvl = (i < bidShow && book.Bids[i].Price > 0.0);
-                SChar rowId[24], pxTxt[28], szTxt[28];
-                SStr_Format(rowId, S("bid_%u"), i);
-                if (validLvl)
-                {
-                    FormatPrice(pxTxt, 28, book.Bids[i].Price, spec.TickSize);
-                    FormatQty(szTxt, 28, book.Bids[i].Size);
-
-                    UI::Element& rowEl = UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                                          .Width(UI::SizeFill())
-                                                                                          .Height(UI::SizePixels(rowH))
-                                                                                          .Row()
-                                                                                          .AlignItems(UI::AlignItems::Center)
-                                                                                          .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                                          .Padding(UI::Padding(0, 4))
-                                                                                          .Hoverable()
-                                                                                          .Clickable()
-                                                                                          .SuppressInteractionOverlays()
-                                                                                          .PixelSnapping(false)
-                                                                                          .RenderBackground(RenderBidDepthRowBg));
-                    {
-                        UI::Text(S("px"), FrameText(pxTxt),
-                                 UI::TextOptions{}
-                                     .FontSize(11)
-                                     .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::PositiveInk())
-                                     .TabularNums(true)
-                                     .TextWrap(UI::TextWrap::NoWrap));
-                        UI::Text(S("sz"), FrameText(szTxt),
-                                 UI::TextOptions{}
-                                     .FontSize(10)
-                                     .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::BodyText())
-                                     .TabularNums(true)
-                                     .TextWrap(UI::TextWrap::NoWrap));
-                    }
-                    UI::EndContainer();
-                    if (i < MaxBookLevels) g_obAnim.BidRowId[i] = rowEl.ID.Value;
-                    if (UI::ResultFromElement(&rowEl).Activated()) clickedPrice = book.Bids[i].Price;
-                }
-                else
-                {
-                    UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                     .Width(UI::SizeFill())
-                                                                     .Height(UI::SizePixels(rowH))
-                                                                     .Row()
-                                                                     .AlignItems(UI::AlignItems::Center)
-                                                                     .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                     .Padding(UI::Padding(0, 4)));
-                    {
-                        UI::Text(S("px"), FrameText(S("--")),
-                                 UI::TextOptions{}
-                                     .FontSize(11)
-                                     .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::SteelText())
-                                     .TabularNums(true)
-                                     .TextWrap(UI::TextWrap::NoWrap));
-                        UI::Text(S("sz"), FrameText(S("--")),
-                                 UI::TextOptions{}
-                                     .FontSize(10)
-                                     .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::SteelText())
-                                     .TabularNums(true)
-                                     .TextWrap(UI::TextWrap::NoWrap));
-                    }
-                    UI::EndContainer();
-                }
-            }
-
-            if (showObi)
-            {
-                UI::BeginContainer(S("obi_box"),
-                                   UI::ElementOptions{}.Width(UI::SizeFill()).Margin(UI::Margin(obiTopMargin, 0, 0, 0)).Column().Gap(gapV));
-                {
-                    SChar obiLbl[64];
-                    if (hasAnyDepth)
-                    {
-                        if (useChinese)
-                            SStr_Format(obiLbl, S("盘口失衡  买 %.0f%% / 卖 %.0f%%"), bidSharePct, 100.0 - bidSharePct);
-                        else
-                            SStr_Format(obiLbl, S("OBI  B %.0f%%  /  A %.0f%%"), bidSharePct, 100.0 - bidSharePct);
-                    }
-                    else
-                    {
-                        SStr_Copy(obiLbl, 64, useChinese ? S("盘口失衡  买 -- / 卖 --") : S("OBI  B --  /  A --"));
-                    }
-
-                    UI::Text(S("lbl"), FrameText(obiLbl),
+                    UI::Text(S("h_px"), FrameText(useChinese ? S("价格 (USDT)") : S("PRICE (USDT)")),
                              UI::TextOptions{}
                                  .FontSize(9)
                                  .FontFamily(labelFont)
                                  .FontColor(Endfield::SteelText())
-                                 .TabularNums(true)
                                  .TextWrap(UI::TextWrap::NoWrap));
-                    UI::MakeElement(S("track"), UI::ElementOptions{}
-                                                    .Width(UI::SizeFill())
-                                                    .Height(UI::SizePixels(compact ? 5 : 6))
-                                                    .PixelSnapping(false)
-                                                    .RenderBackground(RenderObiTrackBg));
+                    UI::Text(S("h_sz"), FrameText(useChinese ? S("数量 / 深度") : S("SIZE / DEPTH")),
+                             UI::TextOptions{}
+                                 .FontSize(9)
+                                 .FontFamily(labelFont)
+                                 .FontColor(Endfield::SteelText())
+                                 .TextWrap(UI::TextWrap::NoWrap));
                 }
                 UI::EndContainer();
+
+                for (i32 i = (i32)levels - 1; i >= 0; i--)
+                {
+                    const bool validLvl = ((u32)i < askShow && book.Asks[i].Price > 0.0);
+                    SChar rowId[24], pxTxt[28], szTxt[28];
+                    SStr_Format(rowId, S("ask_%d"), i);
+                    if (validLvl)
+                    {
+                        FormatPrice(pxTxt, 28, book.Asks[i].Price, spec.TickSize);
+                        FormatQty(szTxt, 28, book.Asks[i].Size);
+
+                        UI::Element& rowEl =
+                            UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
+                                                                             .Width(UI::SizeFill())
+                                                                             .Height(UI::SizePixels(rowH))
+                                                                             .Row()
+                                                                             .AlignItems(UI::AlignItems::Center)
+                                                                             .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                             .Padding(UI::Padding(0, 4))
+                                                                             .Hoverable()
+                                                                             .Clickable()
+                                                                             .SuppressInteractionOverlays()
+                                                                             .PixelSnapping(false)
+                                                                             .RenderBackground(RenderAskDepthRowBg));
+                        {
+                            UI::Text(S("px"), FrameText(pxTxt),
+                                     UI::TextOptions{}
+                                         .FontSize(ultraTight ? 10 : 11)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::NegativeInk())
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap));
+                            UI::Text(S("sz"), FrameText(szTxt),
+                                     UI::TextOptions{}
+                                         .FontSize(10)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::BodyText())
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap));
+                        }
+                        const UI::ElementResult rowRes = UI::EndContainer();
+                        if ((u32)i < MaxBookLevels) g_obAnim.AskRowId[(u32)i] = rowEl.ID.Value;
+                        if (rowRes.Activated()) clickedPrice = book.Asks[i].Price;
+                    }
+                    else
+                    {
+                        UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
+                                                                         .Width(UI::SizeFill())
+                                                                         .Height(UI::SizePixels(rowH))
+                                                                         .Row()
+                                                                         .AlignItems(UI::AlignItems::Center)
+                                                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                         .Padding(UI::Padding(0, 4)));
+                        {
+                            UI::Text(S("px"), FrameText(S("--")),
+                                     UI::TextOptions{}
+                                         .FontSize(ultraTight ? 10 : 11)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::SteelText())
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap));
+                            UI::Text(S("sz"), FrameText(S("--")),
+                                     UI::TextOptions{}
+                                         .FontSize(10)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::SteelText())
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap));
+                        }
+                        UI::EndContainer();
+                    }
+                }
+
+                UI::BeginContainer(S("ob_mid"), UI::ElementOptions{}
+                                                    .Width(UI::SizeFill())
+                                                    .Padding(UI::Padding(midPadV, 6))
+                                                    .Row()
+                                                    .AlignItems(UI::AlignItems::Center)
+                                                    .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                    .BackgroundColor(Endfield::Tokens::CounterBg)
+                                                    .Border(UI::Border(1))
+                                                    .BorderColor(Endfield::Tokens::DarkRing));
+                {
+                    SChar midPx[32], sprTxt[40];
+                    if (spec.LastPrice > 0.0)
+                        FormatPrice(midPx, 32, spec.LastPrice, spec.TickSize);
+                    else
+                        SStr_Copy(midPx, 32, S("--"));
+
+                    if (hasBothSides)
+                    {
+                        if (useChinese)
+                            SStr_Format(sprTxt, S("点差 %.1f bps"), book.SpreadBps);
+                        else
+                            SStr_Format(sprTxt, S("SPR %.1f bps"), book.SpreadBps);
+                    }
+                    else
+                    {
+                        SStr_Copy(sprTxt, 40, useChinese ? S("点差 --") : S("SPR --"));
+                    }
+                    UI::Text(S("last"), FrameText(midPx),
+                             UI::TextOptions{}
+                                 .FontSize(compact ? 12 : 13)
+                                 .Bold()
+                                 .FontFamily(Endfield::MonoFontFamily())
+                                 .FontColor(Endfield::Tokens::Yellow)
+                                 .TabularNums(true)
+                                 .TextWrap(UI::TextWrap::NoWrap));
+                    UI::Text(S("spr"), FrameText(sprTxt),
+                             UI::TextOptions{}
+                                 .FontSize(9)
+                                 .FontFamily(labelFont)
+                                 .FontColor(Endfield::Tokens::DarkSteel)
+                                 .TabularNums(true)
+                                 .TextWrap(UI::TextWrap::NoWrap));
+                }
+                UI::EndContainer();
+
+                for (u32 i = 0; i < levels; i++)
+                {
+                    const bool validLvl = (i < bidShow && book.Bids[i].Price > 0.0);
+                    SChar rowId[24], pxTxt[28], szTxt[28];
+                    SStr_Format(rowId, S("bid_%u"), i);
+                    if (validLvl)
+                    {
+                        FormatPrice(pxTxt, 28, book.Bids[i].Price, spec.TickSize);
+                        FormatQty(szTxt, 28, book.Bids[i].Size);
+
+                        UI::Element& rowEl =
+                            UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
+                                                                             .Width(UI::SizeFill())
+                                                                             .Height(UI::SizePixels(rowH))
+                                                                             .Row()
+                                                                             .AlignItems(UI::AlignItems::Center)
+                                                                             .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                             .Padding(UI::Padding(0, 4))
+                                                                             .Hoverable()
+                                                                             .Clickable()
+                                                                             .SuppressInteractionOverlays()
+                                                                             .PixelSnapping(false)
+                                                                             .RenderBackground(RenderBidDepthRowBg));
+                        {
+                            UI::Text(S("px"), FrameText(pxTxt),
+                                     UI::TextOptions{}
+                                         .FontSize(ultraTight ? 10 : 11)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::PositiveInk())
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap));
+                            UI::Text(S("sz"), FrameText(szTxt),
+                                     UI::TextOptions{}
+                                         .FontSize(10)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::BodyText())
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap));
+                        }
+                        const UI::ElementResult rowRes = UI::EndContainer();
+                        if (i < MaxBookLevels) g_obAnim.BidRowId[i] = rowEl.ID.Value;
+                        if (rowRes.Activated()) clickedPrice = book.Bids[i].Price;
+                    }
+                    else
+                    {
+                        UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
+                                                                         .Width(UI::SizeFill())
+                                                                         .Height(UI::SizePixels(rowH))
+                                                                         .Row()
+                                                                         .AlignItems(UI::AlignItems::Center)
+                                                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                         .Padding(UI::Padding(0, 4)));
+                        {
+                            UI::Text(S("px"), FrameText(S("--")),
+                                     UI::TextOptions{}
+                                         .FontSize(ultraTight ? 10 : 11)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::SteelText())
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap));
+                            UI::Text(S("sz"), FrameText(S("--")),
+                                     UI::TextOptions{}
+                                         .FontSize(10)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::SteelText())
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap));
+                        }
+                        UI::EndContainer();
+                    }
+                }
+
+                if (showObi)
+                {
+                    UI::BeginContainer(
+                        S("obi_box"), UI::ElementOptions{}.Width(UI::SizeFill()).Margin(UI::Margin(obiTopMargin, 0, 0, 0)).Column().Gap(1));
+                    {
+                        SChar obiLbl[64];
+                        if (hasAnyDepth)
+                        {
+                            if (useChinese)
+                                SStr_Format(obiLbl, S("盘口失衡  买 %.0f%% / 卖 %.0f%%"), bidSharePct, 100.0 - bidSharePct);
+                            else
+                                SStr_Format(obiLbl, S("OBI  B %.0f%%  /  A %.0f%%"), bidSharePct, 100.0 - bidSharePct);
+                        }
+                        else
+                        {
+                            SStr_Copy(obiLbl, 64, useChinese ? S("盘口失衡  买 -- / 卖 --") : S("OBI  B --  /  A --"));
+                        }
+
+                        UI::Text(S("lbl"), FrameText(obiLbl),
+                                 UI::TextOptions{}
+                                     .FontSize(9)
+                                     .FontFamily(labelFont)
+                                     .FontColor(Endfield::SteelText())
+                                     .TabularNums(true)
+                                     .TextWrap(UI::TextWrap::NoWrap));
+                        UI::MakeElement(S("track"), UI::ElementOptions{}
+                                                        .Width(UI::SizeFill())
+                                                        .Height(UI::SizePixels(compact ? 4 : 5))
+                                                        .PixelSnapping(false)
+                                                        .RenderBackground(RenderObiTrackBg));
+                    }
+                    UI::EndContainer();
+                }
+            }
+            else
+            {
+                // Time & Sales (TRADES) Mode
+                UI::BeginContainer(S("tr_hdr"), UI::ElementOptions{}.Width(UI::SizeFill()).Padding(UI::Padding(0, 4)).Row().Gap(4));
+                {
+                    UI::Text(S("h_px"), FrameText(useChinese ? S("价格") : S("PRICE")),
+                             UI::TextOptions{}
+                                 .FlexGrow(1)
+                                 .MinWidth(UI::SizePixels(0))
+                                 .FontSize(9)
+                                 .FontFamily(labelFont)
+                                 .FontColor(Endfield::SteelText())
+                                 .TextWrap(UI::TextWrap::NoWrap));
+                    UI::Text(S("h_sz"), FrameText(useChinese ? S("数量") : S("SIZE")),
+                             UI::TextOptions{}
+                                 .Width(UI::SizePixels(62))
+                                 .FontSize(9)
+                                 .FontFamily(labelFont)
+                                 .FontColor(Endfield::SteelText())
+                                 .TextAlign(Renderer::TextAlign::MiddleRight)
+                                 .TextWrap(UI::TextWrap::NoWrap));
+                    UI::Text(S("h_tm"), FrameText(useChinese ? S("时间") : S("TIME")),
+                             UI::TextOptions{}
+                                 .Width(UI::SizePixels(52))
+                                 .FontSize(9)
+                                 .FontFamily(labelFont)
+                                 .FontColor(Endfield::SteelText())
+                                 .TextAlign(Renderer::TextAlign::MiddleRight)
+                                 .TextWrap(UI::TextWrap::NoWrap));
+                }
+                UI::EndContainer();
+
+                const i32 rawTrCount = Internal::MinI32((i32)eng->RecentTradeCounts[instIdx], (i32)MaxRecentTrades);
+                const u32 availTrades = rawTrCount > 0 ? (u32)rawTrCount : 0u;
+                const u32 maxRows = ComputeTradesRowCapacity(effH, compact);
+                const u32 showTrades = availTrades < maxRows ? availTrades : maxRows;
+                const u16 trRowH = compact ? 15 : 17;
+
+                if (showTrades == 0)
+                {
+                    UI::BeginContainer(S("tr_empty"), UI::ElementOptions{}
+                                                          .Width(UI::SizeFill())
+                                                          .Padding(UI::Padding(10, 4))
+                                                          .Row()
+                                                          .JustifyContent(UI::JustifyContent::Center));
+                    {
+                        UI::Text(S("msg"), FrameText(useChinese ? S("暂无逐笔成交数据") : S("NO RECENT TRADES")),
+                                 UI::TextOptions{}
+                                     .FontSize(10)
+                                     .FontFamily(labelFont)
+                                     .FontColor(Endfield::SteelText())
+                                     .TextWrap(UI::TextWrap::NoWrap));
+                    }
+                    UI::EndContainer();
+                }
+                else
+                {
+                    for (u32 i = 0; i < showTrades; i++)
+                    {
+                        const MarketTradeItem& tr = eng->RecentTrades[instIdx][i];
+                        SChar rowId[24], pxTxt[28], szTxt[24], tmTxt[16];
+                        SStr_Format(rowId, S("trade_row_%u"), i);
+                        FormatPrice(pxTxt, 28, tr.Price, spec.TickSize);
+                        FormatQty(szTxt, 24, tr.Size);
+                        FormatTradeTimeHms(tmTxt, 16, tr.TimestampMs);
+
+                        const Color pxCol = (tr.Side == OrderSide::Buy) ? Endfield::PositiveInk() : Endfield::NegativeInk();
+                        UI::Element& rowEl = UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
+                                                                                              .Width(UI::SizeFill())
+                                                                                              .Height(UI::SizePixels(trRowH))
+                                                                                              .Row()
+                                                                                              .AlignItems(UI::AlignItems::Center)
+                                                                                              .Padding(UI::Padding(0, 4))
+                                                                                              .Gap(4)
+                                                                                              .Hoverable()
+                                                                                              .Clickable()
+                                                                                              .SuppressInteractionOverlays()
+                                                                                              .PixelSnapping(false)
+                                                                                              .RenderBackground(RenderTradeRowBg));
+                        {
+                            UI::Text(S("px"), FrameText(pxTxt),
+                                     UI::TextOptions{}
+                                         .FlexGrow(1)
+                                         .MinWidth(UI::SizePixels(0))
+                                         .FontSize(compact ? 10 : 11)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(pxCol)
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap)
+                                         .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                            UI::Text(S("sz"), FrameText(szTxt),
+                                     UI::TextOptions{}
+                                         .Width(UI::SizePixels(62))
+                                         .FontSize(10)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::BodyText())
+                                         .TextAlign(Renderer::TextAlign::MiddleRight)
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap)
+                                         .TextOverflow(Renderer::TextOverflow::Ellipsis));
+                            UI::Text(S("tm"), FrameText(tmTxt),
+                                     UI::TextOptions{}
+                                         .Width(UI::SizePixels(52))
+                                         .FontSize(9)
+                                         .FontFamily(Endfield::MonoFontFamily())
+                                         .FontColor(Endfield::SteelText())
+                                         .TextAlign(Renderer::TextAlign::MiddleRight)
+                                         .TabularNums(true)
+                                         .TextWrap(UI::TextWrap::NoWrap));
+                        }
+                        const UI::ElementResult rowRes = UI::EndContainer();
+
+                        g_obAnim.TradeRowId[i] = rowEl.ID.Value;
+                        g_obAnim.TradeRowSide[i] = (u8)tr.Side;
+                        if (rowRes.Activated() && tr.Price > 0.0) clickedPrice = tr.Price;
+                    }
+                }
             }
         }
         UI::EndContainer();
@@ -455,6 +682,7 @@ namespace Trade::Charts
         g_obAnim.PanelElementId = panelEl.ID.Value;
         const i32 retainedH = panelEl.Geometry.BorderRect.Bottom - panelEl.Geometry.BorderRect.Top;
         if (retainedH > 40) g_obAnim.LastPanelH = retainedH;
+        if (clickedPrice > 0.0) UI::RequestNextFrame(UI::FrameReason::Animation);
         return clickedPrice;
     }
 } // namespace Trade::Charts

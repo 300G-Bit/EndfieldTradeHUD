@@ -34,7 +34,14 @@ namespace Trade::Panels
                                          live.Synced ? Endfield::PositiveInk() : Endfield::SteelText(), true);
 
                 SStr_Format(trdVal, S("%.2f USDT"), live.TradingEquityUsdt);
-                SStr_Copy(trdSub, Trade::Tr(lang, S("现货与合约交易账户"), S("SPOT & DERIVATIVES EQUITY")));
+                const f64 spM = live.SpotMakerFee * 10000.0;
+                const f64 spT = live.SpotTakerFee * 10000.0;
+                const f64 swM = live.SwapMakerFee * 10000.0;
+                const f64 swT = live.SwapTakerFee * 10000.0;
+                if (Trade::IsZh(lang))
+                    SStr_Format(trdSub, S("费率 现%.1f/%.1f · 约%.1f/%.1f bp"), spM, spT, swM, swT);
+                else
+                    SStr_Format(trdSub, S("FEE SP %.1f/%.1f · SW %.1f/%.1f bps"), spM, spT, swM, swT);
                 Endfield::BuildStatPlate(S("stat_cash"), I18n::KpiLiveTradeTitle(lang), trdVal, Endfield::TitleText(), trdSub,
                                          Endfield::SteelText(), false);
 
@@ -45,10 +52,25 @@ namespace Trade::Panels
 
                 SStr_Copy(posVal, live.Synced ? Trade::Tr(lang, S("已连接 (只读)"), S("CONNECTED"))
                                               : Trade::Tr(lang, S("未连接"), S("DISCONNECTED")));
-                if (Trade::IsZh(lang))
-                    SStr_Format(posSub, S("实盘持仓 %u  |  设置中刷新"), live.PositionCount);
+                const u64 nowSec = NowSeconds();
+                SChar ageBuf[40];
+                if (live.LastSyncEpochSec == 0)
+                {
+                    SStr_Copy(ageBuf, Trade::Tr(lang, S("待同步"), S("NOT SYNCED")));
+                }
                 else
-                    SStr_Format(posSub, S("POSITIONS %u  |  REFRESH IN SETTINGS"), live.PositionCount);
+                {
+                    const u64 ageSec = (nowSec >= live.LastSyncEpochSec) ? (nowSec - live.LastSyncEpochSec) : 0;
+                    if (ageSec < 60)
+                        SStr_Format(ageBuf, Trade::IsZh(lang) ? S("同步于 %llus 前") : S("SYNCED %llus AGO"), (unsigned long long)ageSec);
+                    else
+                        SStr_Format(ageBuf, Trade::IsZh(lang) ? S("同步于 %llum 前") : S("SYNCED %llum AGO"),
+                                    (unsigned long long)(ageSec / 60));
+                }
+                if (Trade::IsZh(lang))
+                    SStr_Format(posSub, S("实盘持仓 %u  |  %s"), live.PositionCount, ageBuf);
+                else
+                    SStr_Format(posSub, S("POS %u  |  %s"), live.PositionCount, ageBuf);
                 Endfield::BuildStatPlate(S("stat_rpnl"), I18n::KpiLivePosTitle(lang), posVal,
                                          live.Synced ? Endfield::PositiveInk() : Endfield::SteelText(), posSub, Endfield::SteelText(),
                                          false);

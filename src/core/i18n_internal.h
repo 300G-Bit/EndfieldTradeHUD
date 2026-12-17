@@ -77,6 +77,7 @@ namespace Trade::I18nDetail
         const SChar* OrderSourceTpSl;
         const SChar* OrderSourceManual;
         const SChar* OrderSourceLiq;
+        const SChar* OrderSourceFund;
         const SChar* MktCloseBtn;
         const SChar* CancelOrderBtn;
 

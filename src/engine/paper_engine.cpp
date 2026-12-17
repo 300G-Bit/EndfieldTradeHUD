@@ -180,10 +180,12 @@ namespace Trade
             if (recycleIdx < 0) return -1;
             idx = (u32)recycleIdx;
             eng->CandleCounts[idx] = 0;
+            eng->RecentTradeCounts[idx] = 0;
             eng->CandleHistoryLoading[idx] = false;
             eng->CandleHistoryExhausted[idx] = false;
             memset(&eng->Technicals[idx], 0, sizeof(TechnicalSnapshot));
             memset(&eng->Books[idx], 0, sizeof(OrderBookSnapshot));
+            memset(&eng->RecentTrades[idx], 0, sizeof(eng->RecentTrades[idx]));
         }
 
         const i32 catIdx = FindCatalogIndex(eng, instId);
@@ -201,6 +203,11 @@ namespace Trade
             s.TickSize = c.TickSize > 0.0 ? c.TickSize : 0.01;
             s.LotSize = c.LotSize > 0.0 ? c.LotSize : 0.001;
             s.ContractVal = c.ContractVal > 0.0 ? c.ContractVal : 1.0;
+            s.MinOrderQty = c.MinOrderQty > 0.0 ? c.MinOrderQty : s.LotSize;
+            const f64 defMaxLev = (s.Type == InstType::Spot) ? 1.0 : (s.Category == InstCategory::UsStock ? 10.0 : 20.0);
+            s.MaxLeverage = (s.Type == InstType::Spot)
+                                ? 1.0
+                                : EngineDetail::Min64(100.0, EngineDetail::Max64(1.0, c.MaxLeverage >= 1.0 ? c.MaxLeverage : defMaxLev));
             s.LastPrice = priceHint > 0.0 ? priceHint : (c.LastPrice > 0.0 ? c.LastPrice : 100.0);
             s.Change24hPct = c.Change24hPct;
             s.VolUsd24h = c.VolUsd24h > 0.0 ? c.VolUsd24h : 48000000.0;
@@ -222,6 +229,8 @@ namespace Trade
             s.TickSize = px >= 1000.0 ? 0.1 : (px >= 1.0 ? 0.001 : (px >= 0.005 ? 0.00001 : 0.00000001));
             s.LotSize = px >= 1000.0 ? 0.001 : (px >= 1.0 ? 0.01 : 1.0);
             s.ContractVal = 1.0;
+            s.MinOrderQty = s.LotSize;
+            s.MaxLeverage = (s.Type == InstType::Spot) ? 1.0 : 20.0;
             s.LastPrice = px;
             s.Change24hPct = 1.52;
             s.VolUsd24h = 48000000.0;
@@ -581,6 +590,8 @@ namespace Trade
             cat.TickSize = c_catalogPresets[c].Tick;
             cat.LotSize = c_catalogPresets[c].Lot;
             cat.ContractVal = c_catalogPresets[c].CtVal;
+            cat.MinOrderQty = cat.LotSize;
+            cat.MaxLeverage = (cat.Type == InstType::Spot) ? 1.0 : (cat.Category == InstCategory::UsStock ? 10.0 : 20.0);
             cat.LastPrice = c_catalogPresets[c].Price;
             cat.Change24hPct = c_catalogPresets[c].ChgPct;
             cat.VolUsd24h = c_catalogPresets[c].VolM * 1000000.0;
@@ -602,6 +613,8 @@ namespace Trade
             s.TickSize = c_catalogPresets[i].Tick;
             s.LotSize = c_catalogPresets[i].Lot;
             s.ContractVal = c_catalogPresets[i].CtVal;
+            s.MinOrderQty = s.LotSize;
+            s.MaxLeverage = (s.Type == InstType::Spot) ? 1.0 : (s.Category == InstCategory::UsStock ? 10.0 : 20.0);
             s.LastPrice = c_catalogPresets[i].Price;
             s.Change24hPct = c_catalogPresets[i].ChgPct;
             s.VolUsd24h = c_catalogPresets[i].VolM * 1000000.0;
@@ -617,6 +630,7 @@ namespace Trade
         SStr_Copy(sim.Name, SimLedgerDisplayName(eng->Language));
         sim.InitialEquityUsdt = eng->Prefs.SimInitialUsdt;
         sim.CashUsdt = sim.InitialEquityUsdt;
+        sim.PeakEquityUsdt = sim.InitialEquityUsdt;
         sim.NextOrderId = 5001;
         sim.NextPositionId = 1;
         sim.TableRevision = 1;

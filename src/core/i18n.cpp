@@ -259,6 +259,7 @@ namespace Trade::I18n
     const SChar* OrderSourceLabel(UiLang lang, OrderSource src) noexcept
     {
         const auto& tbl = ActiveTable(lang);
+        if (src == OrderSource::Funding) return tbl.OrderSourceFund;
         if (src == OrderSource::Liquidation) return tbl.OrderSourceLiq;
         if (src == OrderSource::TpSl) return tbl.OrderSourceTpSl;
         return tbl.OrderSourceManual;

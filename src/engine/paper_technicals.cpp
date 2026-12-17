@@ -100,8 +100,48 @@ namespace Trade
             SArena_EndScratch(scratch);
             RecomputeTechnicals(eng, idx);
             SynthesizeOrderBookFromPrice(eng, idx);
+
+            // Seed 12 realistic initial public tape trades (oldest -> newest so RecentTrades[idx][0] is newest)
+            eng->RecentTradeCounts[idx] = 0;
+            const InstrumentSpec& spec = eng->Instruments[idx];
+            const OrderBookSnapshot& book = eng->Books[idx];
+            const f64 tick = (std::isfinite(spec.TickSize) && spec.TickSize > 0.0) ? spec.TickSize : 0.01;
+            const f64 lot = (std::isfinite(spec.LotSize) && spec.LotSize > 0.0) ? spec.LotSize : 0.001;
+            const f64 minQty = Max64(lot, std::isfinite(spec.MinOrderQty) && spec.MinOrderQty > 0.0 ? spec.MinOrderQty : lot);
+            const f64 baseUnit = Max64(minQty, 950.0 / Max64(1e-8, anchorPrice));
+            for (u32 k = 0; k < 12; k++)
+            {
+                const OrderSide tSide = (nextRand() >= 0.46) ? OrderSide::Buy : OrderSide::Sell;
+                const f64 refQuote = (tSide == OrderSide::Buy && book.AskCount > 0)
+                                         ? book.Asks[0].Price
+                                         : ((tSide == OrderSide::Sell && book.BidCount > 0) ? book.Bids[0].Price : anchorPrice);
+                const f64 jitter = (nextRand() - 0.5) * 2.0 * Max64(tick, anchorPrice * 0.00022);
+                const f64 px = SnapPriceToTick(Max64(tick, refQuote + jitter), tick);
+                const f64 sz = Max64(minQty, SnapQtyToLot(baseUnit * (0.35 + nextRand() * 1.95), lot));
+                const u64 ts = nowMs > (u64)(11 - k) * 2000ull ? (nowMs - (u64)(11 - k) * 2000ull) : nowMs;
+                PushRecentMarketTrade(eng, idx, px, sz, tSide, ts);
+            }
         }
     } // namespace EngineDetail
+
+    void PushRecentMarketTrade(EngineState* eng, u32 instIdx, f64 price, f64 sizeBase, OrderSide side, u64 tsMs)
+    {
+        if (!eng || instIdx >= eng->InstrumentCount) return;
+        if (!std::isfinite(price) || price <= 0.0 || !std::isfinite(sizeBase) || sizeBase <= 0.0) return;
+
+        const u32 count = eng->RecentTradeCounts[instIdx];
+        const u32 moveCount = count < MaxRecentTrades ? count : (MaxRecentTrades - 1);
+        for (u32 i = moveCount; i > 0; i--)
+        {
+            eng->RecentTrades[instIdx][i] = eng->RecentTrades[instIdx][i - 1];
+        }
+        MarketTradeItem& head = eng->RecentTrades[instIdx][0];
+        head.Price = price;
+        head.Size = sizeBase;
+        head.Side = side;
+        head.TimestampMs = tsMs;
+        if (count < MaxRecentTrades) eng->RecentTradeCounts[instIdx] = count + 1;
+    }
 
     void RecomputeTechnicals(EngineState* eng, u32 instIdx)
     {
@@ -491,6 +531,42 @@ namespace Trade
                 }
             }
             return true;
+        }
+
+        bool ValidateMinOrderSize(EngineState* eng, const PaperLedger& ledger, const InstrumentSpec& spec, OrderSide side, f64 snappedQty,
+                                  bool reduceOnly)
+        {
+            const f64 lot = (std::isfinite(spec.LotSize) && spec.LotSize > 0.0) ? spec.LotSize : 0.0;
+            const f64 minOrd = (std::isfinite(spec.MinOrderQty) && spec.MinOrderQty > 0.0) ? spec.MinOrderQty : 0.0;
+            const f64 minReq = Max64(lot, minOrd);
+            if (minReq <= 0.0 || snappedQty + 1e-12 >= minReq) return true;
+
+            // Allow closing/reducing positions even when remaining position size is below MinOrderQty
+            if (reduceOnly) return true;
+            if (spec.Type == InstType::Spot && side == OrderSide::Sell)
+            {
+                const f64 held = HeldSpotQty(ledger, spec.InstId);
+                if (held > 0.0 && (held + 1e-12 < minReq || snappedQty + 1e-9 >= held)) return true;
+            }
+            else if (spec.Type == InstType::Swap)
+            {
+                const i32 posIdx = FindLedgerPositionIndex(ledger, spec.InstId, InstType::Swap);
+                const PosSide orderDir = (side == OrderSide::Buy) ? PosSide::Long : PosSide::Short;
+                if (posIdx >= 0 && ledger.Positions[posIdx].Side != orderDir)
+                {
+                    const f64 posQty = ledger.Positions[posIdx].Quantity;
+                    if (snappedQty <= posQty + 1e-9 && (posQty + 1e-12 < minReq || snappedQty + 1e-9 >= posQty)) return true;
+                }
+            }
+
+            SChar minBuf[32], msg[160];
+            FormatQty(minBuf, 32, minReq);
+            if (eng && eng->Language == UiLang::EnUS)
+                SStr_Format(msg, S("Minimum order quantity for %s is %s %s."), spec.InstId, minBuf, spec.BaseCcy);
+            else
+                SStr_Format(msg, S("%s 最小委托数量为 %s %s。"), spec.InstId, minBuf, spec.BaseCcy);
+            PushToast(eng, 4, PickLang(eng, S("委托数量低于最小限制"), S("BELOW MIN ORDER SIZE")), msg);
+            return false;
         }
     } // namespace EngineDetail
 } // namespace Trade

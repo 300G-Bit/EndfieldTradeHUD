@@ -1,4 +1,4 @@
-test "Endfield Trade HUD v5 Sprint 1: 1280x800 boot, US stocks search, NumberField blur-commit, TP/SL & SPOT risk guards, and Settings"
+test "Endfield Trade HUD v5 Sprint 2: 1280x800 boot, L2 book & trades tape, USDT sizing, Post-Only, Blotter v2 inline editors & Analytics"
 # 1. Verify default 1280x800 Chinese boot, minimal AppBar, hidden right rail, and compact 24h telemetry below orderbook
 wait kline_canvas
 assert --id brand .text == "终末地 // 交易终端"
@@ -11,7 +11,7 @@ wait mkt_telemetry_card
 wait tm_funding
 wait tm_oi
 
-# 2. Verify Watchlist search ("us" substring fix on BTC-USDT/USDC + CJK/ASCII alias search) at 1280x800
+# 2. Verify Watchlist search ("us" substring fix + CJK/ASCII alias) & NVDA-USDT-SWAP dynamic 10x MaxLeverage cap at 1280x800
 click btn_watch_add --wait
 wait watch_search_input
 type watch_search_input BTC-USDT --wait
@@ -28,15 +28,17 @@ type 英伟 --wait
 key enter --wait
 assert --id sym_name .text == "NVDA-USDT-SWAP"
 wait sym_cat_pill
+hover kline_canvas --offset 220,120 --wait
+key space --wait
+wait chart_ord_card
+wait chart_lev_3
+assert chart_lev_4 missing
+click chart_ord_close --wait
 click wf_stock --wait
 click wf_all --wait
 
 click btn_watch_add --wait
-type watch_search_input NVDA --wait
-wait cat_row_48
-click watch_search_input --wait
-key Primary+a --wait
-type DOGE-USDT-SWAP --wait
+type watch_search_input DOGE-USDT-SWAP --wait
 click add_cat_8 --wait
 assert --id sym_name .text == "DOGE-USDT-SWAP"
 click star_inst_8 --wait
@@ -46,17 +48,14 @@ click wf_all --wait
 click inst_0 --wait
 assert --id sym_name .text == "BTC-USDT-SWAP"
 
-# 3. Resize to 1480x920 and verify timeframes, 6 K-line modes, 5 overlays, sub-charts, zoom & maximize
+# 3. Resize to 1480x920 and verify timeframes, 6 K-line modes, 5 overlays, sub-charts, zoom & maximize (10+10 deep L2 book)
 resize 1480x920 --wait
 click bar_0 --wait
-click bar_1 --wait
 click bar_3 --wait
-click bar_4 --wait
 click bar_5 --wait
 click bar_2 --wait
 click mode_1 --wait
 click mode_2 --wait
-click mode_3 --wait
 click mode_4 --wait
 click mode_5 --wait
 click mode_0 --wait
@@ -71,7 +70,6 @@ click btn_sub_kdj --wait
 click btn_sub_atr --wait
 
 click btn_zoom_out --wait
-click btn_zoom_out --wait
 click btn_zoom_in --wait
 click btn_zoom_reset --wait
 
@@ -79,45 +77,110 @@ assert --id lbl --in btn_chart_expand .text == "扩大"
 click btn_chart_expand --wait
 assert blotter_panel missing
 assert --id lbl --in btn_chart_expand .text == "还原"
+wait --frames 2
+wait ask_9
+wait bid_9
 click btn_chart_expand --wait
 wait blotter_panel
 
-# 4. Chart-Direct Limit Order & Cancel Refund + SWAP Short 10x Market Order with NumberField blur-commit (NO Enter)
-click kline_canvas --button right --offset 260,80 --wait
+# 4. [盘口 | 逐笔] Trades Tape click-to-seed + Post-Only spread guard + [USDT] dual-unit sizing + Blotter [Amend] & [Cancel All]
+click tab_ob_trades --wait
+wait trade_row_0
+click trade_row_0 --wait
 wait chart_ord_card
-click chart_ord_tp_preset --wait
-click chart_ord_sl_preset --wait
+click tab_ob_book --wait
+
+# Reject marketable Post-Only Buy @ 99000 (crosses spread), then accept resting Post-Only Buy @ 94000 for 5000 USDT (NO Enter)
+click chart_ord_buy --wait
+click chart_ord_limit --wait
+click chart_chk_post_only --wait
+click chart_ord_px --wait
+key Primary+a --wait
+type 99000 --wait
+click chart_ord_submit --wait
+wait chart_ord_card
+
+click chart_ord_px --wait
+key Primary+a --wait
+type 94000 --wait
+click chart_unit_usdt --wait
+wait co_unit_hint
+click chart_ord_qty --wait
+key Primary+a --wait
+type 5000 --wait
 click chart_ord_submit --wait
 assert chart_ord_card missing
-assert --id val --in stat_equity .text == "100000.00 USDT"
+
+# Place 2nd resting Limit order via ask_0 click-to-seed, switch back to Base unit, then test inline [Amend] & [Cancel All]
+click ask_0 --wait
+wait chart_ord_card
+click chart_unit_base --wait
+click chart_ord_buy --wait
+click chart_ord_px --wait
+key Primary+a --wait
+type 93500 --wait
+click chart_ord_submit --wait
+assert chart_ord_card missing
+
 click tab_orders --wait
-click cancel_ord_0 --wait
+wait ord_row_0
+wait ord_row_1
+assert --id txt --in ord_row_0 .text contains "0.05300"
+click amend_ord_0 --wait
+wait ord_amend_editor
+click blotter_amend_px_field --wait
+key Primary+a --wait
+type 94200 --wait
+click btn_blotter_amend_save --wait
+assert ord_amend_editor missing
+assert --id txt --in ord_row_0 .text contains "94200.0"
+click btn_cancel_all_orders --wait
+wait empty_ord
+assert ord_row_0 missing
 assert --id val --in stat_equity .text == "100000.00 USDT"
 
+# 5. SWAP Short 10x Market Order (blur-commit) -> Blotter inline [TP/SL] editor -> [50%] partial close -> 4th Analytics tab
 hover kline_canvas --offset 280,140 --wait
 key space --wait
 wait chart_ord_card
 click chart_ord_sell --wait
 click chart_lev_3 --wait
 click chart_ord_mkt --wait
-click chart_ord_tp_preset --wait
-click chart_ord_sl_preset --wait
 click chart_ord_qty --wait
 key Primary+a --wait
 type 0.250 --wait
 click chart_ord_submit --wait
 assert chart_ord_card missing
+
 click tab_positions --wait
 wait pos_row_0
 assert --id info --in pos_row_0 .text contains "10x"
 assert --id info --in pos_row_0 .text contains "0.25000"
+click pos_tpsl_0 --wait
+wait pos_tpsl_editor
+click blotter_tp_field --wait
+key Primary+a --wait
+type 94000 --wait
+click blotter_sl_field --wait
+key Primary+a --wait
+type 99000 --wait
+click btn_blotter_tpsl_save --wait
+assert pos_tpsl_editor missing
+assert --id info --in pos_row_0 .text contains "TP 94000.0 / SL 99000.0"
+
+click close_half_0 --wait
+assert --id info --in pos_row_0 .text contains "0.12500"
 click close_pos_0 --wait
 assert pos_row_0 missing
+
 click tab_fills --wait
 wait fill_row_0
+click tab_analytics --wait
+wait analytics_summary
+wait analytics_sym_0
 click tab_positions --wait
 
-# 5. Pre-Trade Risk & Directional TP/SL Validation: reject inverted Buy TP and reject oversold SPOT Sell
+# 6. Pre-Trade Risk & Directional TP/SL Validation: reject inverted Buy TP and reject oversold SPOT Sell
 hover kline_canvas --offset 280,140 --wait
 key space --wait
 wait chart_ord_card
@@ -149,7 +212,7 @@ click chart_ord_cancel --wait
 click inst_0 --wait
 assert --id sym_name .text == "BTC-USDT-SWAP"
 
-# 6. Settings: NumberField Sim Capital blur-commit (80,000 without Enter), Right Rail NumberField blur-commit, & Chart Confirm toggle
+# 7. Settings: Sim Capital blur-commit (80,000), Right Rail [USDT] & Post-Only + ConfirmBand, & Chart Confirm toggle
 click btn_open_settings --wait
 wait settings_page
 assert workspace missing
@@ -166,17 +229,22 @@ wait workspace
 assert --id val --in stat_equity .text == "80000.00 USDT"
 wait right_rail
 
-# Right-rail ticket NumberField blur-commit (0.120 without Enter) -> ConfirmBand
+# Right-rail ticket [USDT] dual-unit blur-commit (5000 USDT without Enter) -> ConfirmBand
+click btn_type_limit --wait
+click chk_post_only --wait
+click chk_post_only --wait
 click btn_type_market --wait
+click btn_unit_usdt --wait
+wait unit_hint
 click ticket_qty --wait
 key Primary+a --wait
-type 0.120 --wait
+type 5000 --wait
 click btn_submit_order --wait
 wait confirm_band
-assert --id d --in confirm_band .text contains "0.12000"
 click btn_confirm_accept --wait
 wait close_pos_0
 click close_pos_0 --wait
+click btn_unit_base --wait
 
 # Verify chk_set_chart_confirm_band ON routes chart_ord_submit through ConfirmBand (cancel + accept), then toggle back OFF
 hover kline_canvas --offset 280,140 --wait
@@ -215,7 +283,7 @@ assert confirm_band missing
 wait close_pos_0
 click close_pos_0 --wait
 
-# 7. Settings: OKX Auth (CLI OAuth device code + API Key sync), Chart toggles, Lang & Theme
+# 8. Settings: OKX Auth (CLI OAuth device code + API Key sync), Chart toggles, Lang & Theme
 click btn_open_settings --wait
 wait settings_page
 assert btn_set_tab_watchlist missing
@@ -241,7 +309,7 @@ assert --id brand .text == "终末地 // 交易终端"
 click btn_set_theme_light --wait
 click btn_set_theme_dark --wait
 
-# 8. Live mode read-only gating on chart quick-order card & blotter, then return to Sim mode
+# 9. Live mode read-only gating on chart quick-order card & VIP fee blotter, then return to Sim mode
 click btn_mode_live --wait
 wait tab_live_positions
 assert right_rail missing

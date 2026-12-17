@@ -9,7 +9,7 @@ namespace Trade::Bridge
     // Called once per frame in App::Begin() to drain WebSocket updates, schedule fallback REST polls & apply results
     void Tick(EngineState* eng, u64 frameTimeUs);
 
-    // Triggers an immediate public market refresh (tickers + orderbook + 300 candles + SWAP funding/OI for selected symbol)
+    // Triggers an immediate public market refresh (tickers + 12-level orderbook + trades + 300 candles + SWAP funding/OI)
     void RequestMarketRefresh(EngineState* eng, bool includeCandles = true);
 
     // Paginates older historical K-line bars prepended jump-free at Candles[instIdx][0] up to MaxCandles (2048).

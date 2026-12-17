@@ -449,12 +449,12 @@ namespace Trade::Charts::Internal
             vwapV += bars[i].Volume;
         }
 
-        // Frame nearby active Draft lines smoothly without collapsing scale during partial keystrokes
-        if (vs->Draft.Active)
+        // Frame nearby active Draft & Position TP/SL lines smoothly without collapsing scale on distant outliers
         {
             const f64 rawSpan = MaxF(spec.TickSize * 10.0, targetMaxPx - targetMinPx);
-            const f64 guardLo = targetMinPx - rawSpan * 0.65;
-            const f64 guardHi = targetMaxPx + rawSpan * 0.65;
+            const f64 guardMargin = MaxF(rawSpan * 0.65, targetMaxPx * 0.022);
+            const f64 guardLo = targetMinPx - guardMargin;
+            const f64 guardHi = targetMaxPx + guardMargin;
             auto includeNearby = [&](f64 px)
             {
                 if (px > 0.0 && px >= guardLo && px <= guardHi)
@@ -463,13 +463,28 @@ namespace Trade::Charts::Internal
                     if (px > targetMaxPx) targetMaxPx = px;
                 }
             };
-            const f64 draftEntryPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
-            const bool allowDraftTpSl = !(spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
-            includeNearby(draftEntryPx);
-            if (allowDraftTpSl)
+            if (vs->Draft.Active)
             {
-                includeNearby(vs->Draft.TpPrice);
-                includeNearby(vs->Draft.SlPrice);
+                const f64 draftEntryPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
+                const bool allowDraftTpSl = !(spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
+                includeNearby(draftEntryPx);
+                if (allowDraftTpSl)
+                {
+                    includeNearby(vs->Draft.TpPrice);
+                    includeNearby(vs->Draft.SlPrice);
+                }
+            }
+            if (vs->ShowPositionLines && eng->Mode == TradingMode::Sim)
+            {
+                const PaperLedger& ledger = ActiveLedger(eng);
+                for (u32 i = 0; i < ledger.PositionCount; i++)
+                {
+                    const PaperPosition& p = ledger.Positions[i];
+                    if (SStr_Compare(p.InstId, spec.InstId) != 0) continue;
+                    includeNearby(p.AvgEntry);
+                    includeNearby(p.TpPrice);
+                    includeNearby(p.SlPrice);
+                }
             }
         }
 

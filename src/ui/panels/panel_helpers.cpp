@@ -1,4 +1,5 @@
 #include "ui/panels/ui_state.h"
+#include "services/okx/okx_bridge.h"
 #include "ui/theme/endfield_theme.h"
 #include <cmath>
 
@@ -48,6 +49,50 @@ namespace Trade::Panels
         }
         if (!std::isfinite(rawStep) || rawStep <= 0.0) return minRepresentable;
         return rawStep < minRepresentable ? minRepresentable : rawStep;
+    }
+
+    f64 EffectiveMaxLeverage(const Trade::InstrumentSpec& spec)
+    {
+        if (spec.Type == Trade::InstType::Spot) return 1.0;
+        if (!std::isfinite(spec.MaxLeverage) || spec.MaxLeverage < 1.0) return 20.0;
+        return spec.MaxLeverage > 100.0 ? 100.0 : spec.MaxLeverage;
+    }
+
+    f64 EffectiveMinOrderQty(const Trade::InstrumentSpec& spec)
+    {
+        const f64 lot = (std::isfinite(spec.LotSize) && spec.LotSize > 0.0) ? spec.LotSize : 0.0001;
+        if (!std::isfinite(spec.MinOrderQty) || spec.MinOrderQty <= lot) return lot;
+        return spec.MinOrderQty;
+    }
+
+    u32 BuildLeveragePresets(const Trade::InstrumentSpec& spec, f64 outLevs[5])
+    {
+        if (!outLevs) return 0;
+        const f64 maxLev = floor(EffectiveMaxLeverage(spec) + 1e-6);
+        if (maxLev <= 1.0)
+        {
+            outLevs[0] = 1.0;
+            return 1;
+        }
+
+        constexpr f64 c_base[5] = {1.0, 3.0, 5.0, 10.0, 20.0};
+        u32 count = 0;
+        for (u32 i = 0; i < 5; i++)
+        {
+            if (c_base[i] <= maxLev + 1e-6)
+            {
+                outLevs[count++] = c_base[i];
+            }
+        }
+        if (count == 5 && maxLev > 20.0 + 0.5)
+        {
+            outLevs[4] = maxLev;
+        }
+        else if (count > 0 && count < 5 && fabs(outLevs[count - 1] - maxLev) > 0.5)
+        {
+            outLevs[count++] = maxLev;
+        }
+        return count;
     }
 
     void ResetNumberFieldState(UI::NumberField::State*& fieldState)
@@ -378,7 +423,8 @@ namespace Trade::Panels
                 evt->Kind == UI::EventKind::Key && evt->KeyPhase == ::Input::KeyPhase::Press && evt->Key == ::Input::Keys::Escape;
             if (isEscKey)
             {
-                if (state->SettingsOpen || state->ChartView.Draft.Active || state->WatchAddOpen || state->ChartView.ChartMaximized)
+                if (state->SettingsOpen || state->ChartView.Draft.Active || state->WatchAddOpen || state->EditingTpSlPosId != 0 ||
+                    state->EditingAmendOrderId != 0 || state->ChartView.ChartMaximized)
                 {
                     escTriggered = true;
                     UI::ConsumeEvent(evt);
@@ -415,6 +461,11 @@ namespace Trade::Panels
                 state->WatchAddOpen = false;
                 UI::TextInput::Clear(state->WatchSearchInput);
             }
+            else if (state->EditingTpSlPosId != 0 || state->EditingAmendOrderId != 0)
+            {
+                state->EditingTpSlPosId = 0;
+                state->EditingAmendOrderId = 0;
+            }
             else if (state->ChartView.ChartMaximized)
             {
                 state->ChartView.ChartMaximized = false;
@@ -429,6 +480,18 @@ namespace Trade::Panels
         }
     }
 
+    void SelectInstrumentByIndex(AppState* state, u32 instIdx)
+    {
+        if (!state || instIdx >= state->Engine.InstrumentCount) return;
+        state->Engine.SelectedInstrument = instIdx;
+        state->ChartView.PanBars = 0;
+        ResetChartOrderFields(state);
+        Trade::Charts::DismissChartOrder(&state->ChartView);
+        SyncTicketToInstrument(state, instIdx);
+        Trade::Bridge::RequestMarketRefresh(&state->Engine, true);
+        Trade::SaveEngineState(&state->Engine);
+    }
+
     void SyncTicketToInstrument(AppState* state, u32 instIdx)
     {
         if (!state || instIdx >= state->Engine.InstrumentCount) return;
@@ -436,20 +499,27 @@ namespace Trade::Panels
         state->TicketBoundInst = instIdx;
         state->TicketPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
         const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.001;
+        const f64 minQty = EffectiveMinOrderQty(spec);
         const f64 rawQty = 1000.0 / (spec.LastPrice > 0.0 ? spec.LastPrice : 100.0);
         state->TicketQty = Trade::SnapQtyToLot(rawQty, lot);
+        if (state->TicketQty < minQty) state->TicketQty = Trade::SnapQtyToLot(minQty + lot * 0.5, lot);
         if (state->TicketQty < lot) state->TicketQty = lot;
+        const f64 maxLev = EffectiveMaxLeverage(spec);
         if (spec.Type == Trade::InstType::Spot)
         {
             state->TicketLeverage = 1.0;
             state->TicketReduceOnly = false;
         }
-        else if (state->TicketLeverage < 1.0)
+        else
         {
-            state->TicketLeverage = 3.0;
+            if (state->TicketLeverage < 1.0) state->TicketLeverage = 3.0;
+            if (state->TicketLeverage > maxLev) state->TicketLeverage = maxLev;
         }
         state->TicketTp = 0.0;
         state->TicketSl = 0.0;
+        state->TicketPostOnly = false;
+        const f64 px = state->TicketPrice > 0.0 ? state->TicketPrice : spec.LastPrice;
+        state->TicketUsdtDraft = (px > 0.0) ? (floor(state->TicketQty * px * 100.0 + 0.5) / 100.0) : 1000.0;
         ResetTicketFields(state);
     }
 
@@ -506,6 +576,7 @@ namespace Trade::Panels
         const f64 px = (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
         if (px <= 0.0) return;
         state->TicketQty = ComputePercentOrderQty(state, spec, state->TicketSide, state->TicketType, px, state->TicketLeverage, fraction);
+        state->TicketUsdtDraft = floor(state->TicketQty * px * 100.0 + 0.5) / 100.0;
         ResetNumberFieldState(state->QtyField);
     }
 
