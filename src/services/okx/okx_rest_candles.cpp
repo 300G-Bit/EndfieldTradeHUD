@@ -11,8 +11,11 @@ namespace Trade::Bridge::Detail
     {
         void OnCandlesResponse(Http::Response* resp)
         {
+            if (!resp) return;
             MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
+            if (!ctx || resp->Id == Http::InvalidRequestId || resp->Id != ctx->CandleReq) return;
             ctx->CandleReq = Http::InvalidRequestId;
+
             Json::Value root = {};
             bool ok = false;
             ParseUtf8HttpBody(resp, &root, &ok);
@@ -22,11 +25,14 @@ namespace Trade::Bridge::Detail
             if (!Json::IsArray(arr) || arr->ArrayValue.Count < 5) return;
 
             EngineState* eng = ctx->Engine;
-            if (ctx->CandleReqBarIndex != eng->SelectedBarIndex) return;
+            if (!eng || ctx->CandleReqBarIndex != eng->SelectedBarIndex) return;
 
             const i32 foundIdx = FindInstrumentIndex(eng, ctx->CandleReqInstId);
             if (foundIdx < 0) return;
             const u32 instIdx = (u32)foundIdx;
+            const InstrumentSpec& spec = eng->Instruments[instIdx];
+            const bool isSwap = (spec.Type == InstType::Swap);
+            const f64 ctVal = spec.ContractVal > 0.0 ? spec.ContractVal : 1.0;
 
             const u32 rawCount = arr->ArrayValue.Count < MaxCandles ? arr->ArrayValue.Count : MaxCandles;
             CandleBar* incoming = SArena_PushArrayRaw<CandleBar>(resp->Arena, rawCount);
@@ -36,15 +42,11 @@ namespace Trade::Bridge::Detail
             for (i32 i = (i32)rawCount - 1; i >= 0; i--)
             {
                 const Json::Value* row = &arr->ArrayValue.Items[i];
-                if (!Json::IsArray(row) || row->ArrayValue.Count < 6) continue;
                 CandleBar b = {};
-                b.TimestampMs = ParseJsonU64Flexible(&row->ArrayValue.Items[0], 0);
-                b.Open = ParseJsonNumberFlexible(&row->ArrayValue.Items[1], 0.0);
-                b.High = ParseJsonNumberFlexible(&row->ArrayValue.Items[2], 0.0);
-                b.Low = ParseJsonNumberFlexible(&row->ArrayValue.Items[3], 0.0);
-                b.Close = ParseJsonNumberFlexible(&row->ArrayValue.Items[4], 0.0);
-                b.Volume = ParseJsonNumberFlexible(&row->ArrayValue.Items[5], 0.0);
-                if (b.TimestampMs > 0 && b.Close > 0.0) incoming[inCount++] = b;
+                if (ParseOkxCandleRow(row, isSwap, ctVal, &b))
+                {
+                    incoming[inCount++] = b;
+                }
             }
 
             if (inCount < 5) return;
@@ -87,9 +89,7 @@ namespace Trade::Bridge::Detail
                 eng->Instruments[instIdx].LastPrice = eng->Candles[instIdx][finalCount - 1].Close;
                 if (eng->Instruments[instIdx].Type == InstType::Spot || eng->Instruments[instIdx].MarkPrice <= 0.0)
                     eng->Instruments[instIdx].MarkPrice = eng->Instruments[instIdx].LastPrice;
-                eng->LastMarketUpdateMs = eng->Candles[instIdx][finalCount - 1].TimestampMs;
                 RecomputeTechnicals(eng, instIdx);
-                UI::RequestNextFrame(UI::FrameReason::Animation);
             }
         }
 
@@ -108,8 +108,11 @@ namespace Trade::Bridge::Detail
             req.UserData = hctx;
             req.ResponseCallback = [](Http::Response* resp)
             {
+                if (!resp) return;
                 HistoryFetchContext* hc = (HistoryFetchContext*)resp->UserData;
+                if (!hc || resp->Id == Http::InvalidRequestId || resp->Id != hc->ReqId) return;
                 hc->ReqId = Http::InvalidRequestId;
+
                 EngineState* eng = hc->Engine;
                 if (!eng) return;
 
@@ -124,7 +127,6 @@ namespace Trade::Bridge::Detail
                 if (!resp->Succeeded())
                 {
                     eng->CandleHistoryLoading[instIdx] = false;
-                    UI::RequestNextFrame(UI::FrameReason::Animation);
                     return;
                 }
 
@@ -134,7 +136,6 @@ namespace Trade::Bridge::Detail
                 if (!ok)
                 {
                     eng->CandleHistoryLoading[instIdx] = false;
-                    UI::RequestNextFrame(UI::FrameReason::Animation);
                     return;
                 }
 
@@ -142,6 +143,9 @@ namespace Trade::Bridge::Detail
                 const u32 rawCount = Json::IsArray(arr) ? arr->ArrayValue.Count : 0;
                 const u32 curCount = eng->CandleCounts[instIdx];
                 const u64 oldestExistingTs = curCount > 0 ? eng->Candles[instIdx][0].TimestampMs : UINT64_MAX;
+                const InstrumentSpec& spec = eng->Instruments[instIdx];
+                const bool isSwap = (spec.Type == InstType::Swap);
+                const f64 ctVal = spec.ContractVal > 0.0 ? spec.ContractVal : 1.0;
 
                 CandleBar* parsed = rawCount > 0 ? SArena_PushArrayRaw<CandleBar>(resp->Arena, rawCount) : nullptr;
                 u32 parsedCount = 0;
@@ -150,15 +154,11 @@ namespace Trade::Bridge::Detail
                 for (i32 i = (i32)rawCount - 1; i >= 0; i--)
                 {
                     const Json::Value* row = &arr->ArrayValue.Items[i];
-                    if (!Json::IsArray(row) || row->ArrayValue.Count < 6) continue;
                     CandleBar b = {};
-                    b.TimestampMs = ParseJsonU64Flexible(&row->ArrayValue.Items[0], 0);
-                    b.Open = ParseJsonNumberFlexible(&row->ArrayValue.Items[1], 0.0);
-                    b.High = ParseJsonNumberFlexible(&row->ArrayValue.Items[2], 0.0);
-                    b.Low = ParseJsonNumberFlexible(&row->ArrayValue.Items[3], 0.0);
-                    b.Close = ParseJsonNumberFlexible(&row->ArrayValue.Items[4], 0.0);
-                    b.Volume = ParseJsonNumberFlexible(&row->ArrayValue.Items[5], 0.0);
-                    if (b.TimestampMs > 0 && b.TimestampMs < oldestExistingTs && b.Close > 0.0) parsed[parsedCount++] = b;
+                    if (ParseOkxCandleRow(row, isSwap, ctVal, &b) && b.TimestampMs < oldestExistingTs)
+                    {
+                        parsed[parsedCount++] = b;
+                    }
                 }
 
                 if (parsedCount == 0)
@@ -171,7 +171,6 @@ namespace Trade::Bridge::Detail
                     }
                     eng->CandleHistoryLoading[instIdx] = false;
                     eng->CandleHistoryExhausted[instIdx] = true;
-                    UI::RequestNextFrame(UI::FrameReason::Animation);
                     return;
                 }
 
@@ -188,7 +187,6 @@ namespace Trade::Bridge::Detail
                 if (eng->CandleCounts[instIdx] >= MaxCandles) eng->CandleHistoryExhausted[instIdx] = true;
 
                 RecomputeTechnicals(eng, instIdx);
-                UI::RequestNextFrame(UI::FrameReason::Animation);
             };
 
             hctx->ReqId = Http::Start(req);
@@ -283,7 +281,6 @@ namespace Trade::Bridge::Detail
             eng->CandleHistoryLoading[instIdx] = false;
             eng->CandleHistoryExhausted[instIdx] = (eng->CandleCounts[instIdx] >= MaxCandles);
             RecomputeTechnicals(eng, instIdx);
-            UI::RequestNextFrame(UI::FrameReason::Animation);
             return;
         }
 

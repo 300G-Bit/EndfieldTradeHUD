@@ -1,51 +1,12 @@
 #include "loopui/loopui.h"
 #include "services/okx/okx_internal.h"
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#include <shellapi.h>
-#endif
-
-#include <string.h>
 #include <type_traits>
 
 namespace Trade::Bridge::Detail
 {
     namespace
     {
-        enum class CliExecStatus : u8
-        {
-            Ok = 0,
-            NotInstalled,
-            SpawnFailed,
-            Canceled,
-            TimedOut,
-            NonZeroExit,
-            InvalidJson
-        };
-
-        struct CliExecResult
-        {
-            CliExecStatus Status;
-            u32 ExitCode;
-            SChar ErrorSummary[128];
-        };
-
-        struct CliProcControl
-        {
-            u32 CancelRequested;
-#if defined(_WIN32)
-            SLock ProcLock;
-            HANDLE ActiveJobObj;
-#endif
-        };
-
         struct CliSyncJob
         {
             EngineState* Engine;
@@ -53,6 +14,7 @@ namespace Trade::Bridge::Detail
             CliProcControl Proc;
             CliExecResult Exec;
             u8 AuthState; // 0=other/logged_in, 1=pending, 2=not_logged_in
+            OkxAccountParseMeta ParseMeta;
             OkxRealSnapshot Result;
             Tasks::Handle TaskHandle;
         };
@@ -71,31 +33,11 @@ namespace Trade::Bridge::Detail
             Tasks::Handle TaskHandle;
         };
 
-        static_assert(std::is_trivially_destructible_v<CliExecResult>, "CliExecResult must remain POD");
-        static_assert(std::is_trivially_destructible_v<CliProcControl>, "CliProcControl must remain POD");
         static_assert(std::is_trivially_destructible_v<CliSyncJob>, "CliSyncJob must remain POD");
         static_assert(std::is_trivially_destructible_v<CliOAuthJob>, "CliOAuthJob must remain POD");
 
         CliSyncJob* g_cliJob = nullptr;
         CliOAuthJob* g_oauthJob = nullptr;
-
-        // Strict compile & runtime read-only guard: blocks any trading/transfer OKX CLI subcommands.
-        bool IsStrictlyReadOnlyOkxArgs(const SChar* args)
-        {
-            static const SChar* const kAllowed[] = {S("auth status --json"),
-                                                    S("auth login --manual --site global"),
-                                                    S("auth login --manual --site eea"),
-                                                    S("auth login --manual --site us"),
-                                                    S("auth login --manual --site tr"),
-                                                    S("account balance-all --json"),
-                                                    S("account positions --json"),
-                                                    S("account fees --instType SPOT --json"),
-                                                    S("account fees --instType SWAP --json")};
-            if (!args || !args[0]) return false;
-            for (const SChar* ok : kAllowed)
-                if (SStr_CompareIgnoreCaseAscii(args, ok) == 0) return true;
-            return false;
-        }
 
         const SChar* OAuthLoginArgsForSite(OkxSite site)
         {
@@ -108,11 +50,6 @@ namespace Trade::Bridge::Detail
         {
             return isEn ? S("AWAITING BROWSER LOGIN // CONFIRM DEVICE CODE THEN CLICK VERIFY & SYNC")
                         : S("等待浏览器授权完成 // 确认验证码后点击「验证并同步」");
-        }
-
-        bool IsCliProcCanceled(const CliProcControl* proc)
-        {
-            return Tasks::IsCanceled() || (proc && SAtomicLoad(&proc->CancelRequested) != 0);
         }
 
         bool ContainsOkxAuthSpawnError(const SChar* msg)
@@ -197,323 +134,12 @@ namespace Trade::Bridge::Detail
                             exec.ExitCode);
         }
 
-#if defined(_WIN32)
-        static_assert(sizeof(SChar) == sizeof(wchar_t), "SChar must match wchar_t on Win32");
-
-        void TerminateActiveCliJobTree(CliProcControl* proc)
-        {
-            if (!proc) return;
-            SLockAcquire(&proc->ProcLock);
-            if (proc->ActiveJobObj) ::TerminateJobObject(proc->ActiveJobObj, 1);
-            SLockRelease(&proc->ProcLock);
-        }
-
-        bool RegisterOrClearJob(CliProcControl* proc, HANDLE hJob, bool clear)
-        {
-            if (!proc) return false;
-            SLockAcquire(&proc->ProcLock);
-            const bool canceled = !clear && IsCliProcCanceled(proc);
-            if (clear && proc->ActiveJobObj == hJob)
-                proc->ActiveJobObj = nullptr;
-            else if (!clear && !canceled)
-                proc->ActiveJobObj = hJob;
-            SLockRelease(&proc->ProcLock);
-            return canceled;
-        }
-
-        bool IsRegularFileW(const wchar_t* path)
-        {
-            const DWORD a = (path && path[0]) ? ::GetFileAttributesW(path) : INVALID_FILE_ATTRIBUTES;
-            return (a != INVALID_FILE_ATTRIBUTES) && ((a & FILE_ATTRIBUTE_DIRECTORY) == 0);
-        }
-
-        // Dynamic executable discovery: PATH first, then common Windows npm/pnpm/yarn/volta/scoop/bun/fnm/nvm/node dirs.
-        bool ResolveOkxExecutable(SChar* outPath, u32 cap, bool* outIsBatch)
-        {
-            static const wchar_t* const kNames[] = {L"okx.exe", L"okx.cmd", L"okx.bat"};
-            static const bool kBatch[] = {false, true, true};
-            static const wchar_t kFallbackDirs[] =
-                L"%APPDATA%\\npm;%LOCALAPPDATA%\\pnpm;%LOCALAPPDATA%\\Yarn\\bin;%USERPROFILE%\\.volta\\bin;"
-                L"%USERPROFILE%\\scoop\\shims;%USERPROFILE%\\.bun\\bin;%APPDATA%\\fnm\\aliases\\default;"
-                L"%USERPROFILE%\\.fnm\\aliases\\default;%NVM_SYMLINK%;%LOCALAPPDATA%\\okx;%USERPROFILE%\\.okx\\bin;"
-                L"%ProgramFiles%\\nodejs;D:\\node.js\\node_global";
-            wchar_t expanded[2048] = {};
-            const DWORD expN = ::ExpandEnvironmentStringsW(kFallbackDirs, expanded, 2048);
-            const u32 passCount = (expN > 0 && expN < 2048) ? 2u : 1u;
-            for (u32 s = 0; s < passCount; s++)
-            {
-                for (u32 i = 0; i < 3; i++)
-                {
-                    wchar_t found[512] = {};
-                    const DWORD n = ::SearchPathW(s == 0 ? nullptr : expanded, kNames[i], nullptr, 512, found, nullptr);
-                    if (n > 0 && n < 512 && IsRegularFileW(found) && (u32)n + 1 <= cap)
-                    {
-                        memcpy(outPath, found, (size_t)(n + 1) * sizeof(SChar));
-                        *outIsBatch = kBatch[i];
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
-        void ExtractActionableCliError(const char* errBuf, u32 errLen, const char* outBuf, u32 outLen, SChar* dst, u32 cap)
-        {
-            dst[0] = u'\0';
-            if (cap < 2) return;
-            auto pfx = [](const char* s, u32 n, const char* p) { return n >= strlen(p) && memcmp(s, p, strlen(p)) == 0; };
-            const char *sel = nullptr, *bufs[2] = {errBuf, outBuf};
-            u32 selLen = 0, lens[2] = {errLen, outLen};
-            for (u32 b = 0; b < 2 && !sel; b++)
-            {
-                for (u32 i = 0; bufs[b] && i < lens[b];)
-                {
-                    const char* nl = (const char*)memchr(bufs[b] + i, '\n', lens[b] - i);
-                    u32 ls = i, le = nl ? (u32)(nl - bufs[b]) : lens[b];
-                    i = nl ? le + 1 : lens[b];
-                    while (ls < le && (u8)bufs[b][ls] <= ' ')
-                        ls++;
-                    while (le > ls && (u8)bufs[b][le - 1] <= ' ')
-                        le--;
-                    const u32 ll = le - ls;
-                    const char* ln = bufs[b] + ls;
-                    if (!ll || pfx(ln, ll, "(node:") || pfx(ln, ll, "(Use `node ") || pfx(ln, ll, "Version:") || pfx(ln, ll, "at "))
-                        continue;
-                    const bool isErr = pfx(ln, ll, "Error:") || pfx(ln, ll, "error:");
-                    if (isErr || (!sel && !pfx(ln, ll, "Code:")))
-                    {
-                        sel = ln;
-                        selLen = ll;
-                        if (isErr) break;
-                    }
-                }
-            }
-            if (!sel || !selLen) return;
-
-            char clean[256] = {};
-            u32 out = 0;
-            for (u32 i = 0; i < selLen && out + 1 < (cap < 256u ? cap : 256u); i++)
-            {
-                const u8 ch = (u8)sel[i];
-                if (ch == 0x1B && i + 1 < selLen && sel[i + 1] == '[')
-                {
-                    i++;
-                    while (++i < selLen && ((u8)sel[i] < 0x40 || (u8)sel[i] > 0x7E))
-                        continue;
-                    continue;
-                }
-                clean[out++] = ch < 0x20 ? ' ' : (char)ch;
-            }
-            if (!out) return;
-            int wLen = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, clean, (int)out, (wchar_t*)dst, (int)(cap - 1));
-            if (wLen <= 0) wLen = ::MultiByteToWideChar(CP_ACP, 0, clean, (int)out, (wchar_t*)dst, (int)(cap - 1));
-            dst[wLen > 0 ? (u32)wLen : 0u] = u'\0';
-        }
-
-        bool TryParseJsonSlice(SArena* arena, const char* utf8, u32 len, Json::Value* outVal)
-        {
-            if (!len) return false;
-            SArenaTemp tmp = SArena_BeginTemp(arena);
-            SChar* u16 = SArena_PushArrayRaw<SChar>(arena, (size_t)len + 2);
-            const u32 u16Len = SStr_FromUtf8(utf8, len, u16, len + 2);
-            bool ok = false;
-            if (u16Len) u16[u16Len] = u'\0';
-            Json::Value parsed = u16Len ? Json::Parse(arena, u16, u16Len, &ok) : Json::MakeNull();
-            if (ok && (Json::IsObject(&parsed) || Json::IsArray(&parsed)))
-            {
-                *outVal = parsed;
-                return true;
-            }
-            SArena_EndTemp(tmp);
-            return false;
-        }
-
-        bool TryParseJsonFromOutput(SArena* arena, const char* raw, u32 totalRead, Json::Value* outVal)
-        {
-            if (!raw || !totalRead) return false;
-            u32 s = (totalRead >= 3 && (u8)raw[0] == 0xEF && (u8)raw[1] == 0xBB && (u8)raw[2] == 0xBF) ? 3u : 0u;
-            u32 te = totalRead;
-            while (s < te && (u8)raw[s] <= ' ')
-                s++;
-            while (te > s && raw[te - 1] != '}' && raw[te - 1] != ']')
-                te--;
-            for (u32 pass = 0; pass < 2; pass++)
-            {
-                for (u32 i = s, n = 0; i < te && n < 16; i++)
-                {
-                    if (raw[i] != '{' && raw[i] != '[') continue;
-                    if (pass == 0 && i > s && raw[i - 1] != '\n' && raw[i - 1] != '\r') continue;
-                    n++;
-                    if (TryParseJsonSlice(arena, raw + i, te - i, outVal)) return true;
-                    const char* nl = (const char*)memchr(raw + i, '\n', te - i);
-                    if (nl && TryParseJsonSlice(arena, raw + i, (u32)(nl - (raw + i)), outVal)) return true;
-                }
-            }
-            return false;
-        }
-
-        bool DrainPipeNonBlocking(HANDLE pipe, char* buf, u32 cap, u32* ioLen, bool* ioEof)
-        {
-            bool readAny = false;
-            for (DWORD avail = 0, got = 0; !*ioEof;)
-            {
-                if (!::PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr)) break;
-                if (!avail) return readAny;
-                char discard[1024];
-                const bool space = (*ioLen < cap);
-                const DWORD room = space ? (DWORD)(cap - *ioLen) : (DWORD)sizeof(discard);
-                if (!::ReadFile(pipe, space ? (buf + *ioLen) : discard, avail < room ? avail : room, &got, nullptr) || !got) break;
-                if (space) *ioLen += (u32)got;
-                readAny = true;
-            }
-            *ioEof = true;
-            return readAny;
-        }
-
-        bool RunOkxReadOnlyJson(CliProcControl* proc, SArena* arena, const SChar* subArgs, Json::Value* outVal, CliExecResult* outExec,
-                                u32 timeoutMs)
-        {
-            if (!outExec) return false;
-            CliExecResult& ex = *outExec;
-            ex = {};
-            auto fail = [&](CliExecStatus st)
-            {
-                ex.Status = st;
-                return false;
-            };
-            if (IsCliProcCanceled(proc)) return fail(CliExecStatus::Canceled);
-            if (!IsStrictlyReadOnlyOkxArgs(subArgs)) return fail(CliExecStatus::SpawnFailed);
-
-            SChar okxPath[512] = {};
-            bool isBatch = true;
-            if (!ResolveOkxExecutable(okxPath, 512, &isBatch)) return fail(CliExecStatus::NotInstalled);
-
-            wchar_t comSpec[512] = {};
-            const wchar_t* appName = (const wchar_t*)okxPath;
-            SChar cmdLine[768] = {};
-            if (isBatch)
-            {
-                static const wchar_t kDefaultCmd[] = L"C:\\Windows\\System32\\cmd.exe";
-                const DWORD n = ::GetEnvironmentVariableW(L"ComSpec", comSpec, 512);
-                appName = (n > 0 && n < 512 && IsRegularFileW(comSpec)) ? comSpec : kDefaultCmd;
-                SStr_Format(cmdLine, S("cmd.exe /d /s /c \"\"%s\" %s\""), okxPath, subArgs);
-            }
-            else
-                SStr_Format(cmdLine, S("\"%s\" %s"), okxPath, subArgs);
-
-            SECURITY_ATTRIBUTES sa = {};
-            sa.nLength = sizeof(sa);
-            sa.bInheritHandle = TRUE;
-            HANDLE outR = nullptr, outW = nullptr, errR = nullptr, errW = nullptr;
-            if (!::CreatePipe(&outR, &outW, &sa, 0) || !::CreatePipe(&errR, &errW, &sa, 0))
-            {
-                if (outR) ::CloseHandle(outR);
-                if (outW) ::CloseHandle(outW);
-                return fail(CliExecStatus::SpawnFailed);
-            }
-            ::SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
-            ::SetHandleInformation(errR, HANDLE_FLAG_INHERIT, 0);
-            HANDLE nulIn =
-                ::CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            HANDLE hJob = ::CreateJobObjectW(nullptr, nullptr);
-            if (hJob)
-            {
-                JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = {};
-                jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                ::SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli));
-            }
-
-            STARTUPINFOW si = {};
-            si.cb = sizeof(si);
-            si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-            si.wShowWindow = SW_HIDE;
-            si.hStdOutput = outW;
-            si.hStdError = errW;
-            si.hStdInput = (nulIn != INVALID_HANDLE_VALUE) ? nulIn : ::GetStdHandle(STD_INPUT_HANDLE);
-
-            PROCESS_INFORMATION pi = {};
-            const BOOL launched = ::CreateProcessW(appName, (wchar_t*)cmdLine, nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
-                                                   nullptr, nullptr, &si, &pi);
-            ::CloseHandle(outW);
-            ::CloseHandle(errW);
-            if (nulIn != INVALID_HANDLE_VALUE) ::CloseHandle(nulIn);
-
-            bool canceled = false, timedOut = false, procExited = false;
-            DWORD exitCode = 1;
-            constexpr u32 maxOut = 512 * 1024, maxErr = 32 * 1024;
-            char *outBuf = nullptr, *errBuf = nullptr;
-            u32 outLen = 0, errLen = 0;
-            if (launched)
-            {
-                if (hJob) ::AssignProcessToJobObject(hJob, pi.hProcess);
-                canceled = RegisterOrClearJob(proc, hJob, false);
-                outBuf = SArena_PushArrayRaw<char>(arena, maxOut + 1);
-                errBuf = SArena_PushArrayRaw<char>(arena, maxErr + 1);
-                if (!canceled)
-                {
-                    ::ResumeThread(pi.hThread);
-                    ::CloseHandle(pi.hThread);
-                    pi.hThread = nullptr;
-                    bool outEof = false, errEof = false;
-                    const ULONGLONG t0 = ::GetTickCount64();
-                    ULONGLONG tExit = 0;
-                    while (!IsCliProcCanceled(proc))
-                    {
-                        const bool gOut = DrainPipeNonBlocking(outR, outBuf, maxOut, &outLen, &outEof);
-                        const bool gErr = DrainPipeNonBlocking(errR, errBuf, maxErr, &errLen, &errEof);
-                        if (gOut || gErr) continue;
-                        if (outEof && errEof) break;
-                        if (!procExited && ::WaitForSingleObject(pi.hProcess, 15u) == WAIT_OBJECT_0)
-                        {
-                            procExited = true;
-                            tExit = ::GetTickCount64();
-                            continue;
-                        }
-                        if (procExited && ::GetTickCount64() - tExit >= 150u) break;
-                        if (procExited) ::Sleep(10u);
-                        timedOut = (::GetTickCount64() - t0 >= (ULONGLONG)timeoutMs);
-                        if (timedOut) break;
-                    }
-                    canceled = IsCliProcCanceled(proc);
-                }
-                if (canceled || timedOut) (void)(hJob ? ::TerminateJobObject(hJob, 1) : ::TerminateProcess(pi.hProcess, 1));
-                if (pi.hThread) ::CloseHandle(pi.hThread);
-                if (!procExited) ::WaitForSingleObject(pi.hProcess, (canceled || timedOut) ? 50u : 2000u);
-                ::GetExitCodeProcess(pi.hProcess, &exitCode);
-                RegisterOrClearJob(proc, hJob, true);
-                ::CloseHandle(pi.hProcess);
-            }
-            if (hJob) ::CloseHandle(hJob);
-            ::CloseHandle(outR);
-            ::CloseHandle(errR);
-
-            ex.ExitCode = (u32)exitCode;
-            if (!launched) return fail(CliExecStatus::SpawnFailed);
-            if (canceled || timedOut) return fail(canceled ? CliExecStatus::Canceled : CliExecStatus::TimedOut);
-            const bool parsed = TryParseJsonFromOutput(arena, outBuf, outLen, outVal);
-            ex.Status =
-                (parsed && exitCode == 0) ? CliExecStatus::Ok : (exitCode != 0 ? CliExecStatus::NonZeroExit : CliExecStatus::InvalidJson);
-            if (!parsed || exitCode != 0) ExtractActionableCliError(errBuf, errLen, outBuf, outLen, ex.ErrorSummary, 128);
-            return parsed;
-        }
-#else
-        bool RunOkxReadOnlyJson(CliProcControl*, SArena*, const SChar*, Json::Value*, CliExecResult* outExec, u32)
-        {
-            if (outExec)
-            {
-                *outExec = {};
-                outExec->Status = CliExecStatus::NotInstalled;
-                outExec->ExitCode = 1;
-            }
-            return false;
-        }
-#endif
-
         void CliSyncWorker(void* ctx)
         {
             CliSyncJob* job = (CliSyncJob*)ctx;
             job->Exec = {};
             job->AuthState = 0;
+            job->ParseMeta = {};
             SArenaTemp scratch = SArena_BeginScratch();
             SArena* a = scratch.Arena;
             OkxRealSnapshot* snap = SArena_Push<OkxRealSnapshot>(a);
@@ -536,7 +162,9 @@ namespace Trade::Bridge::Detail
                     if (snap->OAuthUrl[0] || snap->OAuthCode[0]) snap->OAuthLoginPending = true;
                 }
                 else if (st && SStr_CompareIgnoreCaseAscii(st, S("not_logged_in")) == 0)
+                {
                     job->AuthState = 2;
+                }
             }
             else
             {
@@ -549,19 +177,23 @@ namespace Trade::Bridge::Detail
                 if (RunOkxReadOnlyJson(&job->Proc, a, S("account balance-all --json"), &v, &ex, 15000u) && Json::IsObject(&v) &&
                     ex.ExitCode == 0 && !Json::Get(&v, S("error")))
                 {
-                    ParseOkxBalanceAllJson(&v, snap);
-                    job->Exec.Status = CliExecStatus::Ok;
+                    ParseOkxBalanceAllJson(&v, snap, &job->ParseMeta);
+                    if (snap->Synced) job->Exec.Status = CliExecStatus::Ok;
                 }
                 else if (ex.Status == CliExecStatus::NotInstalled || job->Exec.Status == CliExecStatus::Ok)
+                {
                     job->Exec = ex;
+                }
                 else if (!job->Exec.ErrorSummary[0] && ex.ErrorSummary[0])
+                {
                     SStr_Copy(job->Exec.ErrorSummary, ex.ErrorSummary);
+                }
             }
 
             if (!stopEarly && (snap->Synced || snap->CliLoggedIn) && !IsCliProcCanceled(&job->Proc))
             {
                 if (RunOkxReadOnlyJson(&job->Proc, a, S("account positions --json"), &v, &ex, 15000u) && ex.ExitCode == 0)
-                    ParseOkxPositionsJson(&v, snap);
+                    ParseOkxPositionsJson(&v, snap, &job->ParseMeta);
                 if (!IsCliProcCanceled(&job->Proc) &&
                     RunOkxReadOnlyJson(&job->Proc, a, S("account fees --instType SWAP --json"), &v, &ex, 15000u) && ex.ExitCode == 0)
                     ParseOkxSwapFeesJson(&v, snap);
@@ -570,7 +202,6 @@ namespace Trade::Bridge::Detail
                     ParseOkxSpotFeesJson(&v, snap);
             }
 
-            FinalizeOkxSnapshotStatus(snap);
             if (!IsCliProcCanceled(&job->Proc)) job->Result = *snap;
             SArena_EndScratch(scratch);
         }
@@ -578,11 +209,15 @@ namespace Trade::Bridge::Detail
         void CliSyncDone(void* ctx)
         {
             CliSyncJob* job = (CliSyncJob*)ctx;
-            if (!IsCliProcCanceled(&job->Proc) && job->Exec.Status != CliExecStatus::Canceled)
+            if (!IsCliProcCanceled(&job->Proc) && job->Exec.Status != CliExecStatus::Canceled && job->Engine != nullptr)
             {
                 EngineState* eng = job->Engine;
                 OkxRealSnapshot& rx = eng->RealOkx;
                 const bool isEn = (eng->Language == UiLang::EnUS);
+
+                EnrichOkxSnapshotFromMarket(eng, &job->Result, job->ParseMeta);
+                FinalizeOkxSnapshotStatus(&job->Result, eng->Language);
+
                 job->Result.HasSavedApiCreds = rx.HasSavedApiCreds;
                 SStr_Copy(job->Result.ApiKeyHint, rx.ApiKeyHint);
                 if (!job->Result.Synced && job->AuthState != 2 && (job->AuthState == 1 || rx.OAuthLoginPending))
@@ -593,7 +228,9 @@ namespace Trade::Bridge::Detail
                     if (!job->Result.OAuthExpiresSec) job->Result.OAuthExpiresSec = rx.OAuthExpiresSec;
                 }
                 else
+                {
                     job->Result.OAuthLoginPending = false;
+                }
                 rx = job->Result;
                 rx.LastSyncEpochSec = UI::GetFrameTimeUs() / 1000000ull;
                 eng->PendingToastKind = rx.Synced ? 2 : 3;
@@ -602,7 +239,6 @@ namespace Trade::Bridge::Detail
                 else
                     FormatCliFailure(job->Exec, job->AuthState, isEn, eng->LastToastTitle, 80, rx.StatusNote, 160);
                 SStr_Copy(eng->LastToastMsg, rx.StatusNote);
-                UI::RequestNextFrame(UI::FrameReason::Animation);
             }
             job->TaskHandle = Tasks::InvalidHandle;
             SAtomicStore(&job->InFlight, 0);
@@ -645,7 +281,7 @@ namespace Trade::Bridge::Detail
         void CliOAuthDone(void* ctx)
         {
             CliOAuthJob* ojob = (CliOAuthJob*)ctx;
-            if (!IsCliProcCanceled(&ojob->Proc) && ojob->Exec.Status != CliExecStatus::Canceled)
+            if (!IsCliProcCanceled(&ojob->Proc) && ojob->Exec.Status != CliExecStatus::Canceled && ojob->Engine != nullptr)
             {
                 EngineState* eng = ojob->Engine;
                 OkxRealSnapshot& rx = eng->RealOkx;
@@ -689,7 +325,6 @@ namespace Trade::Bridge::Detail
                     FormatCliFailure(ojob->Exec, 0, isEn, eng->LastToastTitle, 80, eng->LastToastMsg, 180);
                     if (!rx.Synced) SStr_Copy(rx.StatusNote, eng->LastToastMsg);
                 }
-                UI::RequestNextFrame(UI::FrameReason::Animation);
             }
             ojob->TaskHandle = Tasks::InvalidHandle;
             SAtomicStore(&ojob->InFlight, 0);
@@ -710,10 +345,8 @@ namespace Trade::Bridge::Detail
     {
         if (g_oauthJob) SAtomicStore(&g_oauthJob->Proc.CancelRequested, 1);
         if (g_cliJob) SAtomicStore(&g_cliJob->Proc.CancelRequested, 1);
-#if defined(_WIN32)
         if (g_oauthJob) TerminateActiveCliJobTree(&g_oauthJob->Proc);
         if (g_cliJob) TerminateActiveCliJobTree(&g_cliJob->Proc);
-#endif
     }
 
     void CliFinishShutdown()
@@ -728,11 +361,13 @@ namespace Trade::Bridge::Detail
             Tasks::Cancel(g_cliJob->TaskHandle);
             g_cliJob->TaskHandle = Tasks::InvalidHandle;
         }
+        if (g_oauthJob) SAtomicStore(&g_oauthJob->InFlight, 0);
+        if (g_cliJob) SAtomicStore(&g_cliJob->InFlight, 0);
     }
 
     void CliRequestReadOnlySync(EngineState* eng)
     {
-        if (!g_cliJob) return;
+        if (!g_cliJob || !eng) return;
         if (UI::IsAutomated())
         {
             OkxRealSnapshot& rx = eng->RealOkx;
@@ -786,13 +421,5 @@ namespace Trade::Bridge::Detail
     bool CliIsOAuthInFlight()
     {
         return g_oauthJob && SAtomicLoad(&g_oauthJob->InFlight) != 0;
-    }
-
-    void PlatformOpenUrlInBrowser(const SChar* url)
-    {
-        if (UI::IsAutomated() || !url || !StartsWithAscii(url, "https://")) return;
-#if defined(_WIN32)
-        ::ShellExecuteW(nullptr, L"open", (const wchar_t*)url, nullptr, nullptr, SW_SHOWNORMAL);
-#endif
     }
 } // namespace Trade::Bridge::Detail

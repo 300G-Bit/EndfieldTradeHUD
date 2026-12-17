@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/loopui.h"
+#include <cmath>
 
 namespace Trade
 {
@@ -49,6 +50,7 @@ namespace Trade
     {
         Manual = 0,
         TpSl = 1,
+        Liquidation = 2,
     };
 
     enum class TradingMode : u8
@@ -242,6 +244,7 @@ namespace Trade
         f64 EstLiqPrice;
         f64 TpPrice; // 0 = none
         f64 SlPrice; // 0 = none
+        f64 UnamortizedOpenFee;
     };
 
     struct PaperOrder
@@ -263,6 +266,7 @@ namespace Trade
         f64 SlPrice;
         bool ReduceOnly;
         u64 CreatedSec;
+        f64 LockedCash;
     };
 
     struct PaperLedger
@@ -319,12 +323,16 @@ namespace Trade
 
     struct UiPreferences
     {
-        bool ShowRightOrderRail; // Default false: right order panel hidden, chart-direct order entry active
-        bool UseConfirmBand;     // Default true: show confirmation bar before executing order
-        bool ShowExtremes;       // Default true: annotate visible K-line high/low prices
-        f64 SimInitialUsdt;      // Default 100000.0; user-configurable arbitrary simulation capital
-        OkxAuthMode AuthMode;    // ApiKey (non-expiring read-only) or CliOAuth
-        OkxSite Site;            // OKX regional endpoint (global / eea / us / tr)
+        bool ShowRightOrderRail;   // Default false: right order panel hidden, chart-direct order entry active
+        bool UseConfirmBand;       // Default true: show confirmation bar before executing side-ticket order
+        bool UseChartOrderConfirm; // Default false: show confirmation bar before executing chart quick order
+        bool ShowExtremes;         // Default true: annotate visible K-line high/low prices
+        bool ShowPositionLines;    // Default true: draw active entry, open limit & TP/SL lines on chart
+        bool ShowCrosshair;        // Default true: show cursor crosshair & hover OHLC card
+        u8 PrimaryChartMode;       // Default 0: 0=Candle..5=Baseline
+        f64 SimInitialUsdt;        // Default 100000.0; user-configurable arbitrary simulation capital
+        OkxAuthMode AuthMode;      // ApiKey (non-expiring read-only) or CliOAuth
+        OkxSite Site;              // OKX regional endpoint (global / eea / us / tr)
     };
 
     static_assert(__is_trivially_destructible(InstrumentSpec), "InstrumentSpec must stay trivially destructible");
@@ -340,20 +348,83 @@ namespace Trade
     static_assert(__is_trivially_destructible(UiPreferences), "UiPreferences must stay trivially destructible");
 
     // Price formatting helper tailored to tick precision (including micro-priced tokens like PEPE)
-    inline void FormatPrice(SChar* out, u32 cap, f64 price, f64 tickSize = 0.01)
+    inline void FormatPrice(SChar* out, u32 cap, f64 price, f64 tickSize = 0.0)
     {
-        if (tickSize >= 0.1 || price >= 1000.0)
-            SStr_Format(out, cap, S("%.2f"), price);
-        else if (tickSize >= 0.001 || price >= 1.0)
-            SStr_Format(out, cap, S("%.4f"), price);
-        else if (tickSize >= 0.000005 || price >= 0.005)
-            SStr_Format(out, cap, S("%.6f"), price);
+        if (!out || cap == 0) return;
+        if (!std::isfinite(price))
+        {
+            SStr_Copy(out, cap, S("--"));
+            return;
+        }
+
+        u32 dec = 2;
+        if (std::isfinite(tickSize) && tickSize > 0.0)
+        {
+            dec = 0;
+            f64 scaled = tickSize;
+            while (dec < 8 && (scaled < 0.999999 || std::fabs(scaled - std::round(scaled)) > 1e-4))
+            {
+                scaled *= 10.0;
+                dec++;
+            }
+        }
         else
+        {
+            const f64 ap = std::fabs(price);
+            if (ap >= 100.0)
+                dec = 2;
+            else if (ap >= 1.0)
+                dec = 4;
+            else if (ap >= 0.005)
+                dec = 6;
+            else
+                dec = 8;
+        }
+
+        static constexpr f64 c_halfLsb[9] = {0.5, 0.05, 0.005, 0.0005, 0.00005, 0.000005, 0.0000005, 0.00000005, 0.000000005};
+        if (std::fabs(price) < c_halfLsb[dec]) price = 0.0;
+
+        switch (dec)
+        {
+        case 0:
+            SStr_Format(out, cap, S("%.0f"), price);
+            break;
+        case 1:
+            SStr_Format(out, cap, S("%.1f"), price);
+            break;
+        case 2:
+            SStr_Format(out, cap, S("%.2f"), price);
+            break;
+        case 3:
+            SStr_Format(out, cap, S("%.3f"), price);
+            break;
+        case 4:
+            SStr_Format(out, cap, S("%.4f"), price);
+            break;
+        case 5:
+            SStr_Format(out, cap, S("%.5f"), price);
+            break;
+        case 6:
+            SStr_Format(out, cap, S("%.6f"), price);
+            break;
+        case 7:
+            SStr_Format(out, cap, S("%.7f"), price);
+            break;
+        default:
             SStr_Format(out, cap, S("%.8f"), price);
+            break;
+        }
     }
 
     inline void FormatSignedUsdt(SChar* out, u32 cap, f64 val)
     {
+        if (!out || cap == 0) return;
+        if (!std::isfinite(val))
+        {
+            SStr_Copy(out, cap, S("--"));
+            return;
+        }
+        if (std::fabs(val) < 0.005) val = 0.0;
         if (val >= 0.0)
             SStr_Format(out, cap, S("+%.2f"), val);
         else
@@ -362,14 +433,24 @@ namespace Trade
 
     inline void FormatQty(SChar* out, u32 cap, f64 qty)
     {
-        if (qty >= 10000.0)
+        if (!out || cap == 0) return;
+        if (!std::isfinite(qty))
+        {
+            SStr_Copy(out, cap, S("--"));
+            return;
+        }
+        const f64 aq = std::fabs(qty);
+        if (aq < 1e-8) qty = 0.0;
+        if (aq >= 10000.0)
             SStr_Format(out, cap, S("%.0f"), qty);
-        else if (qty >= 100.0)
+        else if (aq >= 100.0)
             SStr_Format(out, cap, S("%.2f"), qty);
-        else if (qty >= 1.0)
+        else if (aq >= 1.0)
             SStr_Format(out, cap, S("%.4f"), qty);
-        else
+        else if (aq >= 0.0001 || qty == 0.0)
             SStr_Format(out, cap, S("%.5f"), qty);
+        else
+            SStr_Format(out, cap, S("%.6f"), qty);
     }
 
     inline SString FrameText(const SChar* cstr)

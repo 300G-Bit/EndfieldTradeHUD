@@ -27,6 +27,7 @@ loopui_add_app(EndfieldTradeHUD
         # Services layer — OKX
         src/services/okx/okx_api_win32.cpp
         src/services/okx/okx_bridge.cpp
+        src/services/okx/okx_cli_proc_win32.cpp
         src/services/okx/okx_cli_win32.cpp
         src/services/okx/okx_parser.cpp
         src/services/okx/okx_rest_candles.cpp

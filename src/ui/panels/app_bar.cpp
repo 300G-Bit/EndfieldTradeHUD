@@ -75,7 +75,9 @@ namespace Trade::Panels
                 {
                     if (BuildToolbarPill(S("btn_mode_sim"), I18n::ModeSimBtn(lang), isSim && !state->SettingsOpen, false, 22, 12, 11))
                     {
+                        if (state->SettingsOpen) ClearApiCredentialInputs(state);
                         state->SettingsOpen = false;
+                        state->Engine.Confirm.Active = false;
                         if (!isSim)
                         {
                             state->Engine.Mode = Trade::TradingMode::Sim;
@@ -85,11 +87,15 @@ namespace Trade::Panels
                     }
                     if (BuildToolbarPill(S("btn_mode_live"), I18n::ModeLiveBtn(lang), !isSim && !state->SettingsOpen, true, 22, 12, 11))
                     {
+                        if (state->SettingsOpen) ClearApiCredentialInputs(state);
                         state->SettingsOpen = false;
+                        state->Engine.Confirm.Active = false;
                         if (isSim)
                         {
                             state->Engine.Mode = Trade::TradingMode::Live;
                             state->BlotterTab = 0;
+                            ResetChartOrderFields(state);
+                            Trade::Charts::DismissChartOrder(&state->ChartView);
                             Trade::SaveEngineState(&state->Engine);
                         }
                     }
@@ -113,9 +119,15 @@ namespace Trade::Panels
                 if (UI::Button::Build(S("btn_open_settings"), FrameText(setLbl), setBtnOpts).Activated())
                 {
                     state->SettingsOpen = !state->SettingsOpen;
+                    state->Engine.Confirm.Active = false;
                     if (state->SettingsOpen)
                     {
                         state->SimCapitalDraft = state->Engine.Prefs.SimInitialUsdt;
+                        ResetNumberFieldState(state->SimCapitalField);
+                    }
+                    else
+                    {
+                        ClearApiCredentialInputs(state);
                     }
                     UI::ClearKeyboardFocus();
                 }

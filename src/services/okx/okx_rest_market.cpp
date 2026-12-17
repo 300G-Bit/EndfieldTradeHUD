@@ -14,11 +14,12 @@ namespace Trade::Bridge::Detail
 
         void HandleTickersHttpResponse(Http::Response* resp, bool isSwap)
         {
+            if (!resp) return;
             MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
-            if (isSwap)
-                ctx->TickerSwapReq = Http::InvalidRequestId;
-            else
-                ctx->TickerSpotReq = Http::InvalidRequestId;
+            if (!ctx) return;
+            Http::RequestId& reqSlot = isSwap ? ctx->TickerSwapReq : ctx->TickerSpotReq;
+            if (resp->Id == Http::InvalidRequestId || resp->Id != reqSlot) return;
+            reqSlot = Http::InvalidRequestId;
 
             Json::Value root = {};
             bool ok = false;
@@ -29,6 +30,7 @@ namespace Trade::Bridge::Detail
             if (!Json::IsArray(arr)) return;
 
             EngineState* eng = ctx->Engine;
+            if (!eng) return;
             bool touchedSelCandles = false;
             u64 latestTs = 0;
 
@@ -46,15 +48,14 @@ namespace Trade::Bridge::Detail
                 const f64 vol24 = ParseJsonNumberFlexible(Json::Get(item, S("vol24h")), 0.0);
                 const f64 volCcy24 = ParseJsonNumberFlexible(Json::Get(item, S("volCcy24h")), 0.0);
                 const u64 ts = ParseJsonU64Flexible(Json::Get(item, S("ts")), 0);
-                if (ts > latestTs) latestTs = ts;
+                if (ts >= MinValidEpochMs && ts > latestTs) latestTs = ts;
 
-                ApplyTickerToEngine(eng, instId, isSwap, last, open24, high24, low24, vol24, volCcy24, false, &touchedSelCandles);
+                ApplyTickerToEngine(eng, instId, isSwap, last, open24, high24, low24, vol24, volCcy24, ts, false, &touchedSelCandles);
             }
 
-            if (latestTs > 0) eng->LastMarketUpdateMs = latestTs;
+            NoteLiveMarketTimestampMs(eng, latestTs);
             if (touchedSelCandles && eng->SelectedInstrument < eng->InstrumentCount) RecomputeTechnicals(eng, eng->SelectedInstrument);
             StepMarketAndMatching(eng, UI::GetFrameTimeUs() / 1000000ull);
-            UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
         void OnSwapTickersResponse(Http::Response* resp)
@@ -69,8 +70,8 @@ namespace Trade::Bridge::Detail
         void StartTickerPoll(bool isSwap)
         {
             if (!g_mkt || UI::IsAutomated()) return;
-            Http::RequestId& slot = isSwap ? g_mkt->TickerSwapReq : g_mkt->TickerSpotReq;
-            if (slot != Http::InvalidRequestId) return;
+            Http::RequestId& reqSlot = isSwap ? g_mkt->TickerSwapReq : g_mkt->TickerSpotReq;
+            if (reqSlot != Http::InvalidRequestId) return;
 
             Http::Request req = {};
             req.Method = Http::Method::Get;
@@ -78,13 +79,16 @@ namespace Trade::Bridge::Detail
                              : S("https://www.okx.com/api/v5/market/tickers?instType=SPOT");
             req.ResponseCallback = isSwap ? OnSwapTickersResponse : OnSpotTickersResponse;
             req.UserData = g_mkt;
-            slot = Http::Start(req);
+            reqSlot = Http::Start(req);
         }
 
         void OnOrderBookResponse(Http::Response* resp)
         {
+            if (!resp) return;
             MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
+            if (!ctx || resp->Id == Http::InvalidRequestId || resp->Id != ctx->BookReq) return;
             ctx->BookReq = Http::InvalidRequestId;
+
             Json::Value root = {};
             bool ok = false;
             ParseUtf8HttpBody(resp, &root, &ok);
@@ -94,11 +98,13 @@ namespace Trade::Bridge::Detail
             if (!Json::IsArray(arr) || arr->ArrayValue.Count == 0) return;
 
             EngineState* eng = ctx->Engine;
+            if (!eng) return;
             const i32 foundIdx = FindInstrumentIndex(eng, ctx->BookReqInstId);
             if (foundIdx < 0) return;
 
             const u32 instIdx = (u32)foundIdx;
             const Json::Value* bObj = &arr->ArrayValue.Items[0];
+            if (!Json::IsObject(bObj)) return;
             OrderBookSnapshot& book = eng->Books[instIdx];
             const f64 ctFactor = eng->Instruments[instIdx].Type == InstType::Swap
                                      ? (eng->Instruments[instIdx].ContractVal > 0.0 ? eng->Instruments[instIdx].ContractVal : 1.0)
@@ -108,7 +114,7 @@ namespace Trade::Bridge::Detail
             {
                 book.AskCount = 0;
                 f64 cum = 0.0;
-                for (u32 i = 0; i < asks->ArrayValue.Count && book.AskCount < MaxBookLevels; i++)
+                for (u32 i = 0; i < asks->ArrayValue.Count && book.AskCount < 5 && book.AskCount < MaxBookLevels; i++)
                 {
                     const Json::Value* row = &asks->ArrayValue.Items[i];
                     if (!Json::IsArray(row) || row->ArrayValue.Count < 2) continue;
@@ -124,7 +130,7 @@ namespace Trade::Bridge::Detail
             {
                 book.BidCount = 0;
                 f64 cum = 0.0;
-                for (u32 i = 0; i < bids->ArrayValue.Count && book.BidCount < MaxBookLevels; i++)
+                for (u32 i = 0; i < bids->ArrayValue.Count && book.BidCount < 5 && book.BidCount < MaxBookLevels; i++)
                 {
                     const Json::Value* row = &bids->ArrayValue.Items[i];
                     if (!Json::IsArray(row) || row->ArrayValue.Count < 2) continue;
@@ -136,17 +142,20 @@ namespace Trade::Bridge::Detail
                 }
             }
 
-            const u64 ts = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), UI::GetFrameTimeUs() / 1000ull);
-            FinalizeOrderBookMetrics(eng, instIdx, ts, !IsWebSocketConnected());
-            eng->LastMarketUpdateMs = ts;
+            const u64 ts = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
+            NoteLiveMarketTimestampMs(eng, ts);
+            const u64 effectiveBookTs = ts >= MinValidEpochMs ? ts : GetMaxLiveMarketTimestampMs();
+            FinalizeOrderBookMetrics(eng, instIdx, effectiveBookTs, !IsWebSocketConnected());
             StepMarketAndMatching(eng, UI::GetFrameTimeUs() / 1000000ull);
-            UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
         void OnFundingRateResponse(Http::Response* resp)
         {
+            if (!resp) return;
             MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
+            if (!ctx || resp->Id == Http::InvalidRequestId || resp->Id != ctx->FundingReq) return;
             ctx->FundingReq = Http::InvalidRequestId;
+
             Json::Value root = {};
             bool ok = false;
             ParseUtf8HttpBody(resp, &root, &ok);
@@ -156,6 +165,7 @@ namespace Trade::Bridge::Detail
             if (!Json::IsArray(arr) || arr->ArrayValue.Count == 0) return;
 
             EngineState* eng = ctx->Engine;
+            if (!eng) return;
             const Json::Value* item = &arr->ArrayValue.Items[0];
             if (!Json::IsObject(item)) return;
 
@@ -172,15 +182,17 @@ namespace Trade::Bridge::Detail
                 s.NextFundingRate = TryParseJsonNumberFlexible(Json::Get(item, S("nextFundingRate")), &nextRate) ? nextRate : curRate;
             }
             const u64 fTime = ParseJsonU64Flexible(Json::Get(item, S("fundingTime")), 0);
-            if (fTime > 0) s.NextFundingTimeMs = fTime;
+            if (fTime >= MinValidEpochMs) s.NextFundingTimeMs = fTime;
             ctx->HasLiveSwapAux[idx] = true;
-            UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
         void OnOpenInterestResponse(Http::Response* resp)
         {
+            if (!resp) return;
             MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
+            if (!ctx || resp->Id == Http::InvalidRequestId || resp->Id != ctx->OpenInterestReq) return;
             ctx->OpenInterestReq = Http::InvalidRequestId;
+
             Json::Value root = {};
             bool ok = false;
             ParseUtf8HttpBody(resp, &root, &ok);
@@ -190,6 +202,7 @@ namespace Trade::Bridge::Detail
             if (!Json::IsArray(arr) || arr->ArrayValue.Count == 0) return;
 
             EngineState* eng = ctx->Engine;
+            if (!eng) return;
             const Json::Value* item = &arr->ArrayValue.Items[0];
             if (!Json::IsObject(item)) return;
 
@@ -208,17 +221,17 @@ namespace Trade::Bridge::Detail
                 s.OpenInterestBase = oiBase;
                 s.OpenInterestUsd = oiUsd > 0.0 ? oiUsd : (oiBase * s.LastPrice);
                 ctx->HasLiveSwapAux[idx] = true;
-                UI::RequestNextFrame(UI::FrameReason::Animation);
             }
         }
 
         void HandleCatalogInstrumentsResponse(Http::Response* resp, bool isSwap)
         {
+            if (!resp) return;
             MarketPollContext* ctx = (MarketPollContext*)resp->UserData;
-            if (isSwap)
-                ctx->CatalogSwapReq = Http::InvalidRequestId;
-            else
-                ctx->CatalogSpotReq = Http::InvalidRequestId;
+            if (!ctx) return;
+            Http::RequestId& reqSlot = isSwap ? ctx->CatalogSwapReq : ctx->CatalogSpotReq;
+            if (resp->Id == Http::InvalidRequestId || resp->Id != reqSlot) return;
+            reqSlot = Http::InvalidRequestId;
 
             Json::Value root = {};
             bool ok = false;
@@ -229,6 +242,7 @@ namespace Trade::Bridge::Detail
             if (!Json::IsArray(arr)) return;
 
             EngineState* eng = ctx->Engine;
+            if (!eng) return;
 
             auto parseInstCategory = [](const Json::Value* v) -> InstCategory
             {
@@ -331,7 +345,6 @@ namespace Trade::Bridge::Detail
 
             // Enrich LastPrice / Change24hPct / VolUsd24h for newly inserted catalog instruments
             StartTickerPoll(isSwap);
-            UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
         void OnCatalogSwapResponse(Http::Response* resp)
@@ -395,9 +408,9 @@ namespace Trade::Bridge::Detail
     }
 
     void ApplyTickerToEngine(EngineState* eng, const SChar* instId, bool isSwapHint, f64 last, f64 open24, f64 high24, f64 low24,
-                             f64 vol24Raw, f64 volCcy24Raw, bool fromWs, bool* outTouchedSelectedCandles)
+                             f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles)
     {
-        if (!instId || !instId[0]) return;
+        if (!eng || !instId || !instId[0]) return;
 
         const i32 idx = FindInstrumentIndex(eng, instId);
         if (idx >= 0)
@@ -409,14 +422,22 @@ namespace Trade::Bridge::Detail
                 s.LastPrice = last;
                 if (!fromWs || s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = last;
 
+                // Only track intra-bar tip updates on SelectedInstrument while tickerTsMs falls inside the active open candle window
                 const u32 cc = eng->CandleCounts[idx];
-                if (cc > 0)
+                if (cc > 0 && (u32)idx == eng->SelectedInstrument)
                 {
                     CandleBar& tip = eng->Candles[idx][cc - 1];
-                    tip.Close = last;
-                    if (last > tip.High) tip.High = last;
-                    if (last < tip.Low) tip.Low = last;
-                    if ((u32)idx == eng->SelectedInstrument && outTouchedSelectedCandles) *outTouchedSelectedCandles = true;
+                    const u64 barDurMs = BarIntervalDurationMs(eng->SelectedBarIndex);
+                    const bool inActiveBarWindow = (g_mkt && g_mkt->HasLiveCandles[idx]) ? (tickerTsMs >= tip.TimestampMs && barDurMs > 0 &&
+                                                                                            tickerTsMs < tip.TimestampMs + barDurMs)
+                                                                                         : true;
+                    if (inActiveBarWindow)
+                    {
+                        tip.Close = last;
+                        if (last > tip.High) tip.High = last;
+                        if (last < tip.Low) tip.Low = last;
+                        if (outTouchedSelectedCandles) *outTouchedSelectedCandles = true;
+                    }
                 }
             }
             if (open24 > 0.0)
@@ -497,7 +518,7 @@ namespace Trade::Bridge::Detail
     {
         OrderBookSnapshot& book = eng->Books[instIdx];
         SStr_Copy(book.InstId, eng->Instruments[instIdx].InstId);
-        if (updatedMs > 0) book.UpdatedMs = updatedMs;
+        if (updatedMs >= MinValidEpochMs && updatedMs > book.UpdatedMs) book.UpdatedMs = updatedMs;
 
         if (book.AskCount > 0 && book.BidCount > 0)
         {
@@ -565,7 +586,8 @@ namespace Trade::Bridge::Detail
         {
             SStr_Copy(g_mkt->BookReqInstId, spec.InstId);
             SChar url[192];
-            SStr_Format(url, S("https://www.okx.com/api/v5/market/books?instId=%s&sz=10"), spec.InstId);
+            // Align REST orderbook sz=5 with WS books5 (5 levels) so selection never flashes 10 -> 5 rows
+            SStr_Format(url, S("https://www.okx.com/api/v5/market/books?instId=%s&sz=5"), spec.InstId);
             Http::Request req = {};
             req.Method = Http::Method::Get;
             req.Url = url;

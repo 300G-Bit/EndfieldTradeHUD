@@ -33,7 +33,8 @@ namespace Trade::Bridge::Detail
         SEvent StopEvent;
         u32 Connected;
         u32 AppliedGen;
-        u64 LastActivityMs;
+        u32 LastRecvTickMs;
+        u32 LastPingTickMs;
         WsSubSet ActiveSubs;
     };
 
@@ -83,9 +84,7 @@ namespace Trade::Bridge::Detail
 
             if (!ws) return false;
             const DWORD err = ::WinHttpWebSocketSend(ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID)data, (DWORD)len);
-            if (err != NO_ERROR) return false;
-            ep->LastActivityMs = ::GetTickCount64();
-            return true;
+            return err == NO_ERROR;
         }
 
         bool SendSubBatchLocked(WsEndpointState* ep, const char* opName, const WsSubArg* args, u32 count)
@@ -127,6 +126,12 @@ namespace Trade::Bridge::Detail
             SLockRelease(&bridge->SubLock);
 
             SLockAcquire(&ep->SendLock);
+            if (ep->AppliedGen == targetGen)
+            {
+                SLockRelease(&ep->SendLock);
+                return true;
+            }
+
             WsSubSet toUnsub = {};
             for (u32 i = 0; i < ep->ActiveSubs.Count; i++)
             {
@@ -157,23 +162,32 @@ namespace Trade::Bridge::Detail
             WsBridgeState* bridge = ep->Bridge;
             if (SAtomicLoad(&ep->Connected) == 0 || SAtomicLoad(&bridge->StopRequested) != 0) return;
 
-            u32 desiredGen = 0;
-            SLockAcquire(&bridge->SubLock);
-            desiredGen = bridge->DesiredGen;
-            SLockRelease(&bridge->SubLock);
+            if (!SyncEndpointSubscriptions(ep)) return;
 
-            if (ep->AppliedGen != desiredGen)
+            const u32 nowTick32 = (u32)::GetTickCount64();
+            const u32 idleRecvMs = nowTick32 - SAtomicLoad(&ep->LastRecvTickMs);
+            if (idleRecvMs >= 22000u)
             {
-                if (!SyncEndpointSubscriptions(ep)) return;
+                // Inbound silence persisted 7s past our 15s ping: force reconnect & immediate REST fallback
+                SLockAcquire(&ep->SendLock);
+                CloseEndpointHandles(ep);
+                SLockRelease(&ep->SendLock);
+                return;
             }
 
-            const u64 nowMs = ::GetTickCount64();
-            SLockAcquire(&ep->SendLock);
-            if (nowMs > ep->LastActivityMs && (nowMs - ep->LastActivityMs) >= 19000ull)
+            if (idleRecvMs >= 15000u)
             {
-                SendWsUtf8Locked(ep, "ping", 4);
+                const u32 sincePingMs = nowTick32 - SAtomicLoad(&ep->LastPingTickMs);
+                if (sincePingMs >= 7000u)
+                {
+                    SLockAcquire(&ep->SendLock);
+                    if (SendWsUtf8Locked(ep, "ping", 4))
+                    {
+                        SAtomicStore(&ep->LastPingTickMs, (u32)::GetTickCount64());
+                    }
+                    SLockRelease(&ep->SendLock);
+                }
             }
-            SLockRelease(&ep->SendLock);
         }
 
         DWORD WINAPI WsControlThreadProc(LPVOID param)
@@ -186,6 +200,7 @@ namespace Trade::Bridge::Detail
                 MaybeSendPingAndResubscribe(&bridge->Platform->PublicEp);
                 MaybeSendPingAndResubscribe(&bridge->Platform->BusinessEp);
             }
+            ReleaseWsBridgeState(bridge);
             return 0;
         }
 
@@ -193,7 +208,11 @@ namespace Trade::Bridge::Detail
         {
             WsEndpointState* ep = (WsEndpointState*)param;
             WsBridgeState* bridge = ep->Bridge;
-            SArena* wsArena = SArena_Create({.Name = ep->IsBusiness ? "okx_ws_biz" : "okx_ws_pub", .Reserve = 8 * 1024 * 1024});
+            SArena* wsArena = SArena_Create({
+                .Name = ep->IsBusiness ? "okx_ws_biz" : "okx_ws_pub",
+                .Reserve = 8 * 1024 * 1024,
+                .Flags = SArenaFlag::Untracked,
+            });
 
             constexpr u32 maxMsgBytes = 256 * 1024;
             constexpr u32 chunkBytes = 16 * 1024;
@@ -204,15 +223,17 @@ namespace Trade::Bridge::Detail
 
             while (SAtomicLoad(&bridge->StopRequested) == 0)
             {
+                SLockAcquire(&ep->SendLock);
                 ep->ActiveSubs = {};
                 ep->AppliedGen = 0;
+                SLockRelease(&ep->SendLock);
 
-                HINTERNET hSession = ::WinHttpOpen(L"EndfieldTradeHUD/3.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                HINTERNET hSession = ::WinHttpOpen(L"EndfieldTradeHUD/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                                    WINHTTP_NO_PROXY_BYPASS, 0);
 
                 if (hSession)
                 {
-                    ::WinHttpSetTimeouts(hSession, 8000, 8000, 8000, 35000);
+                    ::WinHttpSetTimeouts(hSession, 6000, 6000, 8000, 25000);
                     BOOL fastIpv6 = TRUE;
                     ::WinHttpSetOption(hSession, WINHTTP_OPTION_IPV6_FAST_FALLBACK, &fastIpv6, sizeof(fastIpv6));
 
@@ -285,7 +306,10 @@ namespace Trade::Bridge::Detail
 
                                     if (oldReq) ::WinHttpCloseHandle(oldReq);
 
-                                    ep->LastActivityMs = ::GetTickCount64();
+                                    const u32 initTick32 = (u32)::GetTickCount64();
+                                    SAtomicStore(&ep->LastRecvTickMs, initTick32);
+                                    SAtomicStore(&ep->LastPingTickMs, initTick32);
+
                                     if (SyncEndpointSubscriptions(ep))
                                     {
                                         backoffMs = 1500;
@@ -303,7 +327,7 @@ namespace Trade::Bridge::Detail
                                             const DWORD err = ::WinHttpWebSocketReceive(hWs, chunkBuf, chunkBytes, &bytesRead, &bufType);
                                             if (err != NO_ERROR) break;
 
-                                            ep->LastActivityMs = ::GetTickCount64();
+                                            SAtomicStore(&ep->LastRecvTickMs, (u32)::GetTickCount64());
                                             if (bufType == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break;
 
                                             if (bufType == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE ||
@@ -324,7 +348,7 @@ namespace Trade::Bridge::Detail
                                                     if (!overflowDrop && assembledLen > 0)
                                                     {
                                                         msgBuf[assembledLen] = '\0';
-                                                        ParseAndStageWsMessage(wsArena, msgBuf, assembledLen);
+                                                        ParseAndStageWsMessage(bridge, wsArena, msgBuf, assembledLen);
                                                     }
                                                     assembledLen = 0;
                                                     overflowDrop = false;
@@ -344,11 +368,12 @@ namespace Trade::Bridge::Detail
                 }
 
                 const bool wasConnected = SAtomicExchange(&ep->Connected, 0) != 0;
+                SLockAcquire(&ep->SendLock);
+                CloseEndpointHandles(ep);
+                SLockRelease(&ep->SendLock);
+
                 if (SAtomicLoad(&bridge->StopRequested) == 0)
                 {
-                    SLockAcquire(&ep->SendLock);
-                    CloseEndpointHandles(ep);
-                    SLockRelease(&ep->SendLock);
                     if (wasConnected)
                     {
                         SAtomicStore(&bridge->StatusChanged, 1);
@@ -359,19 +384,19 @@ namespace Trade::Bridge::Detail
                 }
                 else
                 {
-                    CloseEndpointHandles(ep);
                     break;
                 }
             }
 
             SArena_Release(wsArena);
+            ReleaseWsBridgeState(bridge);
             return 0;
         }
     } // namespace
 
-    void WsPlatformInitialize(SArena* permanentArena, WsBridgeState* ws)
+    void WsPlatformInitialize(SArena* stateArena, WsBridgeState* ws)
     {
-        WsPlatformState* plat = SArena_Push<WsPlatformState>(permanentArena);
+        WsPlatformState* plat = SArena_Push<WsPlatformState>(stateArena);
         ws->Platform = plat;
 
         plat->PublicEp.Bridge = ws;
@@ -382,9 +407,17 @@ namespace Trade::Bridge::Detail
         plat->BusinessEp.PathWide = L"/ws/v5/business";
         plat->BusinessEp.IsBusiness = true;
 
+        RetainWsBridgeState(ws);
         plat->PublicEp.ThreadHandle = ::CreateThread(nullptr, 128 * 1024, WsEndpointThreadProc, &plat->PublicEp, 0, nullptr);
+        if (!plat->PublicEp.ThreadHandle) ReleaseWsBridgeState(ws);
+
+        RetainWsBridgeState(ws);
         plat->BusinessEp.ThreadHandle = ::CreateThread(nullptr, 128 * 1024, WsEndpointThreadProc, &plat->BusinessEp, 0, nullptr);
+        if (!plat->BusinessEp.ThreadHandle) ReleaseWsBridgeState(ws);
+
+        RetainWsBridgeState(ws);
         plat->ControlThreadHandle = ::CreateThread(nullptr, 64 * 1024, WsControlThreadProc, ws, 0, nullptr);
+        if (!plat->ControlThreadHandle) ReleaseWsBridgeState(ws);
     }
 
     void WsPlatformShutdown(WsBridgeState* ws)
@@ -403,7 +436,7 @@ namespace Trade::Bridge::Detail
         if (plat->BusinessEp.ThreadHandle) threads[threadCount++] = plat->BusinessEp.ThreadHandle;
         if (plat->ControlThreadHandle) threads[threadCount++] = plat->ControlThreadHandle;
 
-        if (threadCount > 0) ::WaitForMultipleObjects(threadCount, threads, TRUE, 300);
+        if (threadCount > 0) ::WaitForMultipleObjects(threadCount, threads, TRUE, 500);
 
         if (plat->PublicEp.ThreadHandle)
         {

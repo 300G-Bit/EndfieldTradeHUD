@@ -85,8 +85,7 @@ namespace Endfield
     void DrawChamferPlate(Rect32 rect, Color topColor, Color bottomColor, Color borderColor, f32 cutPx, bool topHighlight)
     {
         const u32 avgLum = ((u32)topColor.R + (u32)topColor.G + (u32)topColor.B) / 3u;
-        const Color spec =
-            topHighlight ? Color(255, 255, 255, 196) : (avgLum < 128u ? Color(255, 255, 255, 18) : Color(255, 255, 255, 185));
+        const Color spec = topHighlight ? (avgLum < 128u ? Color(255, 255, 255, 34) : Color(255, 255, 255, 210)) : Color(0, 0, 0, 0);
         Detail::DrawChamferPlateInternal(rect, topColor, bottomColor, borderColor, cutPx, spec);
     }
 

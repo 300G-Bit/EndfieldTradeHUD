@@ -30,6 +30,16 @@ namespace App
         Trade::Charts::InitViewState(&g->ChartView);
         g->ChartView.UseChinese = Trade::IsZh(g->Engine.Language);
         g->ChartView.ShowExtremes = g->Engine.Prefs.ShowExtremes;
+        g->ChartView.ShowPositionLines = g->Engine.Prefs.ShowPositionLines;
+        g->ChartView.ShowCrosshair = g->Engine.Prefs.ShowCrosshair;
+        if (g->Engine.Prefs.PrimaryChartMode < (u8)Trade::Charts::ChartMode::Count)
+        {
+            const auto savedMode = (Trade::Charts::ChartMode)g->Engine.Prefs.PrimaryChartMode;
+            g->ChartView.Mode = savedMode;
+            g->ChartView.PrevMode = savedMode;
+            g->ChartView.ActiveMode = savedMode;
+            g->ChartView.ModeBlendT = 1.0f;
+        }
         Endfield::SetLanguageTypography(g->ChartView.UseChinese);
 
         g->WatchFilter = 0;
@@ -42,10 +52,11 @@ namespace App
         g->TicketSide = Trade::OrderSide::Buy;
         g->TicketType = Trade::OrderType::Market;
         g->TicketLeverage = 3.0;
+        g->TicketReduceOnly = false;
         g->TicketBoundInst = UINT32_MAX;
         g->SyncedDraftRevision = 0;
         g->ActiveRangeFrac = 0.5f;
-        Trade::Panels::SyncTicketToInstrument(g, g->Engine.SelectedInstrument);
+        g->CatalogCacheValid = false;
 
         g->PriceField = UI::NumberField::MakeState();
         g->QtyField = UI::NumberField::MakeState();
@@ -62,9 +73,11 @@ namespace App
         g->ApiKeyInput = UI::TextInput::MakeState(128);
         g->ApiSecretInput = UI::TextInput::MakeState(128);
         g->ApiPassphraseInput = UI::TextInput::MakeState(128);
+        g->CatalogListView = UI::ListView::MakeState();
 
         g->Toasts = UI::Toast::MakeState(8);
 
+        Trade::Panels::SyncTicketToInstrument(g, g->Engine.SelectedInstrument);
         Trade::Bridge::Initialize(permanentArena, &g->Engine);
     }
 
@@ -133,6 +146,8 @@ namespace App
 
         if (!g) return;
 
+        Trade::SaveEngineState(&g->Engine);
+
         UI::NumberField::ReleaseState(g->PriceField);
         UI::NumberField::ReleaseState(g->QtyField);
         UI::NumberField::ReleaseState(g->TpField);
@@ -148,6 +163,7 @@ namespace App
         UI::TextInput::ReleaseState(g->ApiKeyInput);
         UI::TextInput::ReleaseState(g->ApiSecretInput);
         UI::TextInput::ReleaseState(g->ApiPassphraseInput);
+        UI::ListView::ReleaseState(g->CatalogListView);
 
         UI::Toast::ReleaseState(g->Toasts);
     }

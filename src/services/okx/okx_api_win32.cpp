@@ -35,12 +35,17 @@ namespace Trade::Bridge::Detail
             EngineState* Engine;
             u32 InFlight;
             u32 CancelRequested;
+            u32 CredGeneration;
+            u32 JobGeneration;
             OkxSite Site;
             SChar AppDataDir[FileSystem::MaxPathLength];
 #if defined(_WIN32)
             SLock HttpLock;
             HINTERNET ActiveSession;
+            HINTERNET ActiveConnect;
+            HINTERNET ActiveRequest;
 #endif
+            OkxAccountParseMeta ParseMeta;
             OkxRealSnapshot Result;
             SChar ErrorDetail[128];
             Tasks::Handle TaskHandle;
@@ -50,6 +55,26 @@ namespace Trade::Bridge::Detail
         static_assert(std::is_trivially_destructible_v<ApiSyncJob>, "ApiSyncJob must remain POD");
 
         ApiSyncJob* g_apiJob = nullptr;
+
+        void ZeroSensitiveMemory(void* ptr, size_t bytes)
+        {
+            if (!ptr || bytes == 0) return;
+#if defined(_WIN32)
+            ::SecureZeroMemory(ptr, bytes);
+#else
+            volatile unsigned char* p = (volatile unsigned char*)ptr;
+            for (size_t i = 0; i < bytes; i++)
+                p[i] = 0;
+#endif
+        }
+
+        void SetApiToast(EngineState* eng, u8 kind, const SChar* enTitle, const SChar* zhTitle, const SChar* enMsg, const SChar* zhMsg)
+        {
+            const bool isEn = (eng->Language == UiLang::EnUS);
+            eng->PendingToastKind = kind;
+            SStr_Copy(eng->LastToastTitle, isEn ? enTitle : zhTitle);
+            SStr_Copy(eng->LastToastMsg, isEn ? enMsg : zhMsg);
+        }
 
         // Hard safety invariant: strictly read-only GET paths ONLY (zero trade/order/transfer endpoints).
         bool IsStrictlyReadOnlyApiPath(const char* path)
@@ -61,21 +86,13 @@ namespace Trade::Bridge::Detail
                    strcmp(path, "/api/v5/account/trade-fee?instType=SPOT") == 0;
         }
 
+#if defined(_WIN32)
         const wchar_t* OkxSiteHostW(OkxSite site)
         {
-            switch (site)
-            {
-            case OkxSite::Eea:
-                return L"my.okx.com";
-            case OkxSite::Us:
-                return L"app.okx.com";
-            case OkxSite::Tr:
-                return L"tr.okx.com";
-            case OkxSite::Global:
-            default:
-                return L"www.okx.com";
-            }
+            static const wchar_t* const kHosts[4] = {L"www.okx.com", L"my.okx.com", L"app.okx.com", L"tr.okx.com"};
+            return kHosts[(u32)site < 4 ? (u32)site : 0];
         }
+#endif
 
         void BuildMaskedKeyHint(const char* apiKey, SChar* outHint, u32 cap)
         {
@@ -85,22 +102,18 @@ namespace Trade::Bridge::Detail
             const u32 len = (u32)strlen(apiKey);
             char masked[28] = {};
             if (len <= 8)
-            {
                 snprintf(masked, sizeof(masked), "****%s", len > 2 ? apiKey + (len - 2) : "");
-            }
             else
-            {
                 snprintf(masked, sizeof(masked), "%.4s****%.4s", apiKey, apiKey + (len - 4));
-            }
-            SStr_FromUtf8(masked, (u32)strlen(masked), outHint, cap);
+            const u32 written = cap > 1 ? SStr_FromUtf8(masked, (u32)strlen(masked), outHint, cap - 1) : 0;
+            outHint[written] = u'\0';
         }
 
         void BuildCredFilePath(const SChar* appDataDir, SChar* outPath, u32 cap)
         {
             if (!outPath || cap == 0) return;
             outPath[0] = u'\0';
-            if (!appDataDir || !appDataDir[0]) return;
-            FileSystem::JoinPath(appDataDir, S("okx_api_cred.bin"), outPath, cap);
+            if (appDataDir && appDataDir[0]) FileSystem::JoinPath(appDataDir, S("okx_api_cred.bin"), outPath, cap);
         }
 
         bool TrimAndCopyAscii(const SChar* src, char* dst, u32 cap)
@@ -109,19 +122,22 @@ namespace Trade::Bridge::Detail
             dst[0] = '\0';
             if (!src) return false;
 
-            u32 start = 0;
-            while (src[start] == u' ' || src[start] == u'\t' || src[start] == u'\r' || src[start] == u'\n')
+            u32 start = 0, end = SStr_Length(src);
+            while (SChar_IsSpaceAscii(src[start]))
                 start++;
-            u32 end = SStr_Length(src);
-            while (end > start && (src[end - 1] == u' ' || src[end - 1] == u'\t' || src[end - 1] == u'\r' || src[end - 1] == u'\n'))
+            while (end > start && SChar_IsSpaceAscii(src[end - 1]))
                 end--;
+            if (end <= start || (end - start) >= cap) return false;
 
             u32 outLen = 0;
-            for (u32 i = start; i < end && outLen + 1 < cap; i++)
+            for (u32 i = start; i < end; i++)
             {
-                const SChar ch = src[i];
-                if (ch < 32 || ch >= 127) return false;
-                dst[outLen++] = (char)ch;
+                if (src[i] < 32 || src[i] >= 127)
+                {
+                    ZeroSensitiveMemory(dst, cap);
+                    return false;
+                }
+                dst[outLen++] = (char)src[i];
             }
             dst[outLen] = '\0';
             return outLen > 0;
@@ -133,6 +149,51 @@ namespace Trade::Bridge::Detail
         }
 
 #if defined(_WIN32)
+        void CloseActiveApiHandles(ApiSyncJob* job)
+        {
+            if (!job) return;
+            SLockAcquire(&job->HttpLock);
+            HINTERNET req = job->ActiveRequest;
+            job->ActiveRequest = nullptr;
+            HINTERNET conn = job->ActiveConnect;
+            job->ActiveConnect = nullptr;
+            HINTERNET sess = job->ActiveSession;
+            job->ActiveSession = nullptr;
+            SLockRelease(&job->HttpLock);
+
+            if (req) ::WinHttpCloseHandle(req);
+            if (conn) ::WinHttpCloseHandle(conn);
+            if (sess) ::WinHttpCloseHandle(sess);
+        }
+
+        bool AttachJobHandleOrClose(ApiSyncJob* job, HINTERNET* slot, const HINTERNET* parentSlot, HINTERNET expectedParent, HINTERNET h)
+        {
+            SLockAcquire(&job->HttpLock);
+            const bool ok = !IsApiSyncCanceled(job) && (!parentSlot || *parentSlot == expectedParent);
+            if (ok) *slot = h;
+            SLockRelease(&job->HttpLock);
+            if (!ok) ::WinHttpCloseHandle(h);
+            return ok;
+        }
+#endif
+
+        void CancelAndInvalidateInFlightApiSync()
+        {
+            if (!g_apiJob) return;
+            SAtomicFetchAdd(&g_apiJob->CredGeneration, 1u);
+            SAtomicStore(&g_apiJob->CancelRequested, 1u);
+#if defined(_WIN32)
+            CloseActiveApiHandles(g_apiJob);
+#endif
+            if (Tasks::IsValid(g_apiJob->TaskHandle))
+            {
+                Tasks::Cancel(g_apiJob->TaskHandle);
+                g_apiJob->TaskHandle = Tasks::InvalidHandle;
+            }
+            SAtomicStore(&g_apiJob->InFlight, 0u);
+        }
+
+#if defined(_WIN32)
         bool ProtectAndWriteCreds(const SChar* credPath, const ApiCredentials& creds)
         {
             if (!credPath || !credPath[0] || !creds.Valid) return false;
@@ -141,18 +202,15 @@ namespace Trade::Bridge::Detail
             const int n = snprintf(plain, sizeof(plain), "v1\n%s\n%s\n%s", creds.ApiKey, creds.SecretKey, creds.Passphrase);
             if (n <= 0 || n >= (int)sizeof(plain))
             {
-                ::SecureZeroMemory(plain, sizeof(plain));
+                ZeroSensitiveMemory(plain, sizeof(plain));
                 return false;
             }
 
-            DATA_BLOB inBlob = {};
-            inBlob.pbData = (BYTE*)plain;
-            inBlob.cbData = (DWORD)n;
-
+            DATA_BLOB inBlob = {.cbData = (DWORD)n, .pbData = (BYTE*)plain};
             DATA_BLOB outBlob = {};
             const BOOL ok =
                 ::CryptProtectData(&inBlob, L"EndfieldTradeHUD_OKX_RO", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob);
-            ::SecureZeroMemory(plain, sizeof(plain));
+            ZeroSensitiveMemory(plain, sizeof(plain));
             if (!ok || !outBlob.pbData || outBlob.cbData == 0) return false;
 
             const bool written = FileSystem::WriteEntireFileAtomic(credPath, outBlob.pbData, outBlob.cbData);
@@ -163,7 +221,7 @@ namespace Trade::Bridge::Detail
         bool ReadAndUnprotectCreds(const SChar* credPath, ApiCredentials* outCreds)
         {
             if (!outCreds) return false;
-            ::SecureZeroMemory(outCreds, sizeof(ApiCredentials));
+            ZeroSensitiveMemory(outCreds, sizeof(ApiCredentials));
             if (!credPath || !credPath[0] || !FileSystem::Exists(credPath)) return false;
 
             SArenaTemp scratch = SArena_BeginScratch();
@@ -175,10 +233,7 @@ namespace Trade::Bridge::Detail
                 return false;
             }
 
-            DATA_BLOB inBlob = {};
-            inBlob.pbData = cipher;
-            inBlob.cbData = (DWORD)cipherSize;
-
+            DATA_BLOB inBlob = {.cbData = (DWORD)cipherSize, .pbData = cipher};
             DATA_BLOB outBlob = {};
             const BOOL ok = ::CryptUnprotectData(&inBlob, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob);
             SArena_EndScratch(scratch);
@@ -188,7 +243,7 @@ namespace Trade::Bridge::Detail
             const u32 copyLen = outBlob.cbData < (DWORD)(sizeof(plain) - 1) ? (u32)outBlob.cbData : (u32)(sizeof(plain) - 1);
             memcpy(plain, outBlob.pbData, copyLen);
             plain[copyLen] = '\0';
-            ::SecureZeroMemory(outBlob.pbData, outBlob.cbData);
+            ZeroSensitiveMemory(outBlob.pbData, outBlob.cbData);
             ::LocalFree(outBlob.pbData);
 
             // Parse "v1\n<key>\n<secret>\n<passphrase>"
@@ -201,20 +256,16 @@ namespace Trade::Bridge::Detail
                 *p1 = '\0';
                 *p2 = '\0';
                 *p3 = '\0';
-                const char* key = p1 + 1;
-                const char* sec = p2 + 1;
-                const char* pass = p3 + 1;
-                if (key[0] && sec[0] && pass[0])
+                if (p1[1] && p2[1] && p3[1])
                 {
-                    snprintf(outCreds->ApiKey, sizeof(outCreds->ApiKey), "%s", key);
-                    snprintf(outCreds->SecretKey, sizeof(outCreds->SecretKey), "%s", sec);
-                    snprintf(outCreds->Passphrase, sizeof(outCreds->Passphrase), "%s", pass);
-                    outCreds->Valid = true;
-                    parsed = true;
+                    snprintf(outCreds->ApiKey, sizeof(outCreds->ApiKey), "%s", p1 + 1);
+                    snprintf(outCreds->SecretKey, sizeof(outCreds->SecretKey), "%s", p2 + 1);
+                    snprintf(outCreds->Passphrase, sizeof(outCreds->Passphrase), "%s", p3 + 1);
+                    outCreds->Valid = parsed = true;
                 }
             }
 
-            ::SecureZeroMemory(plain, sizeof(plain));
+            ZeroSensitiveMemory(plain, sizeof(plain));
             return parsed;
         }
 
@@ -236,17 +287,15 @@ namespace Trade::Bridge::Detail
                         ::BCryptFinishHash(hHash, digest, sizeof(digest), 0) == 0)
                     {
                         DWORD b64Len = (DWORD)outCap;
-                        if (::CryptBinaryToStringA(digest, sizeof(digest), CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, outB64, &b64Len))
-                        {
-                            ok = true;
-                        }
+                        ok =
+                            ::CryptBinaryToStringA(digest, sizeof(digest), CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, outB64, &b64Len) != 0;
                     }
                     ::BCryptDestroyHash(hHash);
                 }
                 ::BCryptCloseAlgorithmProvider(hAlg, 0);
             }
 
-            ::SecureZeroMemory(digest, sizeof(digest));
+            ZeroSensitiveMemory(digest, sizeof(digest));
             return ok;
         }
 
@@ -257,58 +306,58 @@ namespace Trade::Bridge::Detail
 
             SYSTEMTIME st = {};
             ::GetSystemTime(&st);
-            char tsAscii[40] = {};
+            char tsAscii[40] = {}, prehash[256] = {}, signB64[96] = {};
             snprintf(tsAscii, sizeof(tsAscii), "%04u-%02u-%02uT%02u:%02u:%02u.%03uZ", (unsigned)st.wYear, (unsigned)st.wMonth,
                      (unsigned)st.wDay, (unsigned)st.wHour, (unsigned)st.wMinute, (unsigned)st.wSecond, (unsigned)st.wMilliseconds);
-
-            char prehash[256] = {};
             snprintf(prehash, sizeof(prehash), "%sGET%s", tsAscii, pathAscii);
-
-            char signB64[96] = {};
             if (!ComputeOkxHmacBase64(creds.SecretKey, prehash, signB64, sizeof(signB64))) return false;
 
             wchar_t pathW[160] = {};
             ::MultiByteToWideChar(CP_UTF8, 0, pathAscii, -1, pathW, 160);
-
             HINTERNET hReq = ::WinHttpOpenRequest(hConnect, L"GET", pathW, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                                   WINHTTP_FLAG_SECURE);
             if (!hReq) return false;
+
+            DWORD autologon = WINHTTP_AUTOLOGON_SECURITY_LEVEL_MEDIUM;
+            ::WinHttpSetOption(hReq, WINHTTP_OPTION_AUTOLOGON_POLICY, &autologon, sizeof(autologon));
+            if (!AttachJobHandleOrClose(job, &job->ActiveRequest, &job->ActiveConnect, hConnect, hReq)) return false;
 
             char headersUtf8[640] = {};
             snprintf(headersUtf8, sizeof(headersUtf8),
                      "OK-ACCESS-KEY: %s\r\nOK-ACCESS-SIGN: %s\r\nOK-ACCESS-TIMESTAMP: %s\r\nOK-ACCESS-PASSPHRASE: %s\r\nAccept: "
                      "application/json\r\n",
                      creds.ApiKey, signB64, tsAscii, creds.Passphrase);
+            ZeroSensitiveMemory(signB64, sizeof(signB64));
 
             wchar_t headersW[640] = {};
             ::MultiByteToWideChar(CP_UTF8, 0, headersUtf8, -1, headersW, 640);
-            ::SecureZeroMemory(headersUtf8, sizeof(headersUtf8));
+            ZeroSensitiveMemory(headersUtf8, sizeof(headersUtf8));
 
             const BOOL sent = ::WinHttpSendRequest(hReq, headersW, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
-            ::SecureZeroMemory(headersW, sizeof(headersW));
+            ZeroSensitiveMemory(headersW, sizeof(headersW));
 
             bool parsedOk = false;
             if (sent && !IsApiSyncCanceled(job) && ::WinHttpReceiveResponse(hReq, nullptr))
             {
+                DWORD statusCode = 0, statusSize = sizeof(statusCode);
+                ::WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
+                                      &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
+
                 constexpr u32 maxBytes = 512 * 1024;
                 char* body = SArena_PushArrayRaw<char>(arena, maxBytes);
                 u32 total = 0;
-
-                for (;;)
+                for (DWORD avail = 0, got = 0; !IsApiSyncCanceled(job) && total + 4096 < maxBytes;)
                 {
-                    if (IsApiSyncCanceled(job) || total + 4096 >= maxBytes) break;
-                    DWORD avail = 0;
                     if (!::WinHttpQueryDataAvailable(hReq, &avail) || avail == 0) break;
-                    const DWORD toRead = avail < 4096 ? avail : 4096;
-                    DWORD got = 0;
-                    if (!::WinHttpReadData(hReq, body + total, toRead, &got) || got == 0) break;
+                    if (!::WinHttpReadData(hReq, body + total, avail < 4096 ? avail : 4096, &got) || got == 0) break;
                     total += (u32)got;
                 }
 
                 if (!IsApiSyncCanceled(job) && total > 0)
                 {
                     SChar* u16 = SArena_PushArrayRaw<SChar>(arena, total + 2);
-                    const u32 len16 = SStr_FromUtf8(body, total, u16, total + 2);
+                    const u32 len16 = SStr_FromUtf8(body, total, u16, total + 1);
+                    u16[len16] = u'\0';
                     *outRoot = Json::Parse(arena, u16, len16, &parsedOk);
                     if (parsedOk && Json::IsObject(outRoot))
                     {
@@ -317,16 +366,37 @@ namespace Trade::Bridge::Detail
                         {
                             const SChar* msg = Json::AsString(Json::Get(outRoot, S("msg")), S(""));
                             if (outErrMsg && errCap > 0 && !outErrMsg[0])
-                            {
                                 SStr_Format(outErrMsg, errCap, S("OKX [%s] %s"), code, msg ? msg : S("API error"));
-                            }
                             parsedOk = false;
                         }
                     }
                 }
+
+                if (!IsApiSyncCanceled(job) && (statusCode < 200 || statusCode >= 300))
+                {
+                    if (outErrMsg && errCap > 0 && !outErrMsg[0]) SStr_Format(outErrMsg, errCap, S("OKX HTTP %u"), (u32)statusCode);
+                    parsedOk = false;
+                }
+                else if (!IsApiSyncCanceled(job) && !parsedOk && outErrMsg && errCap > 0 && !outErrMsg[0])
+                {
+                    SStr_Format(outErrMsg, errCap, S("OKX endpoint returned invalid JSON (HTTP %u)"), (u32)statusCode);
+                }
+            }
+            else if (!IsApiSyncCanceled(job) && outErrMsg && errCap > 0 && !outErrMsg[0])
+            {
+                SStr_Copy(outErrMsg, errCap, S("Network connection to OKX endpoint failed"));
             }
 
-            ::WinHttpCloseHandle(hReq);
+            HINTERNET toClose = nullptr;
+            SLockAcquire(&job->HttpLock);
+            if (job->ActiveRequest == hReq)
+            {
+                toClose = job->ActiveRequest;
+                job->ActiveRequest = nullptr;
+            }
+            SLockRelease(&job->HttpLock);
+            if (toClose) ::WinHttpCloseHandle(toClose);
+
             return parsedOk;
         }
 #endif
@@ -342,6 +412,7 @@ namespace Trade::Bridge::Detail
             snap->SpotTakerFee = 0.0010;
             snap->SwapMakerFee = 0.0002;
             snap->SwapTakerFee = 0.0005;
+            job->ParseMeta = {};
             job->ErrorDetail[0] = u'\0';
 
 #if defined(_WIN32)
@@ -360,85 +431,48 @@ namespace Trade::Bridge::Detail
             snap->HasSavedApiCreds = true;
             BuildMaskedKeyHint(creds.ApiKey, snap->ApiKeyHint, 28);
 
-            HINTERNET hSession = ::WinHttpOpen(L"EndfieldTradeHUD/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+            HINTERNET hSession = ::WinHttpOpen(L"EndfieldTradeHUD/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                                WINHTTP_NO_PROXY_BYPASS, 0);
             if (!hSession)
             {
-                ::SecureZeroMemory(&creds, sizeof(creds));
+                ZeroSensitiveMemory(&creds, sizeof(creds));
                 job->Result = *snap;
                 SArena_EndScratch(scratch);
                 return;
             }
             ::WinHttpSetTimeouts(hSession, 6000, 6000, 8000, 8000);
-
-            SLockAcquire(&job->HttpLock);
-            if (IsApiSyncCanceled(job))
+            if (!AttachJobHandleOrClose(job, &job->ActiveSession, nullptr, nullptr, hSession))
             {
-                SLockRelease(&job->HttpLock);
-                ::WinHttpCloseHandle(hSession);
-                ::SecureZeroMemory(&creds, sizeof(creds));
+                ZeroSensitiveMemory(&creds, sizeof(creds));
                 SArena_EndScratch(scratch);
                 return;
             }
-            job->ActiveSession = hSession;
-            SLockRelease(&job->HttpLock);
 
             HINTERNET hConnect = ::WinHttpConnect(hSession, OkxSiteHostW(job->Site), INTERNET_DEFAULT_HTTPS_PORT, 0);
-            if (hConnect)
+            if (hConnect && AttachJobHandleOrClose(job, &job->ActiveConnect, &job->ActiveSession, hSession, hConnect))
             {
-                Json::Value valJson = {};
-                if (RunOkxSignedGetJson(job, hConnect, a, creds, "/api/v5/asset/asset-valuation?ccy=USDT", &valJson, job->ErrorDetail, 128))
-                    ParseOkxRestAssetValuationJson(&valJson, snap);
-
-                if (!IsApiSyncCanceled(job))
+                Json::Value doc = {};
+                auto fetch = [&](const char* path) -> bool
                 {
-                    Json::Value trJson = {};
-                    if (RunOkxSignedGetJson(job, hConnect, a, creds, "/api/v5/account/balance", &trJson, job->ErrorDetail, 128))
-                        ParseOkxRestTradingBalanceJson(&trJson, snap);
-                }
+                    doc = {};
+                    return !IsApiSyncCanceled(job) && RunOkxSignedGetJson(job, hConnect, a, creds, path, &doc, job->ErrorDetail, 128);
+                };
 
-                if (!IsApiSyncCanceled(job))
-                {
-                    Json::Value fdJson = {};
-                    if (RunOkxSignedGetJson(job, hConnect, a, creds, "/api/v5/asset/balances", &fdJson, job->ErrorDetail, 128))
-                        ParseOkxRestFundingBalancesJson(&fdJson, snap);
-                }
+                if (fetch("/api/v5/account/balance")) ParseOkxRestTradingBalanceJson(&doc, snap, &job->ParseMeta);
+                if (fetch("/api/v5/asset/asset-valuation?ccy=USDT")) ParseOkxRestAssetValuationJson(&doc, snap, &job->ParseMeta);
+                if (fetch("/api/v5/asset/balances")) ParseOkxRestFundingBalancesJson(&doc, snap, &job->ParseMeta);
 
-                if (!IsApiSyncCanceled(job))
-                {
-                    Json::Value posJson = {};
-                    if (RunOkxSignedGetJson(job, hConnect, a, creds, "/api/v5/account/positions", &posJson, job->ErrorDetail, 128))
-                        ParseOkxPositionsJson(&posJson, snap);
-                }
-
-                if (!IsApiSyncCanceled(job))
-                {
-                    Json::Value feeSwapJson = {};
-                    if (RunOkxSignedGetJson(job, hConnect, a, creds, "/api/v5/account/trade-fee?instType=SWAP", &feeSwapJson,
-                                            job->ErrorDetail, 128))
-                        ParseOkxSwapFeesJson(&feeSwapJson, snap);
-                }
-
-                if (!IsApiSyncCanceled(job))
-                {
-                    Json::Value feeSpotJson = {};
-                    if (RunOkxSignedGetJson(job, hConnect, a, creds, "/api/v5/account/trade-fee?instType=SPOT", &feeSpotJson,
-                                            job->ErrorDetail, 128))
-                        ParseOkxSpotFeesJson(&feeSpotJson, snap);
-                }
-
-                ::WinHttpCloseHandle(hConnect);
+                const bool hasAuthAccess = job->ParseMeta.GotTradingBalance || job->ParseMeta.GotFundingBalance;
+                if (hasAuthAccess && fetch("/api/v5/account/positions")) ParseOkxPositionsJson(&doc, snap, &job->ParseMeta);
+                if (hasAuthAccess && fetch("/api/v5/account/trade-fee?instType=SWAP")) ParseOkxSwapFeesJson(&doc, snap);
+                if (hasAuthAccess && fetch("/api/v5/account/trade-fee?instType=SPOT")) ParseOkxSpotFeesJson(&doc, snap);
             }
 
-            SLockAcquire(&job->HttpLock);
-            if (job->ActiveSession == hSession) job->ActiveSession = nullptr;
-            SLockRelease(&job->HttpLock);
-            ::WinHttpCloseHandle(hSession);
-            ::SecureZeroMemory(&creds, sizeof(creds));
+            CloseActiveApiHandles(job);
+            ZeroSensitiveMemory(&creds, sizeof(creds));
 
+            snap->Synced = job->ParseMeta.GotTradingBalance || (job->ParseMeta.GotValuationTotal && job->ParseMeta.GotFundingBalance);
             if (snap->Synced) snap->ApiConnected = true;
-            FinalizeOkxSnapshotStatus(snap);
-            if (!snap->Synced && job->ErrorDetail[0]) SStr_Copy(snap->StatusNote, job->ErrorDetail);
 #endif
             job->Result = *snap;
             SArena_EndScratch(scratch);
@@ -447,36 +481,37 @@ namespace Trade::Bridge::Detail
         void ApiSyncDone(void* ctx)
         {
             ApiSyncJob* job = (ApiSyncJob*)ctx;
-            EngineState* eng = job->Engine;
-            const bool prevHasCreds = eng->RealOkx.HasSavedApiCreds;
-            SChar prevHint[28] = {};
-            SStr_Copy(prevHint, eng->RealOkx.ApiKeyHint);
-
-            eng->RealOkx = job->Result;
-            if (!eng->RealOkx.HasSavedApiCreds && prevHasCreds) eng->RealOkx.HasSavedApiCreds = true;
-            if (!eng->RealOkx.ApiKeyHint[0] && prevHint[0]) SStr_Copy(eng->RealOkx.ApiKeyHint, prevHint);
-            eng->RealOkx.LastSyncEpochSec = UI::GetFrameTimeUs() / 1000000ull;
-
-            if (eng->RealOkx.Synced)
+            if (!IsApiSyncCanceled(job) && (job->JobGeneration == SAtomicLoad(&job->CredGeneration)) && job->Engine != nullptr)
             {
-                eng->PendingToastKind = 2;
-                SStr_Copy(eng->LastToastTitle, eng->Language == UiLang::EnUS ? S("OKX API CONNECTED") : S("OKX API 已连接"));
-                SStr_Copy(eng->LastToastMsg, eng->RealOkx.StatusNote);
-            }
-            else
-            {
-                eng->PendingToastKind = 3;
-                SStr_Copy(eng->LastToastTitle, eng->Language == UiLang::EnUS ? S("OKX API SYNC FAILED") : S("OKX API 同步失败"));
-                SStr_Copy(eng->LastToastMsg,
-                          job->ErrorDetail[0]
-                              ? job->ErrorDetail
-                              : (eng->Language == UiLang::EnUS ? S("Check API Key, Secret, Passphrase, IP whitelist, and selected site.")
-                                                               : S("请检查 API Key、Secret、Passphrase、IP 白名单与所选站点。")));
+                EngineState* eng = job->Engine;
+                const bool prevHasCreds = eng->RealOkx.HasSavedApiCreds;
+                SChar prevHint[28] = {};
+                SStr_Copy(prevHint, eng->RealOkx.ApiKeyHint);
+
+                EnrichOkxSnapshotFromMarket(eng, &job->Result, job->ParseMeta);
+                FinalizeOkxSnapshotStatus(&job->Result, eng->Language);
+                if (!job->Result.Synced && job->ErrorDetail[0]) SStr_Copy(job->Result.StatusNote, job->ErrorDetail);
+
+                eng->RealOkx = job->Result;
+                if (!eng->RealOkx.HasSavedApiCreds && prevHasCreds) eng->RealOkx.HasSavedApiCreds = true;
+                if (!eng->RealOkx.ApiKeyHint[0] && prevHint[0]) SStr_Copy(eng->RealOkx.ApiKeyHint, prevHint);
+                eng->RealOkx.LastSyncEpochSec = UI::GetFrameTimeUs() / 1000000ull;
+
+                if (eng->RealOkx.Synced)
+                {
+                    SetApiToast(eng, 2, S("OKX API CONNECTED"), S("OKX API 已连接"), eng->RealOkx.StatusNote, eng->RealOkx.StatusNote);
+                }
+                else
+                {
+                    const SChar* fallbackEn = S("Check API Key, Secret, Passphrase, IP whitelist, and selected site.");
+                    const SChar* fallbackZh = S("请检查 API Key、Secret、Passphrase、IP 白名单与所选站点。");
+                    SetApiToast(eng, 3, S("OKX API SYNC FAILED"), S("OKX API 同步失败"),
+                                job->ErrorDetail[0] ? job->ErrorDetail : fallbackEn, job->ErrorDetail[0] ? job->ErrorDetail : fallbackZh);
+                }
             }
 
             job->TaskHandle = Tasks::InvalidHandle;
             SAtomicStore(&job->InFlight, 0);
-            UI::RequestNextFrame(UI::FrameReason::Animation);
         }
     } // namespace
 
@@ -484,6 +519,7 @@ namespace Trade::Bridge::Detail
     {
         g_apiJob = SArena_Push<ApiSyncJob>(permanentArena);
         g_apiJob->Engine = eng;
+        g_apiJob->CredGeneration = 1;
         g_apiJob->TaskHandle = Tasks::InvalidHandle;
 
         if (!eng || UI::IsAutomated()) return;
@@ -495,7 +531,7 @@ namespace Trade::Bridge::Detail
         {
             eng->RealOkx.HasSavedApiCreds = true;
             BuildMaskedKeyHint(creds.ApiKey, eng->RealOkx.ApiKeyHint, 28);
-            ::SecureZeroMemory(&creds, sizeof(creds));
+            ZeroSensitiveMemory(&creds, sizeof(creds));
         }
 #endif
     }
@@ -505,13 +541,7 @@ namespace Trade::Bridge::Detail
         if (!g_apiJob) return;
         SAtomicStore(&g_apiJob->CancelRequested, 1);
 #if defined(_WIN32)
-        SLockAcquire(&g_apiJob->HttpLock);
-        if (g_apiJob->ActiveSession)
-        {
-            ::WinHttpCloseHandle(g_apiJob->ActiveSession);
-            g_apiJob->ActiveSession = nullptr;
-        }
-        SLockRelease(&g_apiJob->HttpLock);
+        CloseActiveApiHandles(g_apiJob);
 #endif
     }
 
@@ -522,6 +552,7 @@ namespace Trade::Bridge::Detail
             Tasks::Cancel(g_apiJob->TaskHandle);
             g_apiJob->TaskHandle = Tasks::InvalidHandle;
         }
+        if (g_apiJob) SAtomicStore(&g_apiJob->InFlight, 0);
     }
 
     bool ApiSaveCredentials(EngineState* eng, const SChar* apiKey, const SChar* secretKey, const SChar* passphrase)
@@ -533,22 +564,22 @@ namespace Trade::Bridge::Detail
             !TrimAndCopyAscii(secretKey, creds.SecretKey, sizeof(creds.SecretKey)) ||
             !TrimAndCopyAscii(passphrase, creds.Passphrase, sizeof(creds.Passphrase)))
         {
-            eng->PendingToastKind = 3;
-            SStr_Copy(eng->LastToastTitle, eng->Language == UiLang::EnUS ? S("INCOMPLETE API CREDENTIALS") : S("API 凭证不完整"));
-            SStr_Copy(eng->LastToastMsg, eng->Language == UiLang::EnUS ? S("Enter ASCII API Key, Secret Key, and Passphrase.")
-                                                                       : S("请完整输入 ASCII 格式的 API Key、Secret Key 与 Passphrase。"));
+            ZeroSensitiveMemory(&creds, sizeof(creds));
+            SetApiToast(eng, 3, S("INVALID API CREDENTIALS"), S("API 凭证无效或不完整"),
+                        S("Enter valid ASCII API Key, Secret Key, and Passphrase (< 128 chars)."),
+                        S("请输入有效的 ASCII 格式 API Key、Secret Key 与 Passphrase（< 128 字符）。"));
             return false;
         }
         creds.Valid = true;
+        CancelAndInvalidateInFlightApiSync();
 
         if (UI::IsAutomated())
         {
             eng->RealOkx.HasSavedApiCreds = true;
             BuildMaskedKeyHint(creds.ApiKey, eng->RealOkx.ApiKeyHint, 28);
+            ZeroSensitiveMemory(&creds, sizeof(creds));
             eng->Prefs.AuthMode = OkxAuthMode::ApiKey;
-            eng->PendingToastKind = 2;
-            SStr_Copy(eng->LastToastTitle, eng->Language == UiLang::EnUS ? S("API KEY SAVED") : S("API Key 已保存"));
-            SStr_Copy(eng->LastToastMsg, eng->RealOkx.ApiKeyHint);
+            SetApiToast(eng, 2, S("API KEY SAVED"), S("API Key 已保存"), eng->RealOkx.ApiKeyHint, eng->RealOkx.ApiKeyHint);
             return true;
         }
 
@@ -562,21 +593,19 @@ namespace Trade::Bridge::Detail
             BuildMaskedKeyHint(creds.ApiKey, eng->RealOkx.ApiKeyHint, 28);
             eng->Prefs.AuthMode = OkxAuthMode::ApiKey;
             SaveEngineState(eng);
-            eng->PendingToastKind = 2;
-            SStr_Copy(eng->LastToastTitle, eng->Language == UiLang::EnUS ? S("API KEY ENCRYPTED & SAVED") : S("API Key 已加密保存"));
-            SStr_Copy(eng->LastToastMsg, eng->Language == UiLang::EnUS ? S("Protected with Windows DPAPI (read-only endpoints only).")
-                                                                       : S("已通过 Windows DPAPI 加密落盘，仅允许只读查询接口。"));
+            SetApiToast(eng, 2, S("API KEY ENCRYPTED & SAVED"), S("API Key 已加密保存"),
+                        S("Protected with Windows DPAPI (read-only endpoints only)."),
+                        S("已通过 Windows DPAPI 加密落盘，仅允许只读查询接口。"));
         }
         else
         {
-            eng->PendingToastKind = 4;
-            SStr_Copy(eng->LastToastTitle, eng->Language == UiLang::EnUS ? S("SAVE FAILED") : S("保存失败"));
-            SStr_Copy(eng->LastToastMsg, eng->Language == UiLang::EnUS ? S("Could not encrypt credentials with Windows DPAPI.")
-                                                                       : S("Windows DPAPI 加密写入失败。"));
+            SetApiToast(eng, 4, S("SAVE FAILED"), S("保存失败"), S("Could not encrypt credentials with Windows DPAPI."),
+                        S("Windows DPAPI 加密写入失败。"));
         }
-        ::SecureZeroMemory(&creds, sizeof(creds));
+        ZeroSensitiveMemory(&creds, sizeof(creds));
         return ok;
 #else
+        ZeroSensitiveMemory(&creds, sizeof(creds));
         return false;
 #endif
     }
@@ -584,10 +613,16 @@ namespace Trade::Bridge::Detail
     void ApiClearCredentials(EngineState* eng)
     {
         if (!eng) return;
+        CancelAndInvalidateInFlightApiSync();
+
         eng->RealOkx.HasSavedApiCreds = false;
         eng->RealOkx.ApiConnected = false;
         eng->RealOkx.ApiKeyHint[0] = u'\0';
-        if (eng->Prefs.AuthMode == OkxAuthMode::ApiKey) eng->RealOkx.Synced = false;
+        if (eng->Prefs.AuthMode == OkxAuthMode::ApiKey)
+        {
+            eng->RealOkx.Synced = false;
+            FinalizeOkxSnapshotStatus(&eng->RealOkx, eng->Language);
+        }
 
         if (!UI::IsAutomated())
         {
@@ -598,10 +633,8 @@ namespace Trade::Bridge::Detail
 #endif
         }
 
-        eng->PendingToastKind = 1;
-        SStr_Copy(eng->LastToastTitle, eng->Language == UiLang::EnUS ? S("API KEY CLEARED") : S("已清除 API Key"));
-        SStr_Copy(eng->LastToastMsg, eng->Language == UiLang::EnUS ? S("Local encrypted OKX API credentials have been deleted.")
-                                                                   : S("本地加密保存的 OKX API 凭证已删除。"));
+        SetApiToast(eng, 1, S("API KEY CLEARED"), S("已清除 API Key"), S("Local encrypted OKX API credentials have been deleted."),
+                    S("本地加密保存的 OKX API 凭证已删除。"));
     }
 
     void ApiRequestAccountSync(EngineState* eng)
@@ -609,50 +642,42 @@ namespace Trade::Bridge::Detail
         if (!g_apiJob || !eng) return;
         if (UI::IsAutomated())
         {
-            eng->RealOkx.ApiConnected = true;
-            eng->RealOkx.Synced = true;
-            eng->RealOkx.HasSavedApiCreds = true;
-            if (!eng->RealOkx.ApiKeyHint[0]) SStr_Copy(eng->RealOkx.ApiKeyHint, S("demo****9901"));
-            eng->RealOkx.TotalValuationUsdt = 58420.0;
-            eng->RealOkx.TradingEquityUsdt = 43420.0;
-            eng->RealOkx.FundingTotalUsdt = 15000.0;
-            eng->RealOkx.BalanceCount = 3;
-            eng->RealOkx.Balances[0] = {{u'U', u'S', u'D', u'T', 0}, 32000.0, 32000.0, 0.0, 32000.0};
-            SStr_Copy(eng->RealOkx.Balances[1].Ccy, S("BTC"));
-            eng->RealOkx.Balances[1].TotalBal = 0.18;
-            eng->RealOkx.Balances[1].AvailBal = 0.18;
-            eng->RealOkx.Balances[1].UsdValue = 0.18 * 96815.0;
-            SStr_Copy(eng->RealOkx.Balances[2].Ccy, S("SOL"));
-            eng->RealOkx.Balances[2].TotalBal = 41.2;
-            eng->RealOkx.Balances[2].AvailBal = 41.2;
-            eng->RealOkx.Balances[2].UsdValue = 41.2 * 218.2;
-            eng->RealOkx.PositionCount = 1;
-            SStr_Copy(eng->RealOkx.Positions[0].InstId, S("NVDA-USDT-SWAP"));
-            eng->RealOkx.Positions[0].Type = InstType::Swap;
-            eng->RealOkx.Positions[0].Side = PosSide::Long;
-            eng->RealOkx.Positions[0].Quantity = 25.0;
-            eng->RealOkx.Positions[0].AvgEntry = 135.20;
-            eng->RealOkx.Positions[0].MarkPrice = 138.40;
-            eng->RealOkx.Positions[0].UnrealizedPnl = 80.0;
-            eng->RealOkx.Positions[0].Leverage = 3.0;
-            eng->RealOkx.Positions[0].MarginUsed = 1126.67;
-            SStr_Copy(eng->RealOkx.StatusNote, eng->Language == UiLang::EnUS ? S("OKX CONNECTED (API KEY READ-ONLY) // AUTOMATED SNAPSHOT")
-                                                                             : S("OKX 已连接（API Key 只读） // 自动化测试快照"));
+            OkxRealSnapshot& rx = eng->RealOkx;
+            rx.ApiConnected = rx.Synced = rx.HasSavedApiCreds = true;
+            if (!rx.ApiKeyHint[0]) SStr_Copy(rx.ApiKeyHint, S("demo****9901"));
+            rx.TotalValuationUsdt = 58420.0;
+            rx.TradingEquityUsdt = 43420.0;
+            rx.FundingTotalUsdt = 15000.0;
+            rx.BalanceCount = 3;
+            rx.Balances[0] = {{u'U', u'S', u'D', u'T', 0}, 32000.0, 32000.0, 0.0, 32000.0};
+            rx.Balances[1] = {{u'B', u'T', u'C', 0}, 0.18, 0.18, 0.0, 0.18 * 96815.0};
+            rx.Balances[2] = {{u'S', u'O', u'L', 0}, 41.2, 41.2, 0.0, 41.2 * 218.2};
+            rx.PositionCount = 1;
+            rx.Positions[0] = {{u'N', u'V', u'D', u'A', u'-', u'U', u'S', u'D', u'T', u'-', u'S', u'W', u'A', u'P', 0},
+                               InstType::Swap,
+                               PosSide::Long,
+                               25.0,
+                               135.20,
+                               138.40,
+                               80.0,
+                               3.0,
+                               1126.67};
+            SStr_Copy(rx.StatusNote, eng->Language == UiLang::EnUS ? S("OKX CONNECTED (API KEY READ-ONLY) // AUTOMATED SNAPSHOT")
+                                                                   : S("OKX 已连接（API Key 只读） // 自动化测试快照"));
             return;
         }
 
         if (!eng->RealOkx.HasSavedApiCreds)
         {
-            eng->PendingToastKind = 3;
-            SStr_Copy(eng->LastToastTitle, eng->Language == UiLang::EnUS ? S("NO API KEY CONFIGURED") : S("尚未配置 API Key"));
-            SStr_Copy(eng->LastToastMsg, eng->Language == UiLang::EnUS ? S("Save a read-only OKX API Key in Settings first.")
-                                                                       : S("请先在「设置 → OKX 账户」输入并保存只读 API Key。"));
+            SetApiToast(eng, 3, S("NO API KEY CONFIGURED"), S("尚未配置 API Key"), S("Save a read-only OKX API Key in Settings first."),
+                        S("请先在「设置 → OKX 账户」输入并保存只读 API Key。"));
             return;
         }
 
         if (SAtomicCompareExchange(&g_apiJob->InFlight, 0, 1))
         {
             SAtomicStore(&g_apiJob->CancelRequested, 0);
+            g_apiJob->JobGeneration = SAtomicLoad(&g_apiJob->CredGeneration);
             g_apiJob->Engine = eng;
             g_apiJob->Site = eng->Prefs.Site;
             SStr_Copy(g_apiJob->AppDataDir, eng->AppDataDir);

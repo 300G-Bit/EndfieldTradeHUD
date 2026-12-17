@@ -259,6 +259,7 @@ namespace Trade::I18n
     const SChar* OrderSourceLabel(UiLang lang, OrderSource src) noexcept
     {
         const auto& tbl = ActiveTable(lang);
+        if (src == OrderSource::Liquidation) return tbl.OrderSourceLiq;
         if (src == OrderSource::TpSl) return tbl.OrderSourceTpSl;
         return tbl.OrderSourceManual;
     }
@@ -487,6 +488,14 @@ namespace Trade::I18n
     const SChar* SettingsConfirmBandDesc(UiLang lang) noexcept
     {
         return ActiveTable(lang).SettingsConfirmBandDesc;
+    }
+    const SChar* SettingsChartConfirmBandChk(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).SettingsChartConfirmBandChk;
+    }
+    const SChar* SettingsChartConfirmBandDesc(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).SettingsChartConfirmBandDesc;
     }
     const SChar* SettingsSimCapitalLabel(UiLang lang) noexcept
     {

@@ -135,7 +135,7 @@ namespace Trade::Charts::Internal
             else
                 SStr_Format(hdr, S("VOL %s   MA5 %s   MA20 %s"), v0, v5, v20);
             Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, Endfield::SteelText(),
-                                 {hdrFont, 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                                 TabularFont(hdrFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
         }
         else if (pane.Kind == SubPaneKind::Macd)
         {
@@ -203,7 +203,8 @@ namespace Trade::Charts::Internal
             FormatPrice(mS, 24, ind.MacdHist[f.InspectIdx], spec.TickSize);
             SStr_Format(hdr, S("MACD(12,26,9)   DIF %s   DEA %s   MACD %s"), dS, eS, mS);
             Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, Endfield::SteelText(),
-                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 Renderer::TextOverflow::Ellipsis);
         }
         else if (pane.Kind == SubPaneKind::Rsi)
         {
@@ -226,7 +227,8 @@ namespace Trade::Charts::Internal
             SChar hdr[72];
             SStr_Format(hdr, S("RSI(14)   %.2f   [70 / 30]"), ind.Rsi14[f.InspectIdx]);
             Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, rsiCol,
-                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 Renderer::TextOverflow::Ellipsis);
         }
         else if (pane.Kind == SubPaneKind::Kdj)
         {
@@ -267,7 +269,8 @@ namespace Trade::Charts::Internal
             SStr_Format(hdr, S("KDJ(9,3,3)   K %.1f   D %.1f   J %.1f"), ind.KdjK[f.InspectIdx], ind.KdjD[f.InspectIdx],
                         ind.KdjJ[f.InspectIdx]);
             Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, Endfield::SteelText(),
-                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 Renderer::TextOverflow::Ellipsis);
         }
         else if (pane.Kind == SubPaneKind::Atr)
         {
@@ -297,11 +300,9 @@ namespace Trade::Charts::Internal
             const Color atrCol = Endfield::WarningInk();
             if (dCount >= 2)
             {
-                Renderer::PathBuilder pbArea(UI::GetArena(), dCount * 2 + 8);
-                AppendMonotoneCubicForward(pbArea, xs, yAtr, tangents, dCount, true);
-                pbArea.LineTo(xs[dCount - 1], (f32)bodyBot).LineTo(xs[0], (f32)bodyBot).Close();
+                const Renderer::PathView atrPoly = BuildFlattenedMonotoneAreaPoly(UI::GetArena(), xs, yAtr, tangents, dCount, (f32)bodyBot);
                 const i32 topY = ClampI32((i32)floorf(minY) - 1, bodyTop, bodyBot);
-                DrawLayeredAreaFill(pbArea.View(), {pr.Left, topY, pr.Right, bodyBot}, atrCol, 0.22f, 0.02f, true, 8);
+                DrawLayeredAreaFill(atrPoly, {pr.Left, topY, pr.Right, bodyBot}, atrCol, 0.22f, 0.02f, true, 8);
 
                 Renderer::PathBuilder pbLine(UI::GetArena(), dCount * 2 + 4);
                 AppendMonotoneCubicForward(pbLine, xs, yAtr, tangents, dCount, true);
@@ -312,7 +313,8 @@ namespace Trade::Charts::Internal
             FormatPrice(aStr, 24, ind.Atr14[f.InspectIdx], spec.TickSize);
             SStr_Format(hdr, S("ATR(14)   %s"), aStr);
             Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, atrCol,
-                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 Renderer::TextOverflow::Ellipsis);
         }
 
         Renderer::PopClipRect();
@@ -333,7 +335,8 @@ namespace Trade::Charts::Internal
         if (!hoverInPane || abs(hy - topLblY) >= 14)
         {
             Renderer::DrawString(FrameText(hiLbl), {pr.Right + 6, topLblY - 7, f.Box.Right - 4, topLblY + 7}, Endfield::SteelText(),
-                                 {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Hidden);
+                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 Renderer::TextOverflow::Hidden);
         }
 
         if (hoverInPane && hoverAlpha > 0.02f)
@@ -353,8 +356,8 @@ namespace Trade::Charts::Internal
             Renderer::PushOpacity(hoverAlpha);
             Renderer::FillRect(bRect, Endfield::Tokens::CounterBg);
             Renderer::DrawRect(bRect, Endfield::CyanInk(), 1);
-            Renderer::DrawString(FrameText(hStr), bRect, Endfield::CyanInk(), {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::Center,
-                                 Renderer::TextOverflow::Hidden);
+            Renderer::DrawString(FrameText(hStr), bRect, Endfield::CyanInk(), TabularFont(Endfield::MonoFontFamily(), 9),
+                                 Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
             Renderer::PopOpacity();
         }
     }

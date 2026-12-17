@@ -10,6 +10,7 @@ namespace Trade::Charts::Internal
     inline constexpr f32 kMinVisibleBarsF = 16.0f;
     inline constexpr f32 kMaxVisibleBarsF = 640.0f;
     inline constexpr u32 kMaxInlineButtons = 24;
+    inline constexpr u32 kMaxDraggableLines = 32;
 
     struct ScratchScope
     {
@@ -76,6 +77,22 @@ namespace Trade::Charts::Internal
         u32 InstIdx = 0xFFFFFFFFu;
         u32 Count = 0;
         InlineBtnHit Items[kMaxInlineButtons] = {};
+    };
+
+    struct DraggableLineHit
+    {
+        LineDragKind Kind = LineDragKind::None;
+        u64 TargetId = 0;
+        f64 Price = 0.0;
+        i32 LineY = 0;
+        Rect32 TagRect = {};
+    };
+
+    struct DraggableLineHitTable
+    {
+        u32 InstIdx = 0xFFFFFFFFu;
+        u32 Count = 0;
+        DraggableLineHit Items[kMaxDraggableLines] = {};
     };
 
     struct IndicatorBank
@@ -171,6 +188,7 @@ namespace Trade::Charts::Internal
         bool SuppressPanUntilRelease = false;
         LineDragState LineDrag = {};
         InlineHitTable InlineHits = {};
+        DraggableLineHitTable LineHits = {};
     };
 
     static_assert(std::is_trivially_destructible_v<ChartRuntimeState>, "ChartRuntimeState must remain trivially destructible");
@@ -252,6 +270,11 @@ namespace Trade::Charts::Internal
         return (f32)f.PricePlot.Top + (f32)f.PriceH * (1.0f - (f32)norm);
     }
 
+    inline Renderer::FontSpec TabularFont(Font::Family family, u16 size, u8 style = Renderer::FontStyle_None)
+    {
+        return {family, size, style, Renderer::FontWeight::Default, Renderer::FontFeature_TabularNums};
+    }
+
     // Shared runtime state (defined in chart_canvas.cpp)
     ChartRuntimeState& RuntimeState();
 
@@ -263,6 +286,8 @@ namespace Trade::Charts::Internal
                                     bool moveToFirst);
     void AppendMonotoneCubicReverse(Renderer::PathBuilder& pb, const f32* xs, const f32* ys, const f32* tangents, u32 count);
     void DrawSmoothSeriesLine(SArena* scratchArena, const f32* xs, const f32* ys, u32 count, Color color, f32 width);
+    Renderer::PathView BuildFlattenedMonotoneAreaPoly(SArena* arena, const f32* xs, const f32* ys, const f32* tangents, u32 count,
+                                                      f32 baselineY);
     void DrawLayeredAreaFill(Renderer::PathView closedPoly, Rect32 bandBounds, Color color, f32 denseAlpha, f32 faintAlpha, bool denseAtTop,
                              i32 stripCount = 10);
     void DrawDashedHorizRule(i32 x0, i32 x1, i32 y, Color col, i32 dashLen = 6, i32 gapLen = 4);
@@ -284,7 +309,7 @@ namespace Trade::Charts::Internal
     // Interactive position, order & draft price lines (chart_order_lines.cpp)
     void DrawPositionAndOrderLines(const ChartPlotFrame& f);
     void DrawRightAxisPricePills(const ChartPlotFrame& f);
-    bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotTop, i32 priceH, i32 mouseY,
+    bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotTop, i32 priceH, Point32 mouse,
                                        LineDragKind* outKind, u64* outId, f64* outPx);
 
     // Order-line & inline-chip pointer input handling (chart_interaction.cpp)

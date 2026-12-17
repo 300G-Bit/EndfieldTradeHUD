@@ -12,6 +12,25 @@ namespace Trade
 
     namespace EngineDetail
     {
+        bool IsInstrumentReferencedByLedger(const EngineState* eng, const SChar* instId, InstType type)
+        {
+            if (!eng || !instId || !instId[0]) return false;
+            const PaperLedger& pl = eng->SimLedger;
+            for (u32 i = 0; i < pl.PositionCount; i++)
+            {
+                if (pl.Positions[i].Type == type && SStr_CompareIgnoreCaseAscii(pl.Positions[i].InstId, instId) == 0) return true;
+            }
+            for (u32 i = 0; i < pl.OpenOrderCount; i++)
+            {
+                if (pl.OpenOrders[i].Type == type && SStr_CompareIgnoreCaseAscii(pl.OpenOrders[i].InstId, instId) == 0) return true;
+            }
+            if (eng->Confirm.Active && eng->Confirm.Type == type && SStr_CompareIgnoreCaseAscii(eng->Confirm.InstId, instId) == 0)
+            {
+                return true;
+            }
+            return false;
+        }
+
         void SyncLocalizedEngineNames(EngineState* eng)
         {
             SStr_Copy(eng->SimLedger.Name, SimLedgerDisplayName(eng->Language));
@@ -137,12 +156,37 @@ namespace Trade
 
     i32 EnsureInstrument(EngineState* eng, const SChar* instId, InstType type, f64 priceHint)
     {
+        if (!eng || !instId || !instId[0]) return -1;
         const i32 found = FindInstrumentIndex(eng, instId);
         if (found >= 0) return found;
-        if (eng->InstrumentCount >= MaxInstruments) return -1;
+
+        u32 idx = 0;
+        if (eng->InstrumentCount < MaxInstruments)
+        {
+            idx = eng->InstrumentCount++;
+        }
+        else
+        {
+            i32 recycleIdx = -1;
+            for (u32 i = 0; i < eng->InstrumentCount; i++)
+            {
+                if (eng->Instruments[i].InWatchlist) continue;
+                if (!EngineDetail::IsInstrumentReferencedByLedger(eng, eng->Instruments[i].InstId, eng->Instruments[i].Type))
+                {
+                    recycleIdx = (i32)i;
+                    break;
+                }
+            }
+            if (recycleIdx < 0) return -1;
+            idx = (u32)recycleIdx;
+            eng->CandleCounts[idx] = 0;
+            eng->CandleHistoryLoading[idx] = false;
+            eng->CandleHistoryExhausted[idx] = false;
+            memset(&eng->Technicals[idx], 0, sizeof(TechnicalSnapshot));
+            memset(&eng->Books[idx], 0, sizeof(OrderBookSnapshot));
+        }
 
         const i32 catIdx = FindCatalogIndex(eng, instId);
-        const u32 idx = eng->InstrumentCount++;
         InstrumentSpec& s = eng->Instruments[idx];
         s = {};
 
@@ -207,16 +251,15 @@ namespace Trade
         i32 idx = FindInstrumentIndex(eng, c.InstId);
         if (idx < 0)
         {
-            if (eng->InstrumentCount >= MaxInstruments)
+            idx = EnsureInstrument(eng, c.InstId, c.Type, c.LastPrice);
+            if (idx < 0)
             {
                 EngineDetail::PushToast(
                     eng, 3, EngineDetail::PickLang(eng, S("自选列表已满"), S("WATCHLIST FULL")),
-                    EngineDetail::PickLang(eng, S("最多同时监控 64 个交易标的，请先移除不常用标的。"),
-                                           S("Maximum 64 watchlist instruments reached; remove unused symbols first.")));
+                    EngineDetail::PickLang(eng, S("最多同时监控 64 个活跃或持仓标的，请先移除不常用标的。"),
+                                           S("Maximum 64 active watchlist/position symbols reached; remove unused symbols first.")));
                 return -1;
             }
-            idx = EnsureInstrument(eng, c.InstId, c.Type, c.LastPrice);
-            if (idx < 0) return -1;
         }
 
         InstrumentSpec& s = eng->Instruments[idx];
@@ -249,17 +292,32 @@ namespace Trade
         }
 
         SChar cleanId[32] = {};
-        const u32 copyLen = (end - start) < 31 ? (end - start) : 31;
+        const u32 rawLen = end - start;
+        if (rawLen >= 31)
+        {
+            EngineDetail::PushToast(eng, 3, EngineDetail::PickLang(eng, S("无效标的代码"), S("INVALID SYMBOL")),
+                                    EngineDetail::PickLang(eng, S("标的代码过长，请输入有效的 OKX 标的代码。"),
+                                                           S("Symbol code is too long; enter a valid OKX instrument ID.")));
+            return -1;
+        }
         bool hasDash = false;
-        for (u32 i = 0; i < copyLen; i++)
+        for (u32 i = 0; i < rawLen; i++)
         {
             SChar ch = instId[start + i];
             if (ch >= u'a' && ch <= u'z') ch = (SChar)(ch - u'a' + u'A');
             if (ch == u'/') ch = u'-';
+            const bool validCh = (ch >= u'A' && ch <= u'Z') || (ch >= u'0' && ch <= u'9') || ch == u'-';
+            if (!validCh)
+            {
+                EngineDetail::PushToast(eng, 3, EngineDetail::PickLang(eng, S("无效标的代码"), S("INVALID SYMBOL")),
+                                        EngineDetail::PickLang(eng, S("标的代码仅支持字母、数字与连字符（如 BTC 或 NVDA-USDT-SWAP）。"),
+                                                               S("Use alphanumeric OKX ticker characters (e.g. BTC or NVDA-USDT-SWAP).")));
+                return -1;
+            }
             if (ch == u'-') hasDash = true;
             cleanId[i] = ch;
         }
-        cleanId[copyLen] = u'\0';
+        cleanId[rawLen] = u'\0';
 
         // 1. Exact catalog match
         const i32 exactCat = FindCatalogIndex(eng, cleanId);
@@ -281,30 +339,69 @@ namespace Trade
         // 3. Bare base ticker (e.g. "PEPE", "SUI", "DOGE") -> prefer SWAP in catalog, then SPOT
         if (!hasDash)
         {
+            if (rawLen > 20)
+            {
+                EngineDetail::PushToast(eng, 3, EngineDetail::PickLang(eng, S("无效标的代码"), S("INVALID SYMBOL")),
+                                        EngineDetail::PickLang(eng, S("基础币种代码过长。"), S("Base ticker symbol is too long.")));
+                return -1;
+            }
             SChar trySwap[32], trySpot[32];
             SStr_Format(trySwap, S("%s-USDT-SWAP"), cleanId);
             const i32 swapCat = FindCatalogIndex(eng, trySwap);
             if (swapCat >= 0) return AddCatalogInstrumentToWatchlist(eng, (u32)swapCat, markFavorite, selectNow);
 
+            const i32 swapExisting = FindInstrumentIndex(eng, trySwap);
+            if (swapExisting >= 0)
+            {
+                InstrumentSpec& s = eng->Instruments[swapExisting];
+                s.InWatchlist = true;
+                if (markFavorite) s.IsFavorite = true;
+                if (selectNow) eng->SelectedInstrument = (u32)swapExisting;
+                SaveEngineState(eng);
+                EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("已添加自选标的"), S("ADDED TO WATCHLIST")), s.InstId);
+                return swapExisting;
+            }
+
             SStr_Format(trySpot, S("%s-USDT"), cleanId);
             const i32 spotCat = FindCatalogIndex(eng, trySpot);
             if (spotCat >= 0) return AddCatalogInstrumentToWatchlist(eng, (u32)spotCat, markFavorite, selectNow);
 
+            const i32 spotExisting = FindInstrumentIndex(eng, trySpot);
+            if (spotExisting >= 0)
+            {
+                InstrumentSpec& s = eng->Instruments[spotExisting];
+                s.InWatchlist = true;
+                if (markFavorite) s.IsFavorite = true;
+                if (selectNow) eng->SelectedInstrument = (u32)spotExisting;
+                SaveEngineState(eng);
+                EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("已添加自选标的"), S("ADDED TO WATCHLIST")), s.InstId);
+                return spotExisting;
+            }
+
             SStr_Copy(cleanId, trySwap);
         }
 
-        if (eng->InstrumentCount >= MaxInstruments)
+        // Guard against typos fabricating dead $10 instruments when live OKX catalog is active
+        if (eng->MarketStreamMode != StreamMode::OfflineSim && eng->CatalogCount > 0)
         {
-            EngineDetail::PushToast(eng, 3, EngineDetail::PickLang(eng, S("自选列表已满"), S("WATCHLIST FULL")),
-                                    EngineDetail::PickLang(eng, S("最多同时监控 64 个交易标的，请先移除不常用标的。"),
-                                                           S("Maximum 64 watchlist instruments reached; remove unused symbols first.")));
+            EngineDetail::PushToast(
+                eng, 3, EngineDetail::PickLang(eng, S("未找到该交易标的"), S("SYMBOL NOT FOUND")),
+                EngineDetail::PickLang(eng, S("OKX 行情目录中不存在该代码，请核对拼写（如 BTC、NVDA-USDT-SWAP）。"),
+                                       S("Symbol not found in OKX catalog; check spelling (e.g. BTC, NVDA-USDT-SWAP).")));
             return -1;
         }
 
         const u32 cLen = SStr_Length(cleanId);
         const bool isSwap = (cLen > 5 && SStr_CompareIgnoreCaseAscii(cleanId + (cLen - 5), S("-SWAP")) == 0);
         const i32 added = EnsureInstrument(eng, cleanId, isSwap ? InstType::Swap : InstType::Spot, 10.0);
-        if (added < 0) return -1;
+        if (added < 0)
+        {
+            EngineDetail::PushToast(
+                eng, 3, EngineDetail::PickLang(eng, S("自选列表已满"), S("WATCHLIST FULL")),
+                EngineDetail::PickLang(eng, S("最多同时监控 64 个活跃或持仓标的，请先移除不常用标的。"),
+                                       S("Maximum 64 active watchlist/position symbols reached; remove unused symbols first.")));
+            return -1;
+        }
 
         eng->Instruments[added].InWatchlist = true;
         if (markFavorite) eng->Instruments[added].IsFavorite = true;
@@ -359,7 +456,7 @@ namespace Trade
         memset(eng, 0, sizeof(EngineState));
         eng->Language = UiLang::ZhCN;
         eng->MarketStreamMode = StreamMode::OfflineSim;
-        eng->LastMarketUpdateMs = 1796894400000ull;
+        eng->LastMarketUpdateMs = EngineDetail::SeedAnchorEpochMs();
 
         if (appDataDir && appDataDir[0])
         {
@@ -377,7 +474,11 @@ namespace Trade
 
         eng->Prefs.ShowRightOrderRail = false;
         eng->Prefs.UseConfirmBand = true;
+        eng->Prefs.UseChartOrderConfirm = false;
         eng->Prefs.ShowExtremes = true;
+        eng->Prefs.ShowPositionLines = true;
+        eng->Prefs.ShowCrosshair = true;
+        eng->Prefs.PrimaryChartMode = 0;
         eng->Prefs.SimInitialUsdt = 100000.0;
         eng->Prefs.AuthMode = OkxAuthMode::ApiKey;
         eng->Prefs.Site = OkxSite::Global;

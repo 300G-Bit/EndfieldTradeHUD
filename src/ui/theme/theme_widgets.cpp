@@ -14,7 +14,8 @@ namespace Endfield
         };
         static_assert(__is_trivially_destructible(HeaderRulePayload));
 
-        HeaderRulePayload g_rulePayloads[16] = {};
+        constexpr u32 kMaxRulePayloads = 32;
+        HeaderRulePayload g_rulePayloads[kMaxRulePayloads] = {};
         u32 g_rulePayloadCursor = 0;
 
         void RenderTechnicalRuleFg(UI::Element* el)
@@ -39,7 +40,7 @@ namespace Endfield
 
             // Match deterministic rule payload by retained ElementID value
             const SChar* counter = S("");
-            for (u32 k = 0; k < 16; ++k)
+            for (u32 k = 0; k < kMaxRulePayloads; ++k)
             {
                 if (g_rulePayloads[k].RuleElementId == el->ID.Value)
                 {
@@ -53,7 +54,8 @@ namespace Endfield
             {
                 const Font::Family counterFont = FontForText(counter, true);
                 const SString sCounter = SString_FromCStr(UI::GetArena(), counter);
-                const Renderer::FontSpec counterSpec = {counterFont, 10, Renderer::FontStyle_Bold};
+                const Renderer::FontSpec counterSpec = {counterFont, 10, Renderer::FontStyle_Bold, Renderer::FontWeight::Default,
+                                                        Renderer::FontFeature_TabularNums};
                 const Size16 sz = Renderer::MeasureString(sCounter, counterSpec);
                 const i32 plateW = (i32)sz.Width + 14;
                 const Rect32 plateRect = {r.Right - plateW, r.Top, r.Right, r.Bottom};
@@ -320,6 +322,7 @@ namespace Endfield
                                  .FontSize(11)
                                  .FontFamily(FontForText(subtitle, true))
                                  .FontColor(SteelText())
+                                 .TabularNums(true)
                                  .TextWrap(UI::TextWrap::NoWrap)
                                  .TextOverflow(Renderer::TextOverflow::Ellipsis));
                 }
@@ -333,8 +336,20 @@ namespace Endfield
                                                                  .PixelSnapping(false)
                                                                  .RenderForeground(RenderTechnicalRuleFg));
 
-            const u32 slot = g_rulePayloadCursor++ & 15u;
-            g_rulePayloads[slot].RuleElementId = ruleEl.ID.Value;
+            u32 slot = kMaxRulePayloads;
+            for (u32 k = 0; k < kMaxRulePayloads; ++k)
+            {
+                if (g_rulePayloads[k].RuleElementId == ruleEl.ID.Value)
+                {
+                    slot = k;
+                    break;
+                }
+            }
+            if (slot == kMaxRulePayloads)
+            {
+                slot = g_rulePayloadCursor++ & (kMaxRulePayloads - 1u);
+                g_rulePayloads[slot].RuleElementId = ruleEl.ID.Value;
+            }
             SStr_Copy(g_rulePayloads[slot].Counter, counterText ? counterText : S(""));
         }
         UI::EndContainer();
@@ -374,6 +389,7 @@ namespace Endfield
                          .Bold()
                          .FontFamily(FontForText(valueText, false))
                          .FontColor(valueColor)
+                         .TabularNums(true)
                          .TextWrap(UI::TextWrap::NoWrap)
                          .TextOverflow(Renderer::TextOverflow::Ellipsis));
 
@@ -383,6 +399,7 @@ namespace Endfield
                          .FontSize(9)
                          .FontFamily(FontForText(subText, true))
                          .FontColor(subColor)
+                         .TabularNums(true)
                          .TextWrap(UI::TextWrap::NoWrap)
                          .TextOverflow(Renderer::TextOverflow::Ellipsis));
         }

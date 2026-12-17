@@ -24,6 +24,12 @@ namespace Endfield
                 return false;
             return Renderer::RegisterFontData(data, (u32)size);
         }
+
+        bool LoadFontWithFallback(SArena* permanentArena, const SChar* relAssetPath, const SChar* hudPath)
+        {
+            if (relAssetPath && LoadAndRegisterFontFile(permanentArena, relAssetPath)) return true;
+            return hudPath && LoadAndRegisterFontFile(permanentArena, hudPath);
+        }
     } // namespace
 
     bool IsDark()
@@ -257,12 +263,17 @@ namespace Endfield
         if (g_fontsRegistered) return;
         g_fontsRegistered = true;
 
-        // EndfieldHUD authoritative font bundle on local workstation
-        LoadAndRegisterFontFile(permanentArena, S("D:/github/EndfieldHUD/Resources/Fonts/HarmonyOS_Sans_Light.ttf"));
-        const bool hReg = LoadAndRegisterFontFile(permanentArena, S("D:/github/EndfieldHUD/Resources/Fonts/HarmonyOS_Sans_Regular.ttf"));
-        LoadAndRegisterFontFile(permanentArena, S("D:/github/EndfieldHUD/Resources/Fonts/HarmonyOS_Sans_Medium.ttf"));
-        LoadAndRegisterFontFile(permanentArena, S("D:/github/EndfieldHUD/Resources/Fonts/HarmonyOS_Sans_Bold.ttf"));
-        const bool nReg = LoadAndRegisterFontFile(permanentArena, S("D:/github/EndfieldHUD/Resources/Fonts/NotoSansSC.ttf"));
+        // Probe app-relative assets/fonts first, then fall back to EndfieldHUD authoritative workstation font bundle
+        LoadFontWithFallback(permanentArena, S("assets/fonts/HarmonyOS_Sans_Light.ttf"),
+                             S("D:/github/EndfieldHUD/Resources/Fonts/HarmonyOS_Sans_Light.ttf"));
+        const bool hReg = LoadFontWithFallback(permanentArena, S("assets/fonts/HarmonyOS_Sans_Regular.ttf"),
+                                               S("D:/github/EndfieldHUD/Resources/Fonts/HarmonyOS_Sans_Regular.ttf"));
+        LoadFontWithFallback(permanentArena, S("assets/fonts/HarmonyOS_Sans_Medium.ttf"),
+                             S("D:/github/EndfieldHUD/Resources/Fonts/HarmonyOS_Sans_Medium.ttf"));
+        LoadFontWithFallback(permanentArena, S("assets/fonts/HarmonyOS_Sans_Bold.ttf"),
+                             S("D:/github/EndfieldHUD/Resources/Fonts/HarmonyOS_Sans_Bold.ttf"));
+        const bool nReg = LoadFontWithFallback(permanentArena, S("assets/fonts/NotoSansSC.ttf"),
+                                               S("D:/github/EndfieldHUD/Resources/Fonts/NotoSansSC.ttf"));
 
         g_hasHarmony = hReg;
         g_hasNotoSc = nReg;

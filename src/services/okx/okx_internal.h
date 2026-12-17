@@ -4,6 +4,8 @@
 
 namespace Trade::Bridge::Detail
 {
+    inline constexpr u64 MinValidEpochMs = 1000000000000ull; // 2001-09-09 UTC (rejects relative uptime ms)
+
     struct WsPlatformState;
 
     struct MarketPollContext
@@ -97,7 +99,7 @@ namespace Trade::Bridge::Detail
         };
     };
 
-    inline constexpr u32 MaxWsSubArgs = 64;
+    inline constexpr u32 MaxWsSubArgs = 128;
     inline constexpr u32 MaxStagedWsEvents = 512;
 
     struct WsSubArg
@@ -114,6 +116,8 @@ namespace Trade::Bridge::Detail
 
     struct WsBridgeState
     {
+        SArena* StateArena;
+        u32 StateRefs;
         EngineState* Engine;
         EventQueue::Queue* UiQueue;
         u32 StopRequested;
@@ -136,10 +140,48 @@ namespace Trade::Bridge::Detail
         WsPlatformState* Platform;
     };
 
+    enum class CliExecStatus : u8
+    {
+        Ok = 0,
+        NotInstalled,
+        SpawnFailed,
+        Canceled,
+        TimedOut,
+        NonZeroExit,
+        InvalidJson
+    };
+
+    struct CliExecResult
+    {
+        CliExecStatus Status;
+        u32 ExitCode;
+        SChar ErrorSummary[128];
+    };
+
+    struct CliProcControl
+    {
+        u32 CancelRequested;
+        SLock ProcLock;
+        void* ActiveJobObj;
+    };
+
+    struct OkxAccountParseMeta
+    {
+        f64 UnvaluedFundingQty[MaxRealBalances];
+        u32 PosNeedsCtValMask;
+        bool GotValuationTotal;
+        bool GotFundingValuation;
+        bool GotTradingBalance;
+        bool GotFundingBalance;
+    };
+
     static_assert(std::is_trivially_destructible_v<MarketPollContext>, "MarketPollContext must remain POD");
     static_assert(std::is_trivially_destructible_v<HistoryFetchContext>, "HistoryFetchContext must remain POD");
     static_assert(std::is_trivially_destructible_v<WsEvent>, "WsEvent must remain POD");
     static_assert(std::is_trivially_destructible_v<WsBridgeState>, "WsBridgeState must remain POD");
+    static_assert(std::is_trivially_destructible_v<CliExecResult>, "CliExecResult must remain POD");
+    static_assert(std::is_trivially_destructible_v<CliProcControl>, "CliProcControl must remain POD");
+    static_assert(std::is_trivially_destructible_v<OkxAccountParseMeta>, "OkxAccountParseMeta must remain POD");
 
     inline f64 MaxF64(f64 a, f64 b)
     {
@@ -156,32 +198,47 @@ namespace Trade::Bridge::Detail
     u64 ParseJsonU64Flexible(const Json::Value* v, u64 fallback = 0);
     u64 BarIntervalDurationMs(u32 barIndex);
     bool StartsWithAscii(const SChar* str, const char* prefix);
+    bool EndsWithIgnoreCaseAscii(const SChar* str, const SChar* suffix);
     void ExtractBaseBeforeDash(const SChar* instId, SChar* outBase, u32 outCap);
     const Json::Value* UnwrapOkxData(const Json::Value* root);
     void ParseUtf8HttpBody(Http::Response* resp, Json::Value* outRoot, bool* outOk);
     void AppendAscii(char* dst, u32 cap, u32* ioLen, const char* src);
     void CopySCharToSafeAscii(const SChar* src, char* dst, u32 cap);
-    void ParseAndStageWsMessage(SArena* scratchArena, const char* utf8, u32 utf8Len);
+    bool ParseOkxCandleRow(const Json::Value* row, bool isSwap, f64 ctVal, CandleBar* outBar, bool* outUsedBaseVol = nullptr);
+    void ParseAndStageWsMessage(WsBridgeState* ws, SArena* scratchArena, const char* utf8, u32 utf8Len);
 
     void ParseOkxAuthStatusJson(const Json::Value* authVal, OkxRealSnapshot* snap);
-    void ParseOkxBalanceAllJson(const Json::Value* balAll, OkxRealSnapshot* snap);
-    void ParseOkxRestAssetValuationJson(const Json::Value* valJson, OkxRealSnapshot* snap);
-    void ParseOkxRestTradingBalanceJson(const Json::Value* trJson, OkxRealSnapshot* snap);
-    void ParseOkxRestFundingBalancesJson(const Json::Value* fdJson, OkxRealSnapshot* snap);
-    void ParseOkxPositionsJson(const Json::Value* posJson, OkxRealSnapshot* snap);
+    void ParseOkxBalanceAllJson(const Json::Value* balAll, OkxRealSnapshot* snap, OkxAccountParseMeta* meta);
+    void ParseOkxRestAssetValuationJson(const Json::Value* valJson, OkxRealSnapshot* snap, OkxAccountParseMeta* meta);
+    void ParseOkxRestTradingBalanceJson(const Json::Value* trJson, OkxRealSnapshot* snap, OkxAccountParseMeta* meta);
+    void ParseOkxRestFundingBalancesJson(const Json::Value* fdJson, OkxRealSnapshot* snap, OkxAccountParseMeta* meta);
+    void ParseOkxPositionsJson(const Json::Value* posJson, OkxRealSnapshot* snap, OkxAccountParseMeta* meta);
     void ParseOkxSwapFeesJson(const Json::Value* feeSwapJson, OkxRealSnapshot* snap);
     void ParseOkxSpotFeesJson(const Json::Value* feeSpotJson, OkxRealSnapshot* snap);
-    void FinalizeOkxSnapshotStatus(OkxRealSnapshot* snap);
+    void EnrichOkxSnapshotFromMarket(const EngineState* eng, OkxRealSnapshot* snap, const OkxAccountParseMeta& meta);
+    void FinalizeOkxSnapshotStatus(OkxRealSnapshot* snap, UiLang lang);
 
-    // okx_bridge.cpp — subscription sets, WS ring buffer & UI wake coordination (zero OS headers)
+    // okx_bridge.cpp — subscription sets, WS ring buffer, monotonic market clock & UI wake coordination (zero OS headers)
     bool SubArgEquals(const WsSubArg& a, const WsSubArg& b);
     bool SubSetContains(const WsSubSet& set, const WsSubArg& arg);
     bool SubSetEquals(const WsSubSet& a, const WsSubSet& b);
     void BuildDesiredSubscriptions(const EngineState* eng, WsSubSet* outPub, WsSubSet* outBiz);
+    void RetainWsBridgeState(WsBridgeState* ws);
+    void ReleaseWsBridgeState(WsBridgeState* ws);
     void NotifyWsUiThread(WsBridgeState* ws);
-    void EnqueueWsEvent(const WsEvent& ev);
+    void EnqueueWsEvent(WsBridgeState* ws, const WsEvent& ev);
+    void NoteLiveMarketTimestampMs(EngineState* eng, u64 tsMs);
+    u64 GetMaxLiveMarketTimestampMs();
 
-    // okx_cli_win32.cpp — Win32 Job Object read-only OKX CLI runner & OAuth browser login
+    // okx_cli_proc_win32.cpp — Win32 Job Object read-only OKX CLI subprocess runner & browser URL launcher
+    bool IsStrictlyReadOnlyOkxArgs(const SChar* args);
+    bool IsCliProcCanceled(const CliProcControl* proc);
+    void TerminateActiveCliJobTree(CliProcControl* proc);
+    bool RunOkxReadOnlyJson(CliProcControl* proc, SArena* arena, const SChar* subArgs, Json::Value* outVal, CliExecResult* outExec,
+                            u32 timeoutMs);
+    void PlatformOpenUrlInBrowser(const SChar* url);
+
+    // okx_cli_win32.cpp — OKX CLI read-only account sync & OAuth manual device-flow state machine
     void CliInitialize(SArena* permanentArena, EngineState* eng);
     void CliBeginShutdownCancel();
     void CliFinishShutdown();
@@ -189,7 +246,6 @@ namespace Trade::Bridge::Detail
     bool CliIsSyncInFlight();
     void CliStartOAuthLogin(EngineState* eng, OkxSite site);
     bool CliIsOAuthInFlight();
-    void PlatformOpenUrlInBrowser(const SChar* url);
 
     // okx_api_win32.cpp — Win32 DPAPI + BCrypt HMAC-SHA256 + WinHTTP read-only OKX API Key client
     void ApiInitialize(SArena* permanentArena, EngineState* eng);
@@ -201,7 +257,7 @@ namespace Trade::Bridge::Detail
     bool ApiIsSyncInFlight();
 
     // okx_ws_win32.cpp — WinHTTP WebSocket client (/ws/v5/public + /ws/v5/business)
-    void WsPlatformInitialize(SArena* permanentArena, WsBridgeState* ws);
+    void WsPlatformInitialize(SArena* stateArena, WsBridgeState* ws);
     void WsPlatformShutdown(WsBridgeState* ws);
     bool WsPlatformIsPublicConnected(const WsBridgeState* ws);
     bool WsPlatformIsBusinessConnected(const WsBridgeState* ws);
@@ -212,7 +268,7 @@ namespace Trade::Bridge::Detail
     MarketPollContext* GetMarketPollContext();
     HistoryFetchContext* GetHistoryFetchContext();
     void ApplyTickerToEngine(EngineState* eng, const SChar* instId, bool isSwapHint, f64 last, f64 open24, f64 high24, f64 low24,
-                             f64 vol24Raw, f64 volCcy24Raw, bool fromWs, bool* outTouchedSelectedCandles);
+                             f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles);
     void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid);
     void RestRequestCatalogRefresh(EngineState* eng);
     void RestRequestMarketRefresh(EngineState* eng, bool includeCandles);

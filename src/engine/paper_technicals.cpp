@@ -1,13 +1,41 @@
 #include "engine/engine_internal.h"
 #include <cmath>
+#include <time.h>
 
 namespace Trade
 {
+    namespace
+    {
+        f64 RoundToStep(f64 val, f64 step)
+        {
+            if (step < 1.0)
+            {
+                const f64 inv = std::round(1.0 / step);
+                if (std::isfinite(inv) && inv > 0.0 && EngineDetail::Abs64(inv * step - 1.0) < 1e-6)
+                {
+                    return std::round(val * inv) / inv;
+                }
+            }
+            return std::round(val / step) * step;
+        }
+    } // namespace
+
     namespace EngineDetail
     {
+        u64 SeedAnchorEpochMs()
+        {
+            constexpr u64 c_deterministicHarnessMs = 1796894400000ull;
+            if (UI::IsAutomated()) return c_deterministicHarnessMs;
+            const time_t nowSec = ::time(nullptr);
+            if (nowSec > 1700000000) return (u64)nowSec * 1000ull;
+            return c_deterministicHarnessMs;
+        }
+
         void PopulateSeedTelemetry(InstrumentSpec& s, f64 fundingHint)
         {
-            if (s.LastPrice <= 0.0) s.LastPrice = 100.0;
+            if (!std::isfinite(s.LastPrice) || s.LastPrice <= 0.0) s.LastPrice = 100.0;
+            const u64 anchorMs = SeedAnchorEpochMs();
+            constexpr u64 c_eightHoursMs = 8ull * 3600ull * 1000ull;
             s.Open24h = s.LastPrice / Max64(0.1, 1.0 + s.Change24hPct / 100.0);
             s.High24h = Max64(s.LastPrice, s.Open24h) * 1.024;
             s.Low24h = Min64(s.LastPrice, s.Open24h) * 0.968;
@@ -16,7 +44,7 @@ namespace Trade
             s.VolBase24h = s.VolUsd24h / s.LastPrice;
             s.FundingRate = s.Type == InstType::Swap ? fundingHint : 0.0;
             s.NextFundingRate = s.Type == InstType::Swap ? (fundingHint * 0.90 + 0.000018) : 0.0;
-            s.NextFundingTimeMs = s.Type == InstType::Swap ? 1796923200000ull : 0ull;
+            s.NextFundingTimeMs = s.Type == InstType::Swap ? (((anchorMs / c_eightHoursMs) + 1ull) * c_eightHoursMs) : 0ull;
             s.OpenInterestUsd = s.Type == InstType::Swap ? (s.VolUsd24h * 0.42) : 0.0;
             s.OpenInterestBase = s.Type == InstType::Swap ? (s.OpenInterestUsd / s.LastPrice) : 0.0;
         }
@@ -51,7 +79,7 @@ namespace Trade
                 closes[i] = Max64(anchorPrice * 0.38, closes[i + 1] - drift - fastWave - macroWave);
             }
 
-            const u64 nowMs = 1796894400000ull;
+            const u64 nowMs = SeedAnchorEpochMs();
             const f64 unitVolScale = 1000.0 / Max64(1e-6, anchorPrice * 0.01);
             for (u32 i = 0; i < count; i++)
             {
@@ -93,15 +121,15 @@ namespace Trade
         const f64 k9 = 2.0 / 10.0;
         const f64 k21 = 2.0 / 22.0;
 
-        f64 gainSum = 0.0, lossSum = 0.0;
-        f64 trSum = 0.0;
-        u32 atrCount = 0;
-        f64 pvSum = 0.0, volSum = 0.0;
-        f64 pHigh = bars[0].High;
-        f64 pLow = bars[0].Low;
+        constexpr u32 c_rsiPeriod = 14;
+        f64 gainSum = 0.0, lossSum = 0.0, trSum = 0.0;
+        f64 avgGain = 0.0, avgLoss = 0.0, wilderAtr = 0.0;
+        u32 diffCount = 0;
 
         const u32 lookbackStart = n > 40 ? (n - 40) : 0;
-        const u32 rsiStart = n > 15 ? (n - 15) : 1;
+        f64 pvSum = 0.0, volSum = 0.0;
+        f64 pHigh = bars[lookbackStart].High;
+        f64 pLow = bars[lookbackStart].Low;
 
         for (u32 i = 0; i < n; i++)
         {
@@ -110,6 +138,35 @@ namespace Trade
             {
                 ema9 = c * k9 + ema9 * (1.0 - k9);
                 ema21 = c * k21 + ema21 * (1.0 - k21);
+
+                const f64 diff = c - bars[i - 1].Close;
+                const f64 gain = diff > 0.0 ? diff : 0.0;
+                const f64 loss = diff < 0.0 ? -diff : 0.0;
+
+                const f64 hl = bars[i].High - bars[i].Low;
+                const f64 hc = EngineDetail::Abs64(bars[i].High - bars[i - 1].Close);
+                const f64 lc = EngineDetail::Abs64(bars[i].Low - bars[i - 1].Close);
+                const f64 tr = EngineDetail::Max64(hl, EngineDetail::Max64(hc, lc));
+
+                diffCount++;
+                if (diffCount <= c_rsiPeriod)
+                {
+                    gainSum += gain;
+                    lossSum += loss;
+                    trSum += tr;
+                    if (diffCount == c_rsiPeriod)
+                    {
+                        avgGain = gainSum / (f64)c_rsiPeriod;
+                        avgLoss = lossSum / (f64)c_rsiPeriod;
+                        wilderAtr = trSum / (f64)c_rsiPeriod;
+                    }
+                }
+                else
+                {
+                    avgGain = (avgGain * (f64)(c_rsiPeriod - 1) + gain) / (f64)c_rsiPeriod;
+                    avgLoss = (avgLoss * (f64)(c_rsiPeriod - 1) + loss) / (f64)c_rsiPeriod;
+                    wilderAtr = (wilderAtr * (f64)(c_rsiPeriod - 1) + tr) / (f64)c_rsiPeriod;
+                }
             }
             if (i >= lookbackStart)
             {
@@ -119,29 +176,22 @@ namespace Trade
                 pvSum += typ * bars[i].Volume;
                 volSum += bars[i].Volume;
             }
-            if (i >= rsiStart && i > 0)
-            {
-                const f64 diff = c - bars[i - 1].Close;
-                if (diff >= 0.0)
-                    gainSum += diff;
-                else
-                    lossSum += -diff;
+        }
 
-                const f64 hl = bars[i].High - bars[i].Low;
-                const f64 hc = EngineDetail::Abs64(bars[i].High - bars[i - 1].Close);
-                const f64 lc = EngineDetail::Abs64(bars[i].Low - bars[i - 1].Close);
-                trSum += EngineDetail::Max64(hl, EngineDetail::Max64(hc, lc));
-                atrCount++;
-            }
+        if (diffCount > 0 && diffCount < c_rsiPeriod)
+        {
+            avgGain = gainSum / (f64)diffCount;
+            avgLoss = lossSum / (f64)diffCount;
+            wilderAtr = trSum / (f64)diffCount;
         }
 
         t.Ema9 = ema9;
         t.Ema21 = ema21;
-        if (gainSum + lossSum < 1e-9)
+        if (diffCount == 0 || (avgGain + avgLoss) < 1e-12)
             t.Rsi14 = 50.0;
         else
-            t.Rsi14 = 100.0 * (gainSum / (gainSum + lossSum));
-        t.Atr14 = atrCount > 0 ? (trSum / (f64)atrCount) : (bars[n - 1].Close * 0.006);
+            t.Rsi14 = 100.0 * (avgGain / (avgGain + avgLoss));
+        t.Atr14 = diffCount > 0 ? wilderAtr : EngineDetail::Max64(bars[n - 1].High - bars[n - 1].Low, bars[n - 1].Close * 0.006);
         t.Vwap = volSum > 1e-9 ? (pvSum / volSum) : bars[n - 1].Close;
         t.PeriodHigh = pHigh;
         t.PeriodLow = pLow;
@@ -153,47 +203,294 @@ namespace Trade
         const InstrumentSpec& s = eng->Instruments[instIdx];
         OrderBookSnapshot& b = eng->Books[instIdx];
         SStr_Copy(b.InstId, s.InstId);
-        const f64 mid = s.LastPrice > 0.0 ? s.LastPrice : 100.0;
-        const f64 step = EngineDetail::Max64(s.TickSize, mid * 0.00018);
+        const f64 mid = (std::isfinite(s.LastPrice) && s.LastPrice > 0.0) ? s.LastPrice : 100.0;
+        const f64 tick = (std::isfinite(s.TickSize) && s.TickSize > 0.0) ? s.TickSize : 0.01;
+        const f64 lot = (std::isfinite(s.LotSize) && s.LotSize > 0.0) ? s.LotSize : 0.0;
+        const f64 step = EngineDetail::Max64(tick, mid * 0.00018);
 
         b.AskCount = 10;
-        b.BidCount = 10;
+        b.BidCount = 0;
         f64 cumAsk = 0.0, cumBid = 0.0;
         const f64 unitBase = EngineDetail::Max64(0.05, 8500.0 / mid);
 
         for (u32 i = 0; i < 10; i++)
         {
             const f64 waveA = 0.65 + 0.55 * std::sin((f64)(i * 3 + instIdx) * 1.1);
-            const f64 waveB = 0.72 + 0.58 * std::cos((f64)(i * 2 + instIdx) * 1.3);
+            f64 askPx = SnapPriceToTick(mid + step * (0.5 + (f64)i), tick);
+            if (i == 0 && askPx <= mid) askPx = SnapPriceToTick(mid + tick, tick);
+            if (i > 0 && askPx < b.Asks[i - 1].Price + tick) askPx = SnapPriceToTick(b.Asks[i - 1].Price + tick, tick);
 
-            b.Asks[i].Price = mid + step * (0.5 + (f64)i);
-            b.Asks[i].Size = unitBase * EngineDetail::Max64(0.2, waveA) * (1.0 + (f64)i * 0.16);
-            cumAsk += b.Asks[i].Size;
+            f64 askSz = unitBase * EngineDetail::Max64(0.2, waveA) * (1.0 + (f64)i * 0.16);
+            if (lot > 0.0) askSz = SnapQtyToLot(askSz, lot);
+
+            b.Asks[i].Price = askPx;
+            b.Asks[i].Size = askSz;
+            cumAsk += askSz;
             b.Asks[i].CumSize = cumAsk;
-
-            b.Bids[i].Price = EngineDetail::Max64(s.TickSize, mid - step * (0.5 + (f64)i));
-            b.Bids[i].Size = unitBase * EngineDetail::Max64(0.2, waveB) * (1.0 + (f64)i * 0.16);
-            cumBid += b.Bids[i].Size;
-            b.Bids[i].CumSize = cumBid;
         }
-        b.Spread = b.Asks[0].Price - b.Bids[0].Price;
+
+        for (u32 i = 0; i < 10; i++)
+        {
+            const f64 waveB = 0.72 + 0.58 * std::cos((f64)(i * 2 + instIdx) * 1.3);
+            const f64 rawBid = mid - step * (0.5 + (f64)i);
+            if (rawBid < tick * 0.5 && i > 0) break;
+
+            f64 bidPx = SnapPriceToTick(EngineDetail::Max64(tick, rawBid), tick);
+            if (i == 0 && bidPx >= b.Asks[0].Price) bidPx = EngineDetail::Max64(tick, SnapPriceToTick(b.Asks[0].Price - tick, tick));
+            if (i > 0)
+            {
+                if (b.Bids[i - 1].Price <= tick) break;
+                if (bidPx > b.Bids[i - 1].Price - tick) bidPx = SnapPriceToTick(b.Bids[i - 1].Price - tick, tick);
+            }
+            if (bidPx <= 0.0) break;
+
+            f64 bidSz = unitBase * EngineDetail::Max64(0.2, waveB) * (1.0 + (f64)i * 0.16);
+            if (lot > 0.0) bidSz = SnapQtyToLot(bidSz, lot);
+
+            b.Bids[b.BidCount].Price = bidPx;
+            b.Bids[b.BidCount].Size = bidSz;
+            cumBid += bidSz;
+            b.Bids[b.BidCount].CumSize = cumBid;
+            b.BidCount++;
+        }
+
+        const f64 topBid = b.BidCount > 0 ? b.Bids[0].Price : mid;
+        b.Spread = EngineDetail::Max64(0.0, b.Asks[0].Price - topBid);
         b.SpreadBps = mid > 0.0 ? (b.Spread / mid) * 10000.0 : 0.0;
         b.ImbalancePct = (cumBid + cumAsk) > 1e-9 ? ((cumBid - cumAsk) / (cumBid + cumAsk)) * 100.0 : 0.0;
     }
 
     f64 SnapPriceToTick(f64 price, f64 tickSize)
     {
-        if (price <= 0.0) return 0.0;
-        if (tickSize <= 0.0) return price;
-        const f64 snapped = std::round(price / tickSize) * tickSize;
+        if (!std::isfinite(price) || price <= 0.0) return 0.0;
+        if (!std::isfinite(tickSize) || tickSize <= 0.0) return price;
+        const f64 snapped = RoundToStep(price, tickSize);
         return snapped >= tickSize ? snapped : tickSize;
     }
 
     f64 SnapQtyToLot(f64 qty, f64 lotSize)
     {
-        if (lotSize <= 0.0) return qty > 0.0 ? qty : 0.0;
-        if (qty <= 0.0) return lotSize;
-        const f64 snapped = std::round(qty / lotSize) * lotSize;
+        if (!std::isfinite(qty) || qty <= 0.0) return 0.0;
+        if (!std::isfinite(lotSize) || lotSize <= 0.0) return qty;
+        const f64 snapped = RoundToStep(qty, lotSize);
         return snapped >= lotSize ? snapped : lotSize;
     }
+
+    namespace EngineDetail
+    {
+        f64 ContraTopPrice(const EngineState* eng, u32 instIdx, OrderSide side)
+        {
+            const InstrumentSpec& spec = eng->Instruments[instIdx];
+            const OrderBookSnapshot& book = eng->Books[instIdx];
+            if (side == OrderSide::Buy)
+            {
+                for (u32 i = 0; i < book.AskCount; i++)
+                {
+                    if (book.Asks[i].Price > 0.0 && book.Asks[i].Size > 0.0) return book.Asks[i].Price;
+                }
+                if (book.AskCount > 0 && book.Asks[0].Price > 0.0) return book.Asks[0].Price;
+            }
+            else
+            {
+                for (u32 i = 0; i < book.BidCount; i++)
+                {
+                    if (book.Bids[i].Price > 0.0 && book.Bids[i].Size > 0.0) return book.Bids[i].Price;
+                }
+                if (book.BidCount > 0 && book.Bids[0].Price > 0.0) return book.Bids[0].Price;
+            }
+            return spec.LastPrice;
+        }
+
+        bool IsMarketableLimit(const EngineState* eng, u32 instIdx, OrderSide side, f64 limitPrice)
+        {
+            if (!std::isfinite(limitPrice) || limitPrice <= 0.0) return false;
+            const f64 contra = ContraTopPrice(eng, instIdx, side);
+            if (!std::isfinite(contra) || contra <= 0.0) return false;
+            return (side == OrderSide::Buy) ? (limitPrice >= contra - 1e-12) : (limitPrice <= contra + 1e-12);
+        }
+
+        f64 ComputeBookWalkFillPrice(const EngineState* eng, u32 instIdx, OrderSide side, f64 qty, f64 limitCapPx)
+        {
+            const InstrumentSpec& spec = eng->Instruments[instIdx];
+            const OrderBookSnapshot& book = eng->Books[instIdx];
+            const BookLevel* levels = (side == OrderSide::Buy) ? book.Asks : book.Bids;
+            const u32 count = (side == OrderSide::Buy) ? book.AskCount : book.BidCount;
+
+            auto applyCap = [&](f64 px) -> f64
+            {
+                if (limitCapPx > 0.0)
+                {
+                    return (side == OrderSide::Buy) ? Min64(px, limitCapPx) : Max64(px, limitCapPx);
+                }
+                return px;
+            };
+
+            const f64 contraFallback = ContraTopPrice(eng, instIdx, side);
+            if (count == 0 || contraFallback <= 0.0) return applyCap(spec.LastPrice > 0.0 ? spec.LastPrice : limitCapPx);
+
+            f64 remaining = qty;
+            f64 cost = 0.0;
+            f64 lastLvlPx = 0.0;
+            u32 usedLevels = 0;
+
+            for (u32 i = 0; i < count && remaining > 1e-9; i++)
+            {
+                if (levels[i].Price <= 0.0 || levels[i].Size <= 0.0) continue;
+                if (limitCapPx > 0.0)
+                {
+                    if (side == OrderSide::Buy && levels[i].Price > limitCapPx + 1e-12) break;
+                    if (side == OrderSide::Sell && levels[i].Price < limitCapPx - 1e-12) break;
+                }
+                const f64 take = Min64(remaining, levels[i].Size);
+                cost += take * levels[i].Price;
+                remaining -= take;
+                lastLvlPx = levels[i].Price;
+                usedLevels++;
+            }
+
+            if (usedLevels == 0) return applyCap(contraFallback);
+
+            if (remaining > 1e-9)
+            {
+                const f64 slip = side == OrderSide::Buy ? 1.0005 : 0.9995;
+                cost += remaining * applyCap(lastLvlPx * slip);
+            }
+            return qty > 1e-9 ? applyCap(cost / qty) : applyCap(lastLvlPx);
+        }
+
+        f64 FloorQtyToLot(f64 qty, f64 lotSize)
+        {
+            if (!std::isfinite(qty) || qty <= 0.0) return 0.0;
+            if (!std::isfinite(lotSize) || lotSize <= 0.0) return qty;
+            if (lotSize < 1.0)
+            {
+                const f64 inv = std::round(1.0 / lotSize);
+                if (std::isfinite(inv) && inv > 0.0 && Abs64(inv * lotSize - 1.0) < 1e-6)
+                {
+                    const f64 floored = std::floor(qty * inv + 1e-9) / inv;
+                    return floored >= lotSize ? floored : 0.0;
+                }
+            }
+            const f64 floored = std::floor(qty / lotSize + 1e-9) * lotSize;
+            return floored >= lotSize ? floored : 0.0;
+        }
+
+        bool ValidateTpSlDirectional(EngineState* eng, InstType instType, bool isLongDir, bool isSpotSell, bool reduceOnly, f64 minRefPx,
+                                     f64 maxRefPx, f64 tpPrice, f64 slPrice)
+        {
+            if (!std::isfinite(tpPrice) || !std::isfinite(slPrice) || tpPrice < 0.0 || slPrice < 0.0)
+            {
+                PushToast(eng, 4, PickLang(eng, S("止盈止损无效"), S("INVALID TP/SL")),
+                          PickLang(eng, S("止盈或止损价格必须为非负有效数值。"),
+                                   S("Take-profit and stop-loss prices must be non-negative numbers.")));
+                return false;
+            }
+            if (tpPrice <= 0.0 && slPrice <= 0.0) return true;
+
+            if (isSpotSell)
+            {
+                PushToast(eng, 4, PickLang(eng, S("现货卖出不支持止盈止损"), S("TP/SL DISALLOWED ON SPOT SELL")),
+                          PickLang(eng, S("卖出现货仅平减持仓，不可附带新仓止盈止损。"),
+                                   S("Spot sell reduces holdings and cannot attach position TP/SL.")));
+                return false;
+            }
+            if (reduceOnly)
+            {
+                PushToast(eng, 4, PickLang(eng, S("只减仓不支持止盈止损"), S("TP/SL DISALLOWED ON REDUCE-ONLY")),
+                          PickLang(eng, S("只减仓委托仅用于平减仓位，不可附带新止盈止损。"),
+                                   S("Reduce-only orders cannot attach new position TP/SL.")));
+                return false;
+            }
+            (void)instType;
+
+            if (isLongDir)
+            {
+                if (tpPrice > 0.0 && tpPrice <= maxRefPx + 1e-9)
+                {
+                    PushToast(eng, 4, PickLang(eng, S("止盈价方向无效"), S("INVALID TAKE-PROFIT")),
+                              PickLang(eng, S("买入/做多止盈价必须高于委托与当前基准价格。"),
+                                       S("Buy/Long take-profit must be strictly above reference price.")));
+                    return false;
+                }
+                if (slPrice > 0.0 && slPrice >= minRefPx - 1e-9)
+                {
+                    PushToast(eng, 4, PickLang(eng, S("止损价方向无效"), S("INVALID STOP-LOSS")),
+                              PickLang(eng, S("买入/做多止损价必须低于委托与当前基准价格。"),
+                                       S("Buy/Long stop-loss must be strictly below reference price.")));
+                    return false;
+                }
+            }
+            else
+            {
+                if (tpPrice > 0.0 && tpPrice >= minRefPx - 1e-9)
+                {
+                    PushToast(eng, 4, PickLang(eng, S("止盈价方向无效"), S("INVALID TAKE-PROFIT")),
+                              PickLang(eng, S("做空止盈价必须低于委托与当前基准价格。"),
+                                       S("Short take-profit must be strictly below reference price.")));
+                    return false;
+                }
+                if (slPrice > 0.0 && slPrice <= maxRefPx + 1e-9)
+                {
+                    PushToast(eng, 4, PickLang(eng, S("止损价方向无效"), S("INVALID STOP-LOSS")),
+                              PickLang(eng, S("做空止损价必须高于委托与当前基准价格。"),
+                                       S("Short stop-loss must be strictly above reference price.")));
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        bool ValidateReduceOnlyAndHoldings(EngineState* eng, const PaperLedger& ledger, const InstrumentSpec& spec, OrderSide side,
+                                           OrderType ordType, f64 quantity, bool reduceOnly, u64 excludeOrderId)
+        {
+            if (spec.Type == InstType::Spot)
+            {
+                if (side == OrderSide::Buy && reduceOnly)
+                {
+                    PushToast(eng, 4, PickLang(eng, S("委托被拒绝"), S("ORDER REJECTED")),
+                              PickLang(eng, S("现货买入不支持只减仓。"), S("Spot buy orders cannot be marked reduce-only.")));
+                    return false;
+                }
+                if (side == OrderSide::Sell)
+                {
+                    const f64 held = HeldSpotQty(ledger, spec.InstId);
+                    const f64 reserved =
+                        (ordType == OrderType::Market && reduceOnly) ? 0.0 : ReservedSpotSellQty(ledger, spec.InstId, excludeOrderId);
+                    if (Max64(0.0, held - reserved) + 1e-7 < quantity)
+                    {
+                        PushToast(eng, 4, PickLang(eng, S("现货可用余额不足"), S("INSUFFICIENT SPOT ASSET")),
+                                  PickLang(eng, S("可用现货持仓（扣除已挂卖单）低于卖出委托量。"),
+                                           S("Available spot holdings (minus open sell orders) are below sell size.")));
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            if (reduceOnly)
+            {
+                const i32 posIdx = FindLedgerPositionIndex(ledger, spec.InstId, InstType::Swap);
+                const PosSide reqExistingSide = (side == OrderSide::Buy) ? PosSide::Short : PosSide::Long;
+                if (posIdx < 0 || ledger.Positions[posIdx].Side != reqExistingSide)
+                {
+                    PushToast(eng, 4, PickLang(eng, S("无可减仓位"), S("NO REDUCIBLE POSITION")),
+                              PickLang(eng, S("当前无反向永续持仓可供只减仓委托平减。"),
+                                       S("No opposite swap position exists for a reduce-only order.")));
+                    return false;
+                }
+                const f64 posQty = ledger.Positions[posIdx].Quantity;
+                const f64 reservedRo =
+                    (ordType == OrderType::Market) ? 0.0 : ReservedSwapReduceOnlyQty(ledger, spec.InstId, side, excludeOrderId);
+                if ((ordType == OrderType::Limit && Max64(0.0, posQty - reservedRo) + 1e-7 < quantity) ||
+                    (ordType == OrderType::Market && posQty <= 1e-7))
+                {
+                    PushToast(eng, 4, PickLang(eng, S("只减仓数量超限"), S("REDUCE-ONLY SIZE EXCEEDED")),
+                              PickLang(eng, S("只减仓委托数量超过当前可平持仓余额（已扣除同向只减仓挂单）。"),
+                                       S("Reduce-only quantity exceeds remaining reducible position size.")));
+                    return false;
+                }
+            }
+            return true;
+        }
+    } // namespace EngineDetail
 } // namespace Trade

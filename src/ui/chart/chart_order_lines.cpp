@@ -4,6 +4,27 @@ namespace Trade::Charts::Internal
 {
     namespace
     {
+        struct TagCollisionTracker
+        {
+            Rect32 Placed[44] = {};
+            u32 Count = 0;
+
+            void Reserve(Rect32 r)
+            {
+                if (Count < 44 && r.Right > r.Left && r.Bottom > r.Top) Placed[Count++] = r;
+            }
+
+            bool OverlapsAny(Rect32 cand) const
+            {
+                const Rect32 pad = {cand.Left - 2, cand.Top - 1, cand.Right + 2, cand.Bottom + 1};
+                for (u32 i = 0; i < Count; i++)
+                {
+                    if (RectsIntersect(pad, Placed[i])) return true;
+                }
+                return false;
+            }
+        };
+
         void RegisterInlineHit(InlineBtnAction action, u64 targetId, Rect32 rect)
         {
             InlineHitTable& hits = RuntimeState().InlineHits;
@@ -15,13 +36,108 @@ namespace Trade::Charts::Internal
             };
         }
 
+        void RegisterDraggableLineHit(LineDragKind kind, u64 targetId, f64 price, i32 lineY, Rect32 tagRect)
+        {
+            DraggableLineHitTable& hits = RuntimeState().LineHits;
+            if (hits.Count >= kMaxDraggableLines) return;
+            hits.Items[hits.Count++] = {
+                .Kind = kind,
+                .TargetId = targetId,
+                .Price = price,
+                .LineY = lineY,
+                .TagRect = tagRect,
+            };
+        }
+
+        Rect32 ResolveNonCollidingTagRect(Rect32 plot, i32 lineY, i32 totalW, i32 pillH, TagCollisionTracker& tracker)
+        {
+            const i32 minTop = plot.Top + 3;
+            const i32 maxTop = MaxI32(minTop, plot.Bottom - pillH - 2);
+            const i32 maxRight = plot.Right - 6;
+            const i32 baseLeft = plot.Left + 8;
+
+            auto makeBox = [&](i32 left, i32 top) -> Rect32
+            {
+                const i32 clampedTop = ClampI32(top, minTop, maxTop);
+                return {left, clampedTop, MinI32(maxRight, left + totalW), clampedTop + pillH};
+            };
+
+            const i32 aboveTop = ClampI32(lineY - pillH - 2, minTop, maxTop);
+            const i32 belowTop = ClampI32(lineY + 2, minTop, maxTop);
+
+            // 1. Default above-line slot on left edge
+            const Rect32 cAbove = makeBox(baseLeft, aboveTop);
+            if (!tracker.OverlapsAny(cAbove))
+            {
+                tracker.Reserve(cAbove);
+                return cAbove;
+            }
+
+            // 2. Flip directly below its own price line before moving horizontally
+            const Rect32 cBelow = makeBox(baseLeft, belowTop);
+            if (!tracker.OverlapsAny(cBelow))
+            {
+                tracker.Reserve(cBelow);
+                return cBelow;
+            }
+
+            // 3. Stagger horizontally to the right along the same line (up to 3 columns if width permits)
+            for (i32 pass = 0; pass < 2; pass++)
+            {
+                const i32 tryTop = (pass == 0) ? aboveTop : belowTop;
+                i32 colLeft = baseLeft;
+                for (i32 col = 0; col < 3; col++)
+                {
+                    i32 blockingRight = colLeft;
+                    const Rect32 probe = makeBox(colLeft, tryTop);
+                    for (u32 i = 0; i < tracker.Count; i++)
+                    {
+                        const Rect32& p = tracker.Placed[i];
+                        if (probe.Top - 1 < p.Bottom && probe.Bottom + 1 > p.Top && p.Right > blockingRight && p.Left <= probe.Right + 2)
+                        {
+                            blockingRight = p.Right;
+                        }
+                    }
+                    colLeft = blockingRight + 6;
+                    if (colLeft + totalW > maxRight) break;
+                    const Rect32 cRight = makeBox(colLeft, tryTop);
+                    if (!tracker.OverlapsAny(cRight))
+                    {
+                        tracker.Reserve(cRight);
+                        return cRight;
+                    }
+                }
+            }
+
+            // 4. Vertical stagger fallback on narrow viewports
+            const i32 stepH = pillH + 2;
+            for (i32 step = 1; step <= 10; step++)
+            {
+                const Rect32 cDown = makeBox(baseLeft, aboveTop + step * stepH);
+                if (!tracker.OverlapsAny(cDown))
+                {
+                    tracker.Reserve(cDown);
+                    return cDown;
+                }
+                const Rect32 cUp = makeBox(baseLeft, aboveTop - step * stepH);
+                if (!tracker.OverlapsAny(cUp))
+                {
+                    tracker.Reserve(cUp);
+                    return cUp;
+                }
+            }
+
+            tracker.Reserve(cAbove);
+            return cAbove;
+        }
+
         // Renders an interactive pill on a horizontal order/position/draft line + optional inline action chips
-        Rect32 DrawInteractiveLineTag(Rect32 plot, i32 lineY, Color accent, const SChar* label, Font::Family fontFamily,
-                                      bool isDraggingThis, InlineBtnAction closeAction, u64 closeTargetId, bool addTpChip = false,
-                                      bool addSlChip = false)
+        Rect32 DrawInteractiveLineTag(Rect32 plot, i32 lineY, Color tagAccent, Color borderAccent, const SChar* label,
+                                      Font::Family fontFamily, bool isDraggingThis, TagCollisionTracker& tracker,
+                                      InlineBtnAction closeAction, u64 closeTargetId, bool addTpChip = false, bool addSlChip = false)
         {
             const SString sLbl = FrameText(label);
-            const Renderer::FontSpec lblFontSpec = {fontFamily, 9, Renderer::FontStyle_Bold};
+            const Renderer::FontSpec lblFontSpec = TabularFont(fontFamily, 9, Renderer::FontStyle_Bold);
             const Size16 lsz = Renderer::MeasureString(sLbl, lblFontSpec);
             const i32 pillH = 16;
             const i32 textW = (i32)lsz.Width + 12;
@@ -30,26 +146,31 @@ namespace Trade::Charts::Internal
             const i32 closeW = (closeAction != InlineBtnAction::None) ? 18 : 0;
             const i32 totalW = textW + chipTpW + chipSlW + closeW;
 
-            const i32 top = ClampI32(lineY - pillH - 2, plot.Top + 3, plot.Bottom - pillH - 2);
-            const i32 left = plot.Left + 8;
-            const Rect32 boxR = {left, top, MinI32(plot.Right - 6, left + totalW), top + pillH};
+            const Rect32 boxR = ResolveNonCollidingTagRect(plot, lineY, totalW, pillH, tracker);
+
+            // Subtle 1px vertical tether when anti-collision displaced the pill vertically off its price rule
+            if (boxR.Bottom < lineY - 3)
+                Renderer::FillRect({boxR.Left + 1, boxR.Bottom, boxR.Left + 2, lineY}, borderAccent);
+            else if (boxR.Top > lineY + 3)
+                Renderer::FillRect({boxR.Left + 1, lineY + 1, boxR.Left + 2, boxR.Top}, borderAccent);
 
             Renderer::FillRect(boxR, isDraggingThis ? Color(0x202328) : Endfield::Tokens::CounterBg);
-            Renderer::DrawRect(boxR, accent, 1);
-            Renderer::FillRect({boxR.Left, boxR.Top, boxR.Left + 3, boxR.Bottom}, accent);
+            Renderer::DrawRect(boxR, borderAccent, 1);
+            Renderer::FillRect({boxR.Left, boxR.Top, boxR.Left + 3, boxR.Bottom}, tagAccent);
 
             i32 curX = boxR.Left + 3;
             const i32 mainRight = MinI32(boxR.Right, boxR.Left + textW);
-            Renderer::DrawString(sLbl, {curX + 2, boxR.Top, mainRight - 2, boxR.Bottom}, accent, lblFontSpec,
+            Renderer::DrawString(sLbl, {curX + 2, boxR.Top, mainRight - 2, boxR.Bottom}, tagAccent, lblFontSpec,
                                  Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Hidden);
             curX = mainRight;
 
             if (addTpChip && curX + 26 <= boxR.Right)
             {
                 const Rect32 tpR = {curX, boxR.Top + 1, curX + 27, boxR.Bottom - 1};
-                Renderer::FillRect({tpR.Left, boxR.Top + 2, tpR.Left + 1, boxR.Bottom - 2}, Endfield::RingColor());
-                Renderer::DrawString(FrameText(S("+TP")), tpR, Color(0x2EEA8B), {Endfield::MonoFontFamily(), 8, Renderer::FontStyle_Bold},
-                                     Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
+                Renderer::FillRect({tpR.Left, boxR.Top + 2, tpR.Left + 1, boxR.Bottom - 2}, Endfield::Tokens::DarkRing);
+                Renderer::DrawString(FrameText(S("+TP")), tpR, Color(0x2EEA8B),
+                                     TabularFont(Endfield::MonoFontFamily(), 8, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                                     Renderer::TextOverflow::Hidden);
                 RegisterInlineHit(InlineBtnAction::SpawnDraftTp, 0, tpR);
                 curX += 28;
             }
@@ -57,9 +178,10 @@ namespace Trade::Charts::Internal
             if (addSlChip && curX + 26 <= boxR.Right)
             {
                 const Rect32 slR = {curX, boxR.Top + 1, curX + 27, boxR.Bottom - 1};
-                Renderer::FillRect({slR.Left, boxR.Top + 2, slR.Left + 1, boxR.Bottom - 2}, Endfield::RingColor());
-                Renderer::DrawString(FrameText(S("+SL")), slR, Color(0xFF4D4F), {Endfield::MonoFontFamily(), 8, Renderer::FontStyle_Bold},
-                                     Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
+                Renderer::FillRect({slR.Left, boxR.Top + 2, slR.Left + 1, boxR.Bottom - 2}, Endfield::Tokens::DarkRing);
+                Renderer::DrawString(FrameText(S("+SL")), slR, Color(0xFF6B6E),
+                                     TabularFont(Endfield::MonoFontFamily(), 8, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                                     Renderer::TextOverflow::Hidden);
                 RegisterInlineHit(InlineBtnAction::SpawnDraftSl, 0, slR);
                 curX += 28;
             }
@@ -67,9 +189,9 @@ namespace Trade::Charts::Internal
             if (closeAction != InlineBtnAction::None && curX + 14 <= boxR.Right)
             {
                 const Rect32 xR = {curX, boxR.Top + 1, boxR.Right - 1, boxR.Bottom - 1};
-                Renderer::FillRect({xR.Left, boxR.Top + 2, xR.Left + 1, boxR.Bottom - 2}, Endfield::RingColor());
+                Renderer::FillRect({xR.Left, boxR.Top + 2, xR.Left + 1, boxR.Bottom - 2}, Endfield::Tokens::DarkRing);
                 Renderer::DrawString(FrameText(S("×")), xR, Endfield::Tokens::MicroTagText,
-                                     {Endfield::UiFontFamily(), 10, Renderer::FontStyle_Bold}, Renderer::TextAlign::Center,
+                                     TabularFont(Endfield::UiFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                      Renderer::TextOverflow::Hidden);
                 RegisterInlineHit(closeAction, closeTargetId, xR);
             }
@@ -86,6 +208,21 @@ namespace Trade::Charts::Internal
         const PaperLedger& ledger = ActiveLedger(f.Eng);
         const Font::Family refFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
 
+        TagCollisionTracker tracker = {};
+        if (f.TopLeftReservedH > 0)
+        {
+            tracker.Reserve({f.PricePlot.Left, f.PricePlot.Top, MinI32(f.PricePlot.Right, f.PricePlot.Left + 340),
+                             f.PricePlot.Top + 4 + f.TopLeftReservedH});
+        }
+        if (f.HasHoverCard)
+        {
+            tracker.Reserve(f.HoverCardRect);
+        }
+
+        const Color yellowLine = f.Dark ? Endfield::Tokens::Yellow : Endfield::AccentInk();
+        const Color greenLine = f.Dark ? Color(0x2EEA8B) : Endfield::PositiveInk();
+        const Color redLine = f.Dark ? Color(0xFF4D4F) : Endfield::NegativeInk();
+
         // Active Simulated Positions (Entry + Draggable TP / SL) & Resting Open Limit Orders (Draggable + [x] Cancel)
         if (vs->ShowPositionLines && f.Eng->Mode == TradingMode::Sim)
         {
@@ -98,7 +235,7 @@ namespace Trade::Charts::Internal
                 if (p.AvgEntry >= f.MinPx && p.AvgEntry <= f.MaxPx)
                 {
                     const i32 ly = (i32)roundf(PriceToY(f, p.AvgEntry));
-                    Renderer::FillRect({f.PricePlot.Left, ly, f.PricePlot.Right, ly + 1}, Endfield::Tokens::Yellow.WithOpacity(0.82f));
+                    Renderer::FillRect({f.PricePlot.Left, ly, f.PricePlot.Right, ly + 1}, yellowLine.WithOpacity(f.Dark ? 0.82f : 0.92f));
                     SChar pStr[24], qStr[24], badge[72];
                     FormatPrice(pStr, 24, p.AvgEntry, spec.TickSize);
                     FormatQty(qStr, 24, p.Quantity);
@@ -107,7 +244,8 @@ namespace Trade::Charts::Internal
                             ? (p.Type == InstType::Spot ? S("现货持仓") : (p.Side == PosSide::Long ? S("模拟多单") : S("模拟空单")))
                             : (p.Type == InstType::Spot ? S("SIM SPOT") : (p.Side == PosSide::Long ? S("SIM LONG") : S("SIM SHORT")));
                     SStr_Format(badge, S(" %s %s @ %s "), dirTag, qStr, pStr);
-                    DrawInteractiveLineTag(f.PricePlot, ly, Endfield::Tokens::Yellow, badge, refFont, false, InlineBtnAction::None, 0);
+                    DrawInteractiveLineTag(f.PricePlot, ly, Endfield::Tokens::Yellow, yellowLine, badge, refFont, false, tracker,
+                                           InlineBtnAction::None, 0);
                 }
 
                 // Draggable Position TP
@@ -118,8 +256,7 @@ namespace Trade::Charts::Internal
                     if (effTp >= f.MinPx && effTp <= f.MaxPx)
                     {
                         const i32 ly = (i32)roundf(PriceToY(f, effTp));
-                        const Color tpCol = Color(0x2EEA8B);
-                        DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, tpCol.WithOpacity(0.88f), 7, 3);
+                        DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, greenLine.WithOpacity(f.Dark ? 0.88f : 0.95f), 7, 3);
                         const bool isLong = (p.Type == InstType::Spot || p.Side == PosSide::Long);
                         const f64 estPnl = (isLong ? (effTp - p.AvgEntry) : (p.AvgEntry - effTp)) * p.Quantity;
                         SChar pStr[24], pnlStr[24], badge[84];
@@ -129,7 +266,9 @@ namespace Trade::Charts::Internal
                             SStr_Format(badge, S(" ⇅ 止盈 TP %s (%sU) "), pStr, pnlStr);
                         else
                             SStr_Format(badge, S(" ⇅ TP %s (%sU) "), pStr, pnlStr);
-                        DrawInteractiveLineTag(f.PricePlot, ly, tpCol, badge, refFont, draggingTp, InlineBtnAction::None, 0);
+                        const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, ly, Color(0x2EEA8B), greenLine, badge, refFont, draggingTp,
+                                                                   tracker, InlineBtnAction::None, 0);
+                        RegisterDraggableLineHit(LineDragKind::PositionTp, p.Id, effTp, ly, tagR);
                     }
                 }
 
@@ -141,8 +280,7 @@ namespace Trade::Charts::Internal
                     if (effSl >= f.MinPx && effSl <= f.MaxPx)
                     {
                         const i32 ly = (i32)roundf(PriceToY(f, effSl));
-                        const Color slCol = Color(0xFF4D4F);
-                        DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, slCol.WithOpacity(0.88f), 7, 3);
+                        DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, redLine.WithOpacity(f.Dark ? 0.88f : 0.95f), 7, 3);
                         const bool isLong = (p.Type == InstType::Spot || p.Side == PosSide::Long);
                         const f64 estPnl = (isLong ? (effSl - p.AvgEntry) : (p.AvgEntry - effSl)) * p.Quantity;
                         SChar pStr[24], pnlStr[24], badge[84];
@@ -152,7 +290,9 @@ namespace Trade::Charts::Internal
                             SStr_Format(badge, S(" ⇅ 止损 SL %s (%sU) "), pStr, pnlStr);
                         else
                             SStr_Format(badge, S(" ⇅ SL %s (%sU) "), pStr, pnlStr);
-                        DrawInteractiveLineTag(f.PricePlot, ly, slCol, badge, refFont, draggingSl, InlineBtnAction::None, 0);
+                        const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, ly, Color(0xFF6B6E), redLine, badge, refFont, draggingSl,
+                                                                   tracker, InlineBtnAction::None, 0);
+                        RegisterDraggableLineHit(LineDragKind::PositionSl, p.Id, effSl, ly, tagR);
                     }
                 }
             }
@@ -169,21 +309,25 @@ namespace Trade::Charts::Internal
                 if (effPx < f.MinPx || effPx > f.MaxPx) continue;
 
                 const i32 ly = (i32)roundf(PriceToY(f, effPx));
-                const Color ordCol = (o.Side == OrderSide::Buy) ? Color(0x2EEA8B) : Color(0xFF6B6E);
-                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, ordCol.WithOpacity(0.90f), 8, 4);
+                const bool isBuyOrd = (o.Side == OrderSide::Buy);
+                const Color ordTagCol = isBuyOrd ? Color(0x2EEA8B) : Color(0xFF6B6E);
+                const Color ordLineCol = isBuyOrd ? greenLine : redLine;
+                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, ordLineCol.WithOpacity(f.Dark ? 0.90f : 0.95f), 8, 4);
 
                 SChar qStr[24], pStr[24], badge[88];
                 FormatQty(qStr, 24, o.Quantity);
                 FormatPrice(pStr, 24, effPx, spec.TickSize);
                 if (vs->UseChinese)
                 {
-                    SStr_Format(badge, S(" ⇅ 限价%s %s @ %s "), o.Side == OrderSide::Buy ? S("买入") : S("卖出"), qStr, pStr);
+                    SStr_Format(badge, S(" ⇅ 限价%s %s @ %s "), isBuyOrd ? S("买入") : S("卖出"), qStr, pStr);
                 }
                 else
                 {
-                    SStr_Format(badge, S(" ⇅ LMT %s %s @ %s "), o.Side == OrderSide::Buy ? S("BUY") : S("SELL"), qStr, pStr);
+                    SStr_Format(badge, S(" ⇅ LMT %s %s @ %s "), isBuyOrd ? S("BUY") : S("SELL"), qStr, pStr);
                 }
-                DrawInteractiveLineTag(f.PricePlot, ly, ordCol, badge, refFont, draggingOrd, InlineBtnAction::CancelOpenOrder, o.OrderId);
+                const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, ly, ordTagCol, ordLineCol, badge, refFont, draggingOrd, tracker,
+                                                           InlineBtnAction::CancelOpenOrder, o.OrderId);
+                RegisterDraggableLineHit(LineDragKind::OpenOrderLimit, o.OrderId, effPx, ly, tagR);
             }
         }
 
@@ -192,13 +336,13 @@ namespace Trade::Charts::Internal
         {
             const f64 entryPx = (vs->Draft.Type == OrderType::Market) ? spec.LastPrice : vs->Draft.Price;
             const bool isBuy = (vs->Draft.Side == OrderSide::Buy);
+            const bool allowDraftTpSl = !(spec.Type == InstType::Spot && !isBuy);
 
-            // Draft TP Line (#2EEA8B)
-            if (vs->Draft.TpPrice > 0.0 && vs->Draft.TpPrice >= f.MinPx && vs->Draft.TpPrice <= f.MaxPx)
+            // Draft TP Line
+            if (allowDraftTpSl && vs->Draft.TpPrice > 0.0 && vs->Draft.TpPrice >= f.MinPx && vs->Draft.TpPrice <= f.MaxPx)
             {
                 const i32 tpY = (i32)roundf(PriceToY(f, vs->Draft.TpPrice));
-                const Color tpCol = Color(0x2EEA8B);
-                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, tpY, tpCol, 6, 3);
+                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, tpY, greenLine, 6, 3);
 
                 const f64 tpPnl = (isBuy ? (vs->Draft.TpPrice - entryPx) : (entryPx - vs->Draft.TpPrice)) * vs->Draft.Quantity;
                 SChar tpPxS[24], pnlS[24], tpLbl[104];
@@ -222,16 +366,17 @@ namespace Trade::Charts::Internal
                     else
                         SStr_Format(tpLbl, S(" ⇅ TP %s | %s USDT "), tpPxS, pnlS);
                 }
-                DrawInteractiveLineTag(f.PricePlot, tpY, tpCol, tpLbl, refFont, lineDrag.Kind == LineDragKind::DraftTp,
-                                       InlineBtnAction::ClearDraftTp, 0);
+                const Rect32 tagR =
+                    DrawInteractiveLineTag(f.PricePlot, tpY, Color(0x2EEA8B), greenLine, tpLbl, refFont,
+                                           lineDrag.Kind == LineDragKind::DraftTp, tracker, InlineBtnAction::ClearDraftTp, 0);
+                RegisterDraggableLineHit(LineDragKind::DraftTp, 0, vs->Draft.TpPrice, tpY, tagR);
             }
 
-            // Draft SL Line (#FF4D4F)
-            if (vs->Draft.SlPrice > 0.0 && vs->Draft.SlPrice >= f.MinPx && vs->Draft.SlPrice <= f.MaxPx)
+            // Draft SL Line
+            if (allowDraftTpSl && vs->Draft.SlPrice > 0.0 && vs->Draft.SlPrice >= f.MinPx && vs->Draft.SlPrice <= f.MaxPx)
             {
                 const i32 slY = (i32)roundf(PriceToY(f, vs->Draft.SlPrice));
-                const Color slCol = Color(0xFF4D4F);
-                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, slY, slCol, 6, 3);
+                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, slY, redLine, 6, 3);
 
                 const f64 slPnl = (isBuy ? (vs->Draft.SlPrice - entryPx) : (entryPx - vs->Draft.SlPrice)) * vs->Draft.Quantity;
                 SChar slPxS[24], pnlS[24], slLbl[96];
@@ -241,16 +386,17 @@ namespace Trade::Charts::Internal
                     SStr_Format(slLbl, S(" ⇅ 止损 SL %s | %s USDT "), slPxS, pnlS);
                 else
                     SStr_Format(slLbl, S(" ⇅ SL %s | %s USDT "), slPxS, pnlS);
-                DrawInteractiveLineTag(f.PricePlot, slY, slCol, slLbl, refFont, lineDrag.Kind == LineDragKind::DraftSl,
-                                       InlineBtnAction::ClearDraftSl, 0);
+                const Rect32 tagR =
+                    DrawInteractiveLineTag(f.PricePlot, slY, Color(0xFF6B6E), redLine, slLbl, refFont,
+                                           lineDrag.Kind == LineDragKind::DraftSl, tracker, InlineBtnAction::ClearDraftSl, 0);
+                RegisterDraggableLineHit(LineDragKind::DraftSl, 0, vs->Draft.SlPrice, slY, tagR);
             }
 
-            // Draft Entry Line (#FFFA00 / side-tinted)
+            // Draft Entry Line
             if (entryPx >= f.MinPx && entryPx <= f.MaxPx)
             {
                 const i32 dY = (i32)roundf(PriceToY(f, entryPx));
-                const Color draftCol = Endfield::Tokens::Yellow;
-                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, dY, draftCol, 8, 3);
+                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, dY, yellowLine, 8, 3);
 
                 SChar dPxS[24], dQtyS[24], dLbl[104];
                 FormatPrice(dPxS, 24, entryPx, spec.TickSize);
@@ -271,8 +417,11 @@ namespace Trade::Charts::Internal
                                : (isBuy ? (isLimit ? S("LMT BUY") : S("MKT BUY")) : (isLimit ? S("LMT SELL") : S("MKT SELL")));
                     SStr_Format(dLbl, S(" ⇅ %s %s @ %s "), ordVerb, dQtyS, dPxS);
                 }
-                DrawInteractiveLineTag(f.PricePlot, dY, draftCol, dLbl, refFont, lineDrag.Kind == LineDragKind::DraftEntry,
-                                       InlineBtnAction::DismissDraft, 0, vs->Draft.TpPrice <= 0.0, vs->Draft.SlPrice <= 0.0);
+                const Rect32 tagR =
+                    DrawInteractiveLineTag(f.PricePlot, dY, Endfield::Tokens::Yellow, yellowLine, dLbl, refFont,
+                                           lineDrag.Kind == LineDragKind::DraftEntry, tracker, InlineBtnAction::DismissDraft, 0,
+                                           allowDraftTpSl && vs->Draft.TpPrice <= 0.0, allowDraftTpSl && vs->Draft.SlPrice <= 0.0);
+                if (isLimit) RegisterDraggableLineHit(LineDragKind::DraftEntry, 0, entryPx, dY, tagR);
             }
         }
 
@@ -280,7 +429,7 @@ namespace Trade::Charts::Internal
         if (f.LivePxForAxis >= f.MinPx && f.LivePxForAxis <= f.MaxPx)
         {
             const i32 lastY = (i32)roundf(PriceToY(f, f.LivePxForAxis));
-            const Color liveLineCol = f.Dark ? Endfield::Tokens::Yellow.WithOpacity(0.55f) : Color(0x87, 0x78, 0x0A, 150);
+            const Color liveLineCol = f.Dark ? Endfield::Tokens::Yellow.WithOpacity(0.55f) : Color(0x7D, 0x6E, 0x07, 175);
             DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, lastY, liveLineCol, 5, 3);
         }
     }
@@ -302,10 +451,11 @@ namespace Trade::Charts::Internal
                 if (liveBadgeAlpha < 0.999f) Renderer::PushOpacity(liveBadgeAlpha);
                 const Rect32 tagR = {f.PricePlot.Right + 2, f.LiveAxisBadgeY - 9, f.Box.Right - 3, f.LiveAxisBadgeY + 9};
                 Renderer::FillRect(tagR, Endfield::Tokens::Yellow);
+                if (!f.Dark) Renderer::DrawRect(tagR, Endfield::Tokens::NearBlack, 1);
                 SChar lastTxt[32];
                 FormatPrice(lastTxt, 32, spec.LastPrice, spec.TickSize);
                 Renderer::DrawString(FrameText(lastTxt), tagR, Endfield::Tokens::NearBlack,
-                                     {Endfield::MonoFontFamily(), 10, Renderer::FontStyle_Bold}, Renderer::TextAlign::Center,
+                                     TabularFont(Endfield::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                      Renderer::TextOverflow::Hidden);
                 if (liveBadgeAlpha < 0.999f) Renderer::PopOpacity();
             }
@@ -313,38 +463,82 @@ namespace Trade::Charts::Internal
 
         if (vs->Draft.Active)
         {
-            auto drawDraftAxisPill = [&](f64 px, Color bgCol, Color fgCol)
+            const bool allowDraftTpSl = !(spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
+            auto drawDraftAxisPill = [&](f64 px, Color bgCol, Color fgCol, Color ringCol)
             {
                 if (px <= 0.0 || px < f.MinPx || px > f.MaxPx) return;
                 const i32 py = ClampI32((i32)roundf(PriceToY(f, px)), f.PricePlot.Top + 9, f.PricePlot.Bottom - 9);
                 if (f.HasHoverPriceBadge && vs->CrosshairAlpha > 0.6f && abs(f.HoverBadgeY - py) < 18) return;
                 const Rect32 pR = {f.PricePlot.Right + 2, py - 8, f.Box.Right - 3, py + 8};
                 Renderer::FillRect(pR, bgCol);
+                if (ringCol.A > 0) Renderer::DrawRect(pR, ringCol, 1);
                 SChar pTxt[32];
                 FormatPrice(pTxt, 32, px, spec.TickSize);
-                Renderer::DrawString(FrameText(pTxt), pR, fgCol, {Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold},
+                Renderer::DrawString(FrameText(pTxt), pR, fgCol, TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold),
                                      Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
             };
 
-            drawDraftAxisPill(vs->Draft.TpPrice, Color(0x2EEA8B), Endfield::Tokens::NearBlack);
-            drawDraftAxisPill(vs->Draft.SlPrice, Color(0xFF4D4F), Color(0xFFFFFF));
-            drawDraftAxisPill(vs->Draft.Type == OrderType::Market ? spec.LastPrice : vs->Draft.Price, Endfield::Tokens::CounterBg,
-                              Endfield::Tokens::Yellow);
-            if (f.HasDraftAxisBadge && !(f.HasHoverPriceBadge && vs->CrosshairAlpha > 0.6f && abs(f.HoverBadgeY - f.DraftAxisBadgeY) < 18))
+            if (allowDraftTpSl)
             {
-                Renderer::DrawRect({f.PricePlot.Right + 2, f.DraftAxisBadgeY - 8, f.Box.Right - 3, f.DraftAxisBadgeY + 8},
-                                   Endfield::Tokens::Yellow, 1);
+                drawDraftAxisPill(vs->Draft.TpPrice, f.Dark ? Color(0x2EEA8B) : Endfield::Tokens::GreenInkLight,
+                                  f.Dark ? Endfield::Tokens::NearBlack : Color(0xFFFFFF), Color(0, 0, 0, 0));
+                drawDraftAxisPill(vs->Draft.SlPrice, f.Dark ? Color(0xFF4D4F) : Endfield::Tokens::RedInkLight, Color(0xFFFFFF),
+                                  Color(0, 0, 0, 0));
             }
+            const f64 draftAxisPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
+            drawDraftAxisPill(draftAxisPx, Endfield::Tokens::CounterBg, Endfield::Tokens::Yellow,
+                              f.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack);
         }
     }
 
-    bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotTop, i32 priceH, i32 mouseY,
+    bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotTop, i32 priceH, Point32 mouse,
                                        LineDragKind* outKind, u64* outId, f64* outPx)
     {
         if (!vs->ScaleInitialized || priceH <= 10) return false;
+
+        const DraggableLineHitTable& lineHits = RuntimeState().LineHits;
+        if (lineHits.InstIdx == instIdx && lineHits.Count > 0)
+        {
+            // 1. Exact pill-tag hit test in reverse painter order (topmost drawn pill wins across its entire 16px box)
+            for (i32 i = (i32)lineHits.Count - 1; i >= 0; i--)
+            {
+                const DraggableLineHit& item = lineHits.Items[i];
+                if (PointInRect32(mouse, item.TagRect))
+                {
+                    if (outKind) *outKind = item.Kind;
+                    if (outId) *outId = item.TargetId;
+                    if (outPx) *outPx = item.Price;
+                    return true;
+                }
+            }
+
+            // 2. Horizontal price-rule +-7px hit test in reverse painter order (topmost drawn rule wins ties)
+            i32 bestDist = 8;
+            i32 bestIdx = -1;
+            for (i32 i = (i32)lineHits.Count - 1; i >= 0; i--)
+            {
+                const i32 dist = abs(mouse.Y - lineHits.Items[i].LineY);
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx >= 0)
+            {
+                if (outKind) *outKind = lineHits.Items[bestIdx].Kind;
+                if (outId) *outId = lineHits.Items[bestIdx].TargetId;
+                if (outPx) *outPx = lineHits.Items[bestIdx].Price;
+                return true;
+            }
+            return false;
+        }
+
+        // Analytical fallback when hit table has not yet been populated for instIdx
         const f64 minPx = vs->AnimMinPx;
         const f64 maxPx = MaxF(minPx + 1e-12, vs->AnimMaxPx);
         const f64 spanPx = maxPx - minPx;
+        const InstrumentSpec& spec = eng->Instruments[instIdx];
 
         auto pxToY = [&](f64 px) -> i32
         {
@@ -352,7 +546,7 @@ namespace Trade::Charts::Internal
             return (i32)roundf((f32)plotTop + (f32)priceH * (1.0f - (f32)norm));
         };
 
-        i32 bestDist = 8; // Must be within +-7px
+        i32 bestDist = 8;
         LineDragKind bestKind = LineDragKind::None;
         u64 bestId = 0;
         f64 bestPx = 0.0;
@@ -361,7 +555,7 @@ namespace Trade::Charts::Internal
         {
             if (px <= 0.0 || px < minPx || px > maxPx) return;
             const i32 ly = pxToY(px);
-            const i32 dist = abs(mouseY - ly);
+            const i32 dist = abs(mouse.Y - ly);
             if (dist < bestDist)
             {
                 bestDist = dist;
@@ -373,16 +567,19 @@ namespace Trade::Charts::Internal
 
         if (vs->Draft.Active)
         {
-            consider(LineDragKind::DraftTp, 0, vs->Draft.TpPrice);
-            consider(LineDragKind::DraftSl, 0, vs->Draft.SlPrice);
+            const bool allowDraftTpSl = !(spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
             if (vs->Draft.Type == OrderType::Limit) consider(LineDragKind::DraftEntry, 0, vs->Draft.Price);
+            if (allowDraftTpSl)
+            {
+                consider(LineDragKind::DraftSl, 0, vs->Draft.SlPrice);
+                consider(LineDragKind::DraftTp, 0, vs->Draft.TpPrice);
+            }
         }
 
         if (vs->ShowPositionLines && eng->Mode == TradingMode::Sim)
         {
-            const InstrumentSpec& spec = eng->Instruments[instIdx];
             const PaperLedger& ledger = ActiveLedger(eng);
-            for (u32 i = 0; i < ledger.OpenOrderCount; i++)
+            for (i32 i = (i32)ledger.OpenOrderCount - 1; i >= 0; i--)
             {
                 const PaperOrder& o = ledger.OpenOrders[i];
                 if (o.Status == OrderStatus::Open && o.OrdType == OrderType::Limit && SStr_Compare(o.InstId, spec.InstId) == 0)
@@ -390,12 +587,12 @@ namespace Trade::Charts::Internal
                     consider(LineDragKind::OpenOrderLimit, o.OrderId, o.Price);
                 }
             }
-            for (u32 i = 0; i < ledger.PositionCount; i++)
+            for (i32 i = (i32)ledger.PositionCount - 1; i >= 0; i--)
             {
                 const PaperPosition& p = ledger.Positions[i];
                 if (SStr_Compare(p.InstId, spec.InstId) != 0) continue;
-                if (p.TpPrice > 0.0) consider(LineDragKind::PositionTp, p.Id, p.TpPrice);
                 if (p.SlPrice > 0.0) consider(LineDragKind::PositionSl, p.Id, p.SlPrice);
+                if (p.TpPrice > 0.0) consider(LineDragKind::PositionTp, p.Id, p.TpPrice);
             }
         }
 

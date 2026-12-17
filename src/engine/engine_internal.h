@@ -22,18 +22,39 @@ namespace Trade::EngineDetail
     }
 
     // Engine lifecycle & notifications (paper_engine.cpp)
+    bool IsInstrumentReferencedByLedger(const EngineState* eng, const SChar* instId, InstType type);
     void SyncLocalizedEngineNames(EngineState* eng);
     void PushToast(EngineState* eng, u8 kind, const SChar* title, const SChar* msg);
 
-    // Market telemetry & candle seeding (paper_technicals.cpp)
+    // Market telemetry, book-walk & pre-trade validation (paper_technicals.cpp)
+    u64 SeedAnchorEpochMs();
     void PopulateSeedTelemetry(InstrumentSpec& s, f64 fundingHint);
     void SeedCandlesForInstrument(EngineState* eng, u32 idx, f64 anchorPrice);
+    f64 ContraTopPrice(const EngineState* eng, u32 instIdx, OrderSide side);
+    bool IsMarketableLimit(const EngineState* eng, u32 instIdx, OrderSide side, f64 limitPrice);
+    f64 ComputeBookWalkFillPrice(const EngineState* eng, u32 instIdx, OrderSide side, f64 qty, f64 limitCapPx = 0.0);
+    f64 FloorQtyToLot(f64 qty, f64 lotSize);
+    bool ValidateTpSlDirectional(EngineState* eng, InstType instType, bool isLongDir, bool isSpotSell, bool reduceOnly, f64 minRefPx,
+                                 f64 maxRefPx, f64 tpPrice, f64 slPrice);
+    bool ValidateReduceOnlyAndHoldings(EngineState* eng, const PaperLedger& ledger, const InstrumentSpec& spec, OrderSide side,
+                                       OrderType ordType, f64 quantity, bool reduceOnly, u64 excludeOrderId = 0);
 
     // Ledger accounting & valuation (paper_ledger.cpp)
     void PushEquityPoint(PaperLedger* ledger, f64 equity, f64 baseline);
     void RecordFill(PaperLedger* ledger, const PaperOrder& filled);
     f64 LookupFeeRate(const EngineState* eng, InstType type, bool isMaker);
     f64 OrderLockedCash(const PaperOrder& ord);
+    i32 FindLedgerPositionIndex(const PaperLedger& ledger, const SChar* instId, InstType type);
+    f64 HeldSpotQty(const PaperLedger& ledger, const SChar* instId);
+    f64 ReservedSpotSellQty(const PaperLedger& ledger, const SChar* instId, u64 excludeOrderId = 0);
+    f64 ReservedSwapReduceOnlyQty(const PaperLedger& ledger, const SChar* instId, OrderSide closeSide, u64 excludeOrderId = 0);
+    bool HasPositionSlotForOrder(const PaperLedger& ledger, const SChar* instId, InstType type, OrderSide side, bool reduceOnly,
+                                 bool countOpenOrders, u64 excludeOrderId = 0);
+    f64 ComputeRestingOrderLock(const EngineState* eng, const PaperLedger& ledger, const PaperOrder& ord, u64 excludeOrderId = 0);
+    f64 ComputeImmediateCashNeeded(const PaperLedger& ledger, InstType type, const SChar* instId, OrderSide side, f64 execPx, f64 qty,
+                                   f64 leverage, f64 feeUsdt, bool reduceOnly);
+    void ReconcileOpenOrdersForInstrument(EngineState* eng, PaperLedger* ledger, const SChar* instId, InstType type);
     void RefreshLedgerValuation(EngineState* eng, PaperLedger* ledger);
     void ApplyFillToPositions(EngineState* eng, PaperLedger* ledger, PaperOrder* ord);
+    void LiquidateSwapPositionAt(EngineState* eng, PaperLedger* ledger, u32 posIdx, f64 execPx, f64 tickSize, u64 nowSec);
 } // namespace Trade::EngineDetail

@@ -317,7 +317,7 @@ namespace Trade::Charts::Internal
             const SChar* loadTxt = f.Vs->UseChinese ? S(" ◄ 加载历史K线... ") : S(" ◄ LOADING HISTORY... ");
             const Font::Family lFont = f.Vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
             const SString sLoad = FrameText(loadTxt);
-            const Renderer::FontSpec loadFontSpec = {lFont, 9, Renderer::FontStyle_Bold};
+            const Renderer::FontSpec loadFontSpec = TabularFont(lFont, 9, Renderer::FontStyle_Bold);
             const Size16 lsz = Renderer::MeasureString(sLoad, loadFontSpec);
             const Rect32 lRect = {f.PricePlot.Left + 6, topLeftCursorY, f.PricePlot.Left + 12 + (i32)lsz.Width, topLeftCursorY + 15};
             Renderer::FillRect(lRect, Endfield::Tokens::CounterBg);
@@ -384,7 +384,7 @@ namespace Trade::Charts::Internal
             if (maxRight > f.PricePlot.Left + 40)
             {
                 Renderer::DrawString(FrameText(ovLine), {f.PricePlot.Left + 6, topLeftCursorY, maxRight, topLeftCursorY + 14},
-                                     Endfield::SecondaryText(), {Endfield::MonoFontFamily(), 9}, Renderer::TextAlign::MiddleLeft,
+                                     Endfield::SecondaryText(), TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
                                      Renderer::TextOverflow::Ellipsis);
             }
         }

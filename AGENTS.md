@@ -9,7 +9,7 @@ Its local SDK path lives in `loopui.json`. Make application changes under `src/`
 
 - **Physical Live-Order Isolation**: This application is strictly a **local paper-trading simulator**. Never add live trading, order placement/cancellation, leverage mutation, or fund transfer calls against OKX or any exchange.
 - **Read-Only OKX CLI & REST API Allowlists**:
-  - Subprocess calls to `okx` (`okx_cli_win32.cpp`) are restricted by a compile/runtime allowlist to read-only inspection and browser OAuth device login only:
+  - Subprocess calls to `okx` (`okx_cli_proc_win32.cpp` / `okx_cli_win32.cpp`) are restricted by a compile/runtime allowlist to read-only inspection and browser OAuth device login only:
     - `auth status --json`
     - `auth login --manual --site <global|eea|us|tr>`
     - `account balance-all --json`

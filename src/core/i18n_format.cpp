@@ -7,11 +7,13 @@ namespace Trade::I18n
     // =========================================================================
     void FormatKpiEquitySub(SChar* out, u32 cap, UiLang lang, const SChar* ledgerName, f64 initUsdt, f64 deltaPct)
     {
-        const SChar* sign = deltaPct >= 0.0 ? S("+") : S("");
+        const f64 cleanInit = std::isfinite(initUsdt) ? initUsdt : 0.0;
+        const f64 cleanPct = (std::isfinite(deltaPct) && std::fabs(deltaPct) >= 0.005) ? deltaPct : 0.0;
+        const SChar* sign = cleanPct >= 0.0 ? S("+") : S("");
         if (IsZh(lang))
-            SStr_Format(out, cap, S("%s  //  初始 %.0f (%s%.2f%%)"), ledgerName, initUsdt, sign, deltaPct);
+            SStr_Format(out, cap, S("%s  //  初始 %.0f (%s%.2f%%)"), ledgerName, cleanInit, sign, cleanPct);
         else
-            SStr_Format(out, cap, S("%s  //  INIT %.0f (%s%.2f%%)"), ledgerName, initUsdt, sign, deltaPct);
+            SStr_Format(out, cap, S("%s  //  INIT %.0f (%s%.2f%%)"), ledgerName, cleanInit, sign, cleanPct);
     }
 
     void FormatKpiCashSub(SChar* out, u32 cap, UiLang lang, f64 utilPct, u32 openOrderCount)
@@ -149,13 +151,18 @@ namespace Trade::I18n
     void FormatRealPositionRow(SChar* out, u32 cap, UiLang lang, const SChar* instId, PosSide side, f64 leverage, f64 qty, f64 avgEntry,
                                f64 markPx)
     {
+        SChar qtyBuf[32], entryBuf[32], markBuf[32];
+        FormatQty(qtyBuf, 32, qty);
+        FormatPrice(entryBuf, 32, avgEntry, 0.0);
+        FormatPrice(markBuf, 32, markPx, 0.0);
+        const f64 cleanLev = std::isfinite(leverage) ? leverage : 1.0;
         const SChar* dir = PosDirLabel(lang, InstType::Swap, side == PosSide::Long);
         if (IsZh(lang))
-            SStr_Format(out, cap, S("[实盘永续]  %s  %s %.0fx   数量 %.4f   均价 %.2f   标记 %.2f"), instId, dir, leverage, qty, avgEntry,
-                        markPx);
+            SStr_Format(out, cap, S("[实盘永续]  %s  %s %.0fx   数量 %s   均价 %s   标记 %s"), instId, dir, cleanLev, qtyBuf, entryBuf,
+                        markBuf);
         else
-            SStr_Format(out, cap, S("[REAL SWAP]  %s  %s %.0fx   QTY %.4f   AVG %.2f   MARK %.2f"), instId, dir, leverage, qty, avgEntry,
-                        markPx);
+            SStr_Format(out, cap, S("[REAL SWAP]  %s  %s %.0fx   QTY %s   AVG %s   MARK %s"), instId, dir, cleanLev, qtyBuf, entryBuf,
+                        markBuf);
     }
 
     // =========================================================================
@@ -230,7 +237,14 @@ namespace Trade::I18n
 
     void FormatCompactAmount(SChar* out, u32 cap, f64 val)
     {
-        const f64 av = val < 0.0 ? -val : val;
+        if (!out || cap == 0) return;
+        if (!std::isfinite(val))
+        {
+            SStr_Copy(out, cap, S("--"));
+            return;
+        }
+        const f64 av = std::fabs(val);
+        if (av < 0.005) val = 0.0;
         if (av >= 1000000000.0)
             SStr_Format(out, cap, S("%.2fB"), val / 1000000000.0);
         else if (av >= 1000000.0)
@@ -243,7 +257,14 @@ namespace Trade::I18n
 
     void FormatCompactUsd(SChar* out, u32 cap, f64 usd)
     {
-        const f64 av = usd < 0.0 ? -usd : usd;
+        if (!out || cap == 0) return;
+        if (!std::isfinite(usd))
+        {
+            SStr_Copy(out, cap, S("--"));
+            return;
+        }
+        const f64 av = std::fabs(usd);
+        if (av < 0.005) usd = 0.0;
         if (av >= 1000000000.0)
             SStr_Format(out, cap, S("$%.2fB"), usd / 1000000000.0);
         else if (av >= 1000000.0)
@@ -257,6 +278,11 @@ namespace Trade::I18n
     void FormatFundingRateAndCountdown(SChar* out, u32 cap, f64 fundingRate, u64 nextFundingMs, u64 nowMs)
     {
         if (!out || cap == 0) return;
+        if (!std::isfinite(fundingRate))
+        {
+            SStr_Copy(out, cap, S("--"));
+            return;
+        }
 
         constexpr u64 c_minValidEpochMs = 1000000000000ull; // 2001-09-09 UTC (rejects relative uptime ms)
         constexpr u64 c_maxCountdownSec = 99ull * 3600ull + 59ull * 60ull + 59ull;
@@ -280,11 +306,11 @@ namespace Trade::I18n
         SStr_Format(out, cap, S("%s%.4f%%"), sign, pct);
     }
 
-    void FormatChartDraftHandle(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType, const SChar* pxStr)
+    void FormatChartDraftHandle(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType, const SChar* pxStr, InstType instType)
     {
         if (IsZh(lang))
         {
-            const SChar* dir = side == OrderSide::Buy ? S("做多") : S("做空");
+            const SChar* dir = (instType == InstType::Spot) ? SideLabel(lang, side) : (side == OrderSide::Buy ? S("做多") : S("做空"));
             SStr_Format(out, cap, S("[⇅ %s%s @ %s]"), OrdTypeFull(lang, ordType), dir, pxStr);
         }
         else

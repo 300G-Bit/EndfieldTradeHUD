@@ -76,6 +76,7 @@ namespace Trade::I18nDetail
         const SChar* OrdTypeLimitFull;
         const SChar* OrderSourceTpSl;
         const SChar* OrderSourceManual;
+        const SChar* OrderSourceLiq;
         const SChar* MktCloseBtn;
         const SChar* CancelOrderBtn;
 
@@ -142,6 +143,8 @@ namespace Trade::I18nDetail
         const SChar* SettingsShowRightRailDesc;
         const SChar* SettingsConfirmBandChk;
         const SChar* SettingsConfirmBandDesc;
+        const SChar* SettingsChartConfirmBandChk;
+        const SChar* SettingsChartConfirmBandDesc;
         const SChar* SettingsSimCapitalLabel;
         const SChar* SettingsSimApplyBtn;
         const SChar* SettingsSimHint;

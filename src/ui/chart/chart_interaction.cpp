@@ -2,6 +2,59 @@
 
 namespace Trade::Charts::Internal
 {
+    namespace
+    {
+        f64 ClampDirectionalTpSlPrice(f64 rawPx, f64 refPx, f64 tickSize, bool isLong, bool isTakeProfit)
+        {
+            const f64 tick = tickSize > 0.0 ? tickSize : 1e-8;
+            const f64 snapped = MaxF(tick, SnapPriceToTick(rawPx, tick));
+            if (refPx <= 0.0) return snapped;
+
+            const f64 aboveMin = MaxF(tick, SnapPriceToTick(refPx + tick, tick));
+            const f64 belowMax = MaxF(tick, SnapPriceToTick(MaxF(tick, refPx - tick), tick));
+            const bool requireAbove = (isLong == isTakeProfit);
+            return requireAbove ? MaxF(aboveMin, snapped) : MinF(belowMax, snapped);
+        }
+
+        f64 ClampDraggedLinePrice(const EngineState* eng, const ViewState* vs, const InstrumentSpec& spec, LineDragKind kind, u64 targetId,
+                                  f64 rawPx, bool* outValid)
+        {
+            const f64 tick = spec.TickSize > 0.0 ? spec.TickSize : 1e-8;
+            const f64 snapped = MaxF(tick, SnapPriceToTick(rawPx, tick));
+            if (outValid) *outValid = true;
+
+            if (kind == LineDragKind::DraftEntry || kind == LineDragKind::OpenOrderLimit) return snapped;
+
+            if (kind == LineDragKind::DraftTp || kind == LineDragKind::DraftSl)
+            {
+                if (!vs->Draft.Active || (spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell))
+                {
+                    if (outValid) *outValid = false;
+                    return 0.0;
+                }
+                const f64 entryPx = (vs->Draft.Type == OrderType::Market || vs->Draft.Price <= 0.0) ? spec.LastPrice : vs->Draft.Price;
+                const bool isLong = (vs->Draft.Side == OrderSide::Buy);
+                return ClampDirectionalTpSlPrice(snapped, entryPx, tick, isLong, kind == LineDragKind::DraftTp);
+            }
+
+            if (kind == LineDragKind::PositionTp || kind == LineDragKind::PositionSl)
+            {
+                const PaperLedger& ledger = ActiveLedger(eng);
+                for (u32 i = 0; i < ledger.PositionCount; i++)
+                {
+                    const PaperPosition& p = ledger.Positions[i];
+                    if (p.Id != targetId) continue;
+                    const bool isLong = (p.Type == InstType::Spot || p.Side == PosSide::Long);
+                    const f64 refPx = spec.LastPrice > 0.0 ? spec.LastPrice : p.AvgEntry;
+                    return ClampDirectionalTpSlPrice(snapped, refPx, tick, isLong, kind == LineDragKind::PositionTp);
+                }
+            }
+
+            if (outValid) *outValid = false;
+            return 0.0;
+        }
+    } // namespace
+
     UI::Cursor ResolveCanvasCursor(const EngineState* eng, const ViewState* vs, u32 instIdx, Point32 mouse)
     {
         const ChartRuntimeState& rt = RuntimeState();
@@ -13,7 +66,7 @@ namespace Trade::Charts::Internal
         bool hoverInlineBtn = false;
         if (rt.CanvasMouseOver && rt.InlineHits.InstIdx == instIdx)
         {
-            for (u32 i = 0; i < rt.InlineHits.Count; i++)
+            for (i32 i = (i32)rt.InlineHits.Count - 1; i >= 0; i--)
             {
                 if (PointInRect32(mouse, rt.InlineHits.Items[i].Rect))
                 {
@@ -29,7 +82,7 @@ namespace Trade::Charts::Internal
 
         const bool hoverDraggableLine =
             !hoverInlineBtn && pointerInKnownPrice &&
-            FindNearestDraggablePriceLine(eng, vs, instIdx, knownPlotTop, knownPriceH, mouse.Y, nullptr, nullptr, nullptr);
+            FindNearestDraggablePriceLine(eng, vs, instIdx, knownPlotTop, knownPriceH, mouse, nullptr, nullptr, nullptr);
 
         UI::Cursor desiredCursor = UI::Cursor::Arrow;
         if (rt.LineDrag.Kind != LineDragKind::None || hoverDraggableLine)
@@ -72,17 +125,18 @@ namespace Trade::Charts::Internal
             OpenChartOrderAtPrice(eng, vs, targetPx);
         }
 
-        // Left-Press Hit Testing: Inline [x]/[+TP]/[+SL] Chips -> Draggable Horizontal Price Lines
+        // Left-Press Hit Testing: Inline [x]/[+TP]/[+SL] Chips (reverse painter order) -> Draggable Horizontal Price Lines & Pills
         if (canvasRes.MousePressed(::Input::PointerButton::Left))
         {
             bool handledInline = false;
             if (rt.InlineHits.InstIdx == instIdx)
             {
-                for (u32 i = 0; i < rt.InlineHits.Count; i++)
+                for (i32 i = (i32)rt.InlineHits.Count - 1; i >= 0; i--)
                 {
                     const InlineBtnHit& hit = rt.InlineHits.Items[i];
                     if (!PointInRect32(mouse, hit.Rect)) continue;
 
+                    const bool isSpotSellDraft = (spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
                     if (hit.Action == InlineBtnAction::DismissDraft)
                         DismissChartOrder(vs);
                     else if (hit.Action == InlineBtnAction::ClearDraftTp)
@@ -95,18 +149,20 @@ namespace Trade::Charts::Internal
                         vs->Draft.SlPrice = 0.0;
                         vs->Draft.Revision++;
                     }
-                    else if (hit.Action == InlineBtnAction::SpawnDraftTp && vs->Draft.Active)
+                    else if (hit.Action == InlineBtnAction::SpawnDraftTp && vs->Draft.Active && !isSpotSellDraft)
                     {
                         const f64 base = vs->Draft.Type == OrderType::Market ? spec.LastPrice : vs->Draft.Price;
                         const f64 mult = vs->Draft.Side == OrderSide::Buy ? 1.015 : 0.985;
-                        vs->Draft.TpPrice = MaxF(spec.TickSize, SnapPriceToTick(base * mult, spec.TickSize));
+                        vs->Draft.TpPrice =
+                            ClampDirectionalTpSlPrice(base * mult, base, spec.TickSize, vs->Draft.Side == OrderSide::Buy, true);
                         vs->Draft.Revision++;
                     }
-                    else if (hit.Action == InlineBtnAction::SpawnDraftSl && vs->Draft.Active)
+                    else if (hit.Action == InlineBtnAction::SpawnDraftSl && vs->Draft.Active && !isSpotSellDraft)
                     {
                         const f64 base = vs->Draft.Type == OrderType::Market ? spec.LastPrice : vs->Draft.Price;
                         const f64 mult = vs->Draft.Side == OrderSide::Buy ? 0.990 : 1.010;
-                        vs->Draft.SlPrice = MaxF(spec.TickSize, SnapPriceToTick(base * mult, spec.TickSize));
+                        vs->Draft.SlPrice =
+                            ClampDirectionalTpSlPrice(base * mult, base, spec.TickSize, vs->Draft.Side == OrderSide::Buy, false);
                         vs->Draft.Revision++;
                     }
                     else if (hit.Action == InlineBtnAction::CancelOpenOrder)
@@ -126,7 +182,7 @@ namespace Trade::Charts::Internal
                 LineDragKind pickKind = LineDragKind::None;
                 u64 pickId = 0;
                 f64 pickPx = 0.0;
-                if (FindNearestDraggablePriceLine(eng, vs, instIdx, plotTop, priceH, mouse.Y, &pickKind, &pickId, &pickPx))
+                if (FindNearestDraggablePriceLine(eng, vs, instIdx, plotTop, priceH, mouse, &pickKind, &pickId, &pickPx))
                 {
                     rt.LineDrag.Kind = pickKind;
                     rt.LineDrag.InstIdx = instIdx;
@@ -146,7 +202,14 @@ namespace Trade::Charts::Internal
             {
                 UI::CancelDrag(canvas.ID);
                 const i32 clampedY = ClampI32(mouse.Y, plotTop + 2, plotTop + priceH - 2);
-                const f64 newPx = mouseYToSnappedPrice(clampedY);
+                const f64 rawPx = mouseYToSnappedPrice(clampedY);
+                bool validDrag = false;
+                const f64 newPx = ClampDraggedLinePrice(eng, vs, spec, rt.LineDrag.Kind, rt.LineDrag.TargetId, rawPx, &validDrag);
+                if (!validDrag)
+                {
+                    rt.LineDrag = {};
+                    return;
+                }
                 const f64 tickEps = MaxF(1e-12, spec.TickSize * 0.25);
 
                 if (rt.LineDrag.Kind == LineDragKind::DraftEntry && vs->Draft.Active)
@@ -154,6 +217,15 @@ namespace Trade::Charts::Internal
                     if (fabs(newPx - vs->Draft.Price) > tickEps)
                     {
                         vs->Draft.Price = newPx;
+                        const bool isSpotSellDraft = (spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
+                        if (!isSpotSellDraft)
+                        {
+                            const bool isBuy = (vs->Draft.Side == OrderSide::Buy);
+                            if (vs->Draft.TpPrice > 0.0)
+                                vs->Draft.TpPrice = ClampDirectionalTpSlPrice(vs->Draft.TpPrice, newPx, spec.TickSize, isBuy, true);
+                            if (vs->Draft.SlPrice > 0.0)
+                                vs->Draft.SlPrice = ClampDirectionalTpSlPrice(vs->Draft.SlPrice, newPx, spec.TickSize, isBuy, false);
+                        }
                         vs->Draft.Revision++;
                     }
                 }
@@ -190,41 +262,43 @@ namespace Trade::Charts::Internal
                     const f64 halfTick = MaxF(1e-12, spec.TickSize * 0.45);
                     const u64 nowSec = UI::GetFrameTimeUs() / 1000000ull;
 
-                    if (rt.LineDrag.Kind == LineDragKind::OpenOrderLimit)
+                    bool validCommit = false;
+                    const f64 commitPx =
+                        ClampDraggedLinePrice(eng, vs, spec, rt.LineDrag.Kind, rt.LineDrag.TargetId, rt.LineDrag.PreviewPx, &validCommit);
+
+                    if (validCommit && rt.LineDrag.Kind == LineDragKind::OpenOrderLimit)
                     {
                         for (u32 i = 0; i < ledger.OpenOrderCount; i++)
                         {
                             const PaperOrder& o = ledger.OpenOrders[i];
                             if (o.OrderId == rt.LineDrag.TargetId && o.Status == OrderStatus::Open)
                             {
-                                if (fabs(rt.LineDrag.PreviewPx - o.Price) > halfTick)
-                                    AmendSimOrder(eng, o.OrderId, rt.LineDrag.PreviewPx, o.TpPrice, o.SlPrice, nowSec);
+                                if (fabs(commitPx - o.Price) > halfTick)
+                                    AmendSimOrder(eng, o.OrderId, commitPx, o.TpPrice, o.SlPrice, nowSec);
                                 break;
                             }
                         }
                     }
-                    else if (rt.LineDrag.Kind == LineDragKind::PositionTp)
+                    else if (validCommit && rt.LineDrag.Kind == LineDragKind::PositionTp)
                     {
                         for (u32 i = 0; i < ledger.PositionCount; i++)
                         {
                             const PaperPosition& p = ledger.Positions[i];
                             if (p.Id == rt.LineDrag.TargetId)
                             {
-                                if (fabs(rt.LineDrag.PreviewPx - p.TpPrice) > halfTick)
-                                    UpdatePositionTpSl(eng, p.Id, rt.LineDrag.PreviewPx, p.SlPrice);
+                                if (fabs(commitPx - p.TpPrice) > halfTick) UpdatePositionTpSl(eng, p.Id, commitPx, p.SlPrice);
                                 break;
                             }
                         }
                     }
-                    else if (rt.LineDrag.Kind == LineDragKind::PositionSl)
+                    else if (validCommit && rt.LineDrag.Kind == LineDragKind::PositionSl)
                     {
                         for (u32 i = 0; i < ledger.PositionCount; i++)
                         {
                             const PaperPosition& p = ledger.Positions[i];
                             if (p.Id == rt.LineDrag.TargetId)
                             {
-                                if (fabs(rt.LineDrag.PreviewPx - p.SlPrice) > halfTick)
-                                    UpdatePositionTpSl(eng, p.Id, p.TpPrice, rt.LineDrag.PreviewPx);
+                                if (fabs(commitPx - p.SlPrice) > halfTick) UpdatePositionTpSl(eng, p.Id, p.TpPrice, commitPx);
                                 break;
                             }
                         }
@@ -257,7 +331,7 @@ namespace Trade::Charts
             vs->VisibleBarsF = vs->TargetVisibleBarsF;
             vs->PanBarsF = vs->TargetPanBarsF;
         }
-        else
+        else if (fabsf(vs->VisibleBarsF - vs->TargetVisibleBarsF) > 0.004f || fabsf(vs->PanBarsF - vs->TargetPanBarsF) > 0.004f)
         {
             UI::RequestNextFrame(UI::FrameReason::Animation);
         }
@@ -278,7 +352,7 @@ namespace Trade::Charts
             vs->VisibleBarsF = 64.0f;
             vs->PanBarsF = 0.0f;
         }
-        else
+        else if (fabsf(vs->VisibleBarsF - 64.0f) > 0.004f || fabsf(vs->PanBarsF) > 0.004f)
         {
             UI::RequestNextFrame(UI::FrameReason::Animation);
         }

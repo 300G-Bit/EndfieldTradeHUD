@@ -165,7 +165,7 @@ namespace Trade::Panels
             }
             SettingsDetail::EndSettingRowCard();
 
-            // 4. Confirm Band Toggle Card
+            // 4. Confirm Band Toggle Card (Right-Side Ticket)
             SettingsDetail::BeginSettingRowCard(S("card_confirm"), Icons::Id::Shield, I18n::SettingsConfirmBandChk(lang),
                                                 I18n::SettingsConfirmBandDesc(lang));
             {
@@ -174,6 +174,20 @@ namespace Trade::Panels
                         .Toggled)
                 {
                     state->Engine.Prefs.UseConfirmBand = !state->Engine.Prefs.UseConfirmBand;
+                    Trade::SaveEngineState(&state->Engine);
+                }
+            }
+            SettingsDetail::EndSettingRowCard();
+
+            // 5. Floating Chart Quick-Order Confirm Band Toggle Card
+            SettingsDetail::BeginSettingRowCard(S("card_chart_confirm"), Icons::Id::Shield, I18n::SettingsChartConfirmBandChk(lang),
+                                                I18n::SettingsChartConfirmBandDesc(lang));
+            {
+                if (UI::Toggle::Build(S("chk_set_chart_confirm_band"), state->Engine.Prefs.UseChartOrderConfirm,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                        .Toggled)
+                {
+                    state->Engine.Prefs.UseChartOrderConfirm = !state->Engine.Prefs.UseChartOrderConfirm;
                     Trade::SaveEngineState(&state->Engine);
                 }
             }
@@ -268,10 +282,17 @@ namespace Trade::Panels
                                      .FontFamily(Endfield::FontForText(applyTxt, false))
                                      .FontColor(Endfield::Tokens::NearBlack));
                     }
-                    if (UI::Button::End().Activated())
+                    const UI::ElementResult applyRes = UI::Button::End();
+                    if (applyRes.MousePressed(::Input::PointerButton::Left))
+                    {
+                        UI::ClearKeyboardFocus();
+                    }
+                    if (applyRes.Activated())
                     {
                         state->Engine.Mode = Trade::TradingMode::Sim;
                         Trade::ResetSimLedger(&state->Engine, state->SimCapitalDraft, NowSeconds());
+                        state->SimCapitalDraft = state->Engine.Prefs.SimInitialUsdt;
+                        ResetNumberFieldState(state->SimCapitalField);
                     }
                 }
                 UI::EndContainer();
@@ -289,16 +310,31 @@ namespace Trade::Panels
                                  .FontColor(Endfield::SteelText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                     if (BuildToolbarPill(S("btn_cap_10k"), S("10,000"), fabs(state->SimCapitalDraft - 10000.0) < 0.5, false, 26, 11, 11))
+                    {
                         state->SimCapitalDraft = 10000.0;
+                        ResetNumberFieldState(state->SimCapitalField);
+                    }
                     if (BuildToolbarPill(S("btn_cap_50k"), S("50,000"), fabs(state->SimCapitalDraft - 50000.0) < 0.5, false, 26, 11, 11))
+                    {
                         state->SimCapitalDraft = 50000.0;
+                        ResetNumberFieldState(state->SimCapitalField);
+                    }
                     if (BuildToolbarPill(S("btn_cap_100k"), S("100,000"), fabs(state->SimCapitalDraft - 100000.0) < 0.5, false, 26, 11, 11))
+                    {
                         state->SimCapitalDraft = 100000.0;
+                        ResetNumberFieldState(state->SimCapitalField);
+                    }
                     if (BuildToolbarPill(S("btn_cap_500k"), S("500,000"), fabs(state->SimCapitalDraft - 500000.0) < 0.5, false, 26, 11, 11))
+                    {
                         state->SimCapitalDraft = 500000.0;
+                        ResetNumberFieldState(state->SimCapitalField);
+                    }
                     if (BuildToolbarPill(S("btn_cap_1m"), S("1,000,000"), fabs(state->SimCapitalDraft - 1000000.0) < 0.5, false, 26, 11,
                                          11))
+                    {
                         state->SimCapitalDraft = 1000000.0;
+                        ResetNumberFieldState(state->SimCapitalField);
+                    }
                 }
                 UI::EndContainer();
             }
@@ -334,6 +370,8 @@ namespace Trade::Panels
                         .Toggled)
                 {
                     state->ChartView.ShowPositionLines = !state->ChartView.ShowPositionLines;
+                    state->Engine.Prefs.ShowPositionLines = state->ChartView.ShowPositionLines;
+                    Trade::SaveEngineState(&state->Engine);
                 }
             }
             SettingsDetail::EndSettingRowCard();
@@ -346,6 +384,8 @@ namespace Trade::Panels
                         .Toggled)
                 {
                     state->ChartView.ShowCrosshair = !state->ChartView.ShowCrosshair;
+                    state->Engine.Prefs.ShowCrosshair = state->ChartView.ShowCrosshair;
+                    Trade::SaveEngineState(&state->Engine);
                 }
             }
             SettingsDetail::EndSettingRowCard();
@@ -364,6 +404,8 @@ namespace Trade::Panels
                                              12, 11))
                         {
                             state->ChartView.Mode = mv;
+                            state->Engine.Prefs.PrimaryChartMode = (u8)mv;
+                            Trade::SaveEngineState(&state->Engine);
                         }
                     }
                 }

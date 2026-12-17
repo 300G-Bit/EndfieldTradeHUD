@@ -36,6 +36,12 @@ namespace Trade::Panels
     {
         if (!state->Engine.Confirm.Active) return;
 
+        if (state->Engine.Mode == Trade::TradingMode::Live)
+        {
+            state->Engine.Confirm.Active = false;
+            return;
+        }
+
         if (UI::CancelPressed())
         {
             state->Engine.Confirm.Active = false;
@@ -44,6 +50,9 @@ namespace Trade::Panels
 
         const Trade::UiLang lang = state->Engine.Language;
         const Trade::PendingConfirmOrder c = state->Engine.Confirm;
+        bool cancelActivated = false;
+        bool acceptActivated = false;
+        UI::ElementID bandId = {};
 
         UI::BeginFloatingLayer(UI::Layer::Modal);
         UI::BeginContainer(S("confirm_scrim"), UI::ElementOptions{}
@@ -53,17 +62,26 @@ namespace Trade::Panels
                                                    .Height(UI::SizeFill())
                                                    .JustifyContent(UI::JustifyContent::Center)
                                                    .AlignItems(UI::AlignItems::Center)
+                                                   .Hoverable()
+                                                   .Clickable()
+                                                   .SuppressInteractionOverlays()
                                                    .BackgroundColor(Color(0, 0, 0, 155)));
         {
-            UI::BeginContainer(S("confirm_band"), UI::ElementOptions{}
-                                                      .Width(UI::SizeFill())
-                                                      .Padding(UI::Padding(18, 48))
-                                                      .Row()
-                                                      .AlignItems(UI::AlignItems::Center)
-                                                      .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                      .Gap(24)
-                                                      .PixelSnapping(false)
-                                                      .RenderBackground(Endfield::RenderConfirmBandBg));
+            UI::Element& bandEl = UI::BeginContainer(S("confirm_band"), UI::ElementOptions{}
+                                                                            .Width(UI::SizeFill())
+                                                                            .Padding(UI::Padding(18, 48))
+                                                                            .Row()
+                                                                            .AlignItems(UI::AlignItems::Center)
+                                                                            .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                            .Gap(24)
+                                                                            .Hoverable()
+                                                                            .Clickable()
+                                                                            .FocusScope(true)
+                                                                            .PixelSnapping(false)
+                                                                            .SuppressInteractionOverlays()
+                                                                            .RenderBackground(Endfield::RenderConfirmBandBg));
+            bandId = bandEl.ID;
+            UI::PushFocusScope(bandId, true);
             {
                 UI::BeginContainer(S("cb_text"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(4));
                 {
@@ -76,9 +94,11 @@ namespace Trade::Panels
                                  .FontFamily(Endfield::FontForText(title, false))
                                  .FontColor(Endfield::Tokens::Yellow));
 
-                    SChar qStr[24], pStr[24], desc[256];
+                    const i32 cInstIdx = Trade::FindInstrumentIndex(&state->Engine, c.InstId);
+                    const f64 cTick = (cInstIdx >= 0) ? state->Engine.Instruments[(u32)cInstIdx].TickSize : 0.0;
+                    SChar qStr[24], pStr[28], desc[256];
                     Trade::FormatQty(qStr, 24, c.Quantity);
-                    Trade::FormatPrice(pStr, 24, c.Price);
+                    Trade::FormatPrice(pStr, 28, c.Price, cTick);
                     I18n::FormatConfirmDesc(desc, 256, lang, c.Side, c.OrdType, qStr, pStr, c.Leverage, c.EstMargin, c.EstFee);
                     UI::Text(S("d"), FrameText(desc),
                              UI::TextOptions{}
@@ -96,26 +116,57 @@ namespace Trade::Panels
                                           UI::Button::Options{}.Secondary())
                             .Activated())
                     {
-                        state->Engine.Confirm.Active = false;
+                        cancelActivated = true;
                     }
                     if (UI::Button::Build(S("btn_confirm_accept"), FrameText(I18n::ConfirmAcceptBtn(lang)), UI::Button::Options{}.Primary())
                             .Activated())
                     {
-                        state->Engine.Confirm.Active = false;
-                        const i32 idx = Trade::FindInstrumentIndex(&state->Engine, c.InstId);
-                        if (idx >= 0)
-                        {
-                            Trade::ExecuteOrderNow(&state->Engine, (u32)idx, c.Side, c.OrdType, c.Price, c.Quantity, c.Leverage, c.TpPrice,
-                                                   c.SlPrice, c.ReduceOnly, c.Source, NowSeconds());
-                        }
+                        acceptActivated = true;
                     }
                 }
                 UI::EndContainer();
             }
-            UI::EndContainer();
+            const UI::ElementResult bandRes = UI::EndContainer();
+            (void)bandRes;
         }
-        UI::EndContainer();
+        const UI::ElementResult scrimRes = UI::EndContainer();
         UI::EndFloatingLayer();
+
+        if (!cancelActivated && !acceptActivated)
+        {
+            constexpr u16 c_blockMods = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
+            for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
+            {
+                if (evt->Kind == UI::EventKind::Key && evt->KeyPhase == ::Input::KeyPhase::Press && (evt->Modifiers & c_blockMods) == 0 &&
+                    (evt->Key == ::Input::Keys::Enter || evt->Key == ::Input::Key::FromCode(::Input::KeyCode::NumpadEnter)))
+                {
+                    UI::ConsumeEvent(evt);
+                    acceptActivated = true;
+                    break;
+                }
+            }
+            if (!acceptActivated && scrimRes.Activated())
+            {
+                cancelActivated = true;
+            }
+        }
+
+        if (cancelActivated)
+        {
+            state->Engine.Confirm.Active = false;
+            if (bandId.IsValid()) UI::PopFocusScope(bandId);
+        }
+        else if (acceptActivated)
+        {
+            state->Engine.Confirm.Active = false;
+            if (bandId.IsValid()) UI::PopFocusScope(bandId);
+            const i32 idx = Trade::FindInstrumentIndex(&state->Engine, c.InstId);
+            if (idx >= 0)
+            {
+                Trade::ExecuteOrderNow(&state->Engine, (u32)idx, c.Side, c.OrdType, c.Price, c.Quantity, c.Leverage, c.TpPrice, c.SlPrice,
+                                       c.ReduceOnly, c.Source, NowSeconds());
+            }
+        }
     }
 
     void BuildToastHost(AppState* state)

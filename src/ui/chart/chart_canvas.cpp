@@ -138,6 +138,7 @@ namespace Trade::Charts
             DismissChartOrder(vs);
             rt.LineDrag = {};
             rt.InlineHits = {};
+            rt.LineHits = {};
 
             vs->TargetVisibleBarsF = Internal::ClampF32((f32)vs->VisibleBars, minVisF, maxVisF);
             vs->VisibleBarsF = vs->TargetVisibleBarsF;
@@ -188,7 +189,7 @@ namespace Trade::Charts
                                                       .HideScrollbar(true)
                                                       .Hoverable()
                                                       .Clickable()
-                                                      .Draggable()
+                                                      .Draggable(UI::DragMode::Threshold)
                                                       .SuppressInteractionOverlays()
                                                       .TouchAction(UI::TouchAction::None)
                                                       .PixelSnapping(false)

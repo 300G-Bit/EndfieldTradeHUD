@@ -34,7 +34,104 @@ namespace Trade::Panels
         if (lot >= 0.1) return 1;
         if (lot >= 0.01) return 2;
         if (lot >= 0.001) return 3;
-        return 4;
+        if (lot >= 0.0001) return 4;
+        if (lot >= 0.00001) return 5;
+        return 6;
+    }
+
+    f64 EffectiveNumberFieldStep(f64 rawStep, u8 decimals)
+    {
+        f64 minRepresentable = 1.0;
+        for (u8 d = 0; d < decimals && d < 6; d++)
+        {
+            minRepresentable *= 0.1;
+        }
+        if (!std::isfinite(rawStep) || rawStep <= 0.0) return minRepresentable;
+        return rawStep < minRepresentable ? minRepresentable : rawStep;
+    }
+
+    void ResetNumberFieldState(UI::NumberField::State*& fieldState)
+    {
+        if (!fieldState) return;
+        if (UI::NumberField::IsFocused(fieldState)) UI::ClearKeyboardFocus();
+        UI::NumberField::ReleaseState(fieldState);
+        fieldState = UI::NumberField::MakeState();
+    }
+
+    void ResetTicketFields(AppState* state)
+    {
+        if (!state) return;
+        ResetNumberFieldState(state->PriceField);
+        ResetNumberFieldState(state->QtyField);
+        ResetNumberFieldState(state->TpField);
+        ResetNumberFieldState(state->SlField);
+    }
+
+    void ResetChartOrderFields(AppState* state)
+    {
+        if (!state) return;
+        ResetNumberFieldState(state->ChartPriceField);
+        ResetNumberFieldState(state->ChartQtyField);
+        ResetNumberFieldState(state->ChartTpField);
+        ResetNumberFieldState(state->ChartSlField);
+    }
+
+    void ClearApiCredentialInputs(AppState* state)
+    {
+        if (!state) return;
+        if (state->ApiKeyInput) UI::TextInput::Clear(state->ApiKeyInput);
+        if (state->ApiSecretInput) UI::TextInput::Clear(state->ApiSecretInput);
+        if (state->ApiPassphraseInput) UI::TextInput::Clear(state->ApiPassphraseInput);
+    }
+
+    bool IsTpPriceInvalid(Trade::InstType instType, Trade::OrderSide side, f64 refPrice, f64 tpPrice)
+    {
+        if (!std::isfinite(tpPrice) || tpPrice < 0.0) return true;
+        if (tpPrice <= 0.0) return false;
+        if (instType == Trade::InstType::Spot && side == Trade::OrderSide::Sell) return true;
+        if (!std::isfinite(refPrice) || refPrice <= 0.0) return false;
+        return (side == Trade::OrderSide::Buy) ? (tpPrice <= refPrice) : (tpPrice >= refPrice);
+    }
+
+    bool IsSlPriceInvalid(Trade::InstType instType, Trade::OrderSide side, f64 refPrice, f64 slPrice)
+    {
+        if (!std::isfinite(slPrice) || slPrice < 0.0) return true;
+        if (slPrice <= 0.0) return false;
+        if (instType == Trade::InstType::Spot && side == Trade::OrderSide::Sell) return true;
+        if (!std::isfinite(refPrice) || refPrice <= 0.0) return false;
+        return (side == Trade::OrderSide::Buy) ? (slPrice >= refPrice) : (slPrice <= refPrice);
+    }
+
+    void AdjustTpSlForSideChange(const Trade::InstrumentSpec& spec, Trade::OrderSide oldSide, Trade::OrderSide newSide, f64 refPrice,
+                                 f64* ioTpPrice, f64* ioSlPrice)
+    {
+        if (!ioTpPrice || !ioSlPrice || oldSide == newSide) return;
+        if (spec.Type == Trade::InstType::Spot && newSide == Trade::OrderSide::Sell)
+        {
+            *ioTpPrice = 0.0;
+            *ioSlPrice = 0.0;
+            return;
+        }
+        if (!std::isfinite(refPrice) || refPrice <= 0.0)
+        {
+            *ioTpPrice = 0.0;
+            *ioSlPrice = 0.0;
+            return;
+        }
+
+        const f64 minPx = spec.TickSize > 0.0 ? spec.TickSize : 1e-8;
+        if (*ioTpPrice > 0.0 && IsTpPriceInvalid(spec.Type, newSide, refPrice, *ioTpPrice))
+        {
+            const f64 dist = fabs(*ioTpPrice - refPrice);
+            const f64 mirrored = (newSide == Trade::OrderSide::Buy) ? (refPrice + dist) : (refPrice - dist);
+            *ioTpPrice = (mirrored > minPx) ? Trade::SnapPriceToTick(mirrored, spec.TickSize) : 0.0;
+        }
+        if (*ioSlPrice > 0.0 && IsSlPriceInvalid(spec.Type, newSide, refPrice, *ioSlPrice))
+        {
+            const f64 dist = fabs(*ioSlPrice - refPrice);
+            const f64 mirrored = (newSide == Trade::OrderSide::Buy) ? (refPrice - dist) : (refPrice + dist);
+            *ioSlPrice = (mirrored > minPx) ? Trade::SnapPriceToTick(mirrored, spec.TickSize) : 0.0;
+        }
     }
 
     bool ContainsSubstringIgnoreCase(const SChar* haystack, const SChar* needle)
@@ -56,6 +153,213 @@ namespace Trade::Panels
             if (needle[j] == u'\0') return true;
         }
         return false;
+    }
+
+    namespace
+    {
+        bool StartsWithIgnoreCaseAscii(const SChar* text, const SChar* prefix)
+        {
+            if (!prefix || prefix[0] == u'\0') return true;
+            if (!text) return false;
+            for (u32 i = 0; prefix[i] != u'\0'; i++)
+            {
+                u32 tc = (u32)text[i];
+                u32 pc = (u32)prefix[i];
+                if (tc == 0) return false;
+                if (tc >= u'A' && tc <= u'Z') tc += (u'a' - u'A');
+                if (pc >= u'A' && pc <= u'Z') pc += (u'a' - u'A');
+                if (tc != pc) return false;
+            }
+            return true;
+        }
+
+        bool ContainsNonAscii(const SChar* text)
+        {
+            if (!text) return false;
+            for (u32 i = 0; text[i] != u'\0'; i++)
+            {
+                if ((u32)text[i] >= 0x80u) return true;
+            }
+            return false;
+        }
+
+        bool IsUsStockCategoryShortcut(const SChar* q)
+        {
+            if (!q || !q[0]) return false;
+            if (ContainsSubstringIgnoreCase(q, S("美股"))) return true;
+            return SStr_CompareIgnoreCaseAscii(q, S("us")) == 0 || SStr_CompareIgnoreCaseAscii(q, S("stock")) == 0 ||
+                   SStr_CompareIgnoreCaseAscii(q, S("stocks")) == 0 || SStr_CompareIgnoreCaseAscii(q, S("us stock")) == 0 ||
+                   SStr_CompareIgnoreCaseAscii(q, S("us stocks")) == 0 || SStr_CompareIgnoreCaseAscii(q, S("usstock")) == 0;
+        }
+
+        bool IsMetalsCategoryShortcut(const SChar* q)
+        {
+            if (!q || !q[0]) return false;
+            if (ContainsSubstringIgnoreCase(q, S("金属"))) return true;
+            return SStr_CompareIgnoreCaseAscii(q, S("metal")) == 0 || SStr_CompareIgnoreCaseAscii(q, S("metals")) == 0;
+        }
+
+        i32 MatchCatalogRank(const Trade::CatalogInstrument& cat, const SChar* query, u32 queryLen, bool queryHasCjk)
+        {
+            if (!query || queryLen == 0) return 0;
+            if (SStr_CompareIgnoreCaseAscii(cat.BaseCcy, query) == 0 || SStr_CompareIgnoreCaseAscii(cat.InstId, query) == 0) return 0;
+            if (StartsWithIgnoreCaseAscii(cat.BaseCcy, query) || StartsWithIgnoreCaseAscii(cat.InstId, query)) return 1;
+            if (ContainsSubstringIgnoreCase(cat.InstId, query) || ContainsSubstringIgnoreCase(cat.BaseCcy, query)) return 2;
+
+            struct AliasPair
+            {
+                const SChar* Keyword;
+                const SChar* Ticker;
+            };
+            constexpr AliasPair c_aliases[] = {
+                {S("英伟达"), S("NVDA")}, {S("特斯拉"), S("TSLA")},  {S("苹果"), S("AAPL")},      {S("微软"), S("MSFT")},
+                {S("谷歌"), S("GOOG")},   {S("亚马逊"), S("AMZN")},  {S("脸书"), S("META")},      {S("超威"), S("AMD")},
+                {S("奈飞"), S("NFLX")},   {S("微策略"), S("MSTR")},  {S("黄金"), S("XAU")},       {S("白银"), S("XAG")},
+                {S("原油"), S("OIL")},    {S("比特币"), S("BTC")},   {S("以太坊"), S("ETH")},     {S("狗狗币"), S("DOGE")},
+                {S("索拉纳"), S("SOL")},  {S("瑞波"), S("XRP")},     {S("佩佩"), S("PEPE")},      {S("nvidia"), S("NVDA")},
+                {S("tesla"), S("TSLA")},  {S("apple"), S("AAPL")},   {S("microsoft"), S("MSFT")}, {S("google"), S("GOOG")},
+                {S("amazon"), S("AMZN")}, {S("netflix"), S("NFLX")}, {S("coinbase"), S("COIN")},  {S("palantir"), S("PLTR")},
+                {S("gold"), S("XAU")},    {S("silver"), S("XAG")},
+            };
+            const bool allowAliasPrefix = queryHasCjk ? (queryLen >= 2) : (queryLen >= 3);
+            for (u32 i = 0; i < (u32)(sizeof(c_aliases) / sizeof(c_aliases[0])); i++)
+            {
+                const bool kwHit = ContainsSubstringIgnoreCase(query, c_aliases[i].Keyword) ||
+                                   (allowAliasPrefix && ContainsSubstringIgnoreCase(c_aliases[i].Keyword, query));
+                if (kwHit && ContainsSubstringIgnoreCase(cat.BaseCcy, c_aliases[i].Ticker))
+                {
+                    return 2;
+                }
+            }
+
+            if (cat.Category == Trade::InstCategory::UsStock && IsUsStockCategoryShortcut(query)) return 3;
+            if (cat.Category == Trade::InstCategory::Metals && IsMetalsCategoryShortcut(query)) return 3;
+            return -1;
+        }
+
+        u64 ComputeWatchlistMembershipHash(const Trade::EngineState& eng)
+        {
+            u64 h = 14695981039346656037ull;
+            h = (h ^ (u64)eng.InstrumentCount) * 1099511628211ull;
+            for (u32 i = 0; i < eng.InstrumentCount; i++)
+            {
+                const Trade::InstrumentSpec& s = eng.Instruments[i];
+                h = (h ^ (u64)(s.InWatchlist ? 1u : 0u)) * 1099511628211ull;
+                for (u32 k = 0; s.InstId[k] != u'\0' && k < 24; k++)
+                    h = (h ^ (u64)s.InstId[k]) * 1099511628211ull;
+            }
+            if (eng.CatalogCount > 0)
+            {
+                const SChar* firstId = eng.Catalog[0].InstId;
+                const SChar* lastId = eng.Catalog[eng.CatalogCount - 1].InstId;
+                for (u32 k = 0; firstId[k] != u'\0' && k < 16; k++)
+                    h = (h ^ (u64)firstId[k]) * 1099511628211ull;
+                for (u32 k = 0; lastId[k] != u'\0' && k < 16; k++)
+                    h = (h ^ (u64)lastId[k]) * 1099511628211ull;
+            }
+            return h;
+        }
+    } // namespace
+
+    u32 TrimSearchQuery(const SChar* raw, SChar* outBuf, u32 cap)
+    {
+        if (!outBuf || cap == 0) return 0;
+        outBuf[0] = u'\0';
+        if (!raw) return 0;
+
+        u32 start = 0;
+        while (raw[start] == u' ' || raw[start] == u'\t')
+            start++;
+        u32 end = SStr_Length(raw);
+        while (end > start && (raw[end - 1] == u' ' || raw[end - 1] == u'\t'))
+            end--;
+
+        const u32 len = (end > start) ? ((end - start) < (cap - 1) ? (end - start) : (cap - 1)) : 0;
+        for (u32 i = 0; i < len; i++)
+            outBuf[i] = raw[start + i];
+        outBuf[len] = u'\0';
+        return len;
+    }
+
+    void EnsureFilteredCatalogCache(AppState* state, const SChar* rawQuery)
+    {
+        const u64 searchRev = UI::TextInput::Revision(state->WatchSearchInput);
+        const u64 watchHash = ComputeWatchlistMembershipHash(state->Engine);
+        const u32 catCount = state->Engine.CatalogCount < Trade::MaxCatalogItems ? state->Engine.CatalogCount : Trade::MaxCatalogItems;
+
+        if (state->CatalogCacheValid && state->CachedWatchSearchRev == searchRev && state->CachedCatalogFilter == state->CatalogFilter &&
+            state->CachedCatalogCount == catCount && state->CachedWatchMaskHash == watchHash)
+        {
+            return;
+        }
+
+        const bool queryOrFilterChanged =
+            !state->CatalogCacheValid || state->CachedWatchSearchRev != searchRev || state->CachedCatalogFilter != state->CatalogFilter;
+
+        state->CachedWatchSearchRev = searchRev;
+        state->CachedCatalogFilter = state->CatalogFilter;
+        state->CachedCatalogCount = catCount;
+        state->CachedWatchMaskHash = watchHash;
+        state->CatalogCacheValid = true;
+
+        SChar query[128];
+        const u32 qLen = TrimSearchQuery(rawQuery, query, 128);
+        const bool qHasCjk = ContainsNonAscii(query);
+
+        u32 stockCount = 0;
+        i8 itemRanks[Trade::MaxCatalogItems];
+        bool itemInWatch[Trade::MaxCatalogItems];
+
+        for (u32 cIdx = 0; cIdx < catCount; cIdx++)
+        {
+            const Trade::CatalogInstrument& cat = state->Engine.Catalog[cIdx];
+            if (cat.Category == Trade::InstCategory::UsStock) stockCount++;
+
+            if ((state->CatalogFilter == 1 && cat.Category != Trade::InstCategory::UsStock) ||
+                (state->CatalogFilter == 2 && cat.Type != Trade::InstType::Swap) ||
+                (state->CatalogFilter == 3 && cat.Type != Trade::InstType::Spot))
+            {
+                itemRanks[cIdx] = -1;
+                itemInWatch[cIdx] = false;
+                continue;
+            }
+
+            const i32 rank = MatchCatalogRank(cat, query, qLen, qHasCjk);
+            itemRanks[cIdx] = (i8)rank;
+            if (rank >= 0)
+            {
+                const i32 existingIdx = Trade::FindInstrumentIndex(&state->Engine, cat.InstId);
+                itemInWatch[cIdx] = (existingIdx >= 0 && state->Engine.Instruments[(u32)existingIdx].InWatchlist);
+            }
+            else
+            {
+                itemInWatch[cIdx] = false;
+            }
+        }
+
+        state->CachedCatalogStockCount = stockCount;
+        u32 outCount = 0;
+        const i32 maxTier = (qLen == 0) ? 0 : 3;
+        for (i32 tier = 0; tier <= maxTier; tier++)
+        {
+            for (u32 pass = 0; pass < 2; pass++)
+            {
+                const bool wantInWatch = (pass == 1);
+                for (u32 cIdx = 0; cIdx < catCount; cIdx++)
+                {
+                    if (itemRanks[cIdx] == (i8)tier && itemInWatch[cIdx] == wantInWatch)
+                    {
+                        state->FilteredCatalogIndices[outCount++] = (u16)cIdx;
+                    }
+                }
+            }
+        }
+        state->FilteredCatalogCount = outCount;
+
+        if (queryOrFilterChanged && state->CatalogListView && UI::ListView::ScrollPixels(state->CatalogListView) > 0.5f && outCount > 0)
+        {
+            UI::ListView::RevealKey(state->CatalogListView, 1);
+        }
     }
 
     void HandleGlobalChartShortcuts(AppState* state)
@@ -97,18 +401,30 @@ namespace Trade::Panels
         if (escTriggered)
         {
             if (state->SettingsOpen)
+            {
                 state->SettingsOpen = false;
+                ClearApiCredentialInputs(state);
+            }
             else if (state->ChartView.Draft.Active)
+            {
+                ResetChartOrderFields(state);
                 Trade::Charts::DismissChartOrder(&state->ChartView);
+            }
             else if (state->WatchAddOpen)
+            {
                 state->WatchAddOpen = false;
+                UI::TextInput::Clear(state->WatchSearchInput);
+            }
             else if (state->ChartView.ChartMaximized)
+            {
                 state->ChartView.ChartMaximized = false;
+            }
         }
 
         if (spaceTriggered && !state->SettingsOpen)
         {
             Trade::Charts::OpenChartOrderFromSpaceKey(&state->Engine, &state->ChartView);
+            ResetChartOrderFields(state);
             UI::ClearKeyboardFocus();
         }
     }
@@ -118,21 +434,29 @@ namespace Trade::Panels
         if (!state || instIdx >= state->Engine.InstrumentCount) return;
         const Trade::InstrumentSpec& spec = state->Engine.Instruments[instIdx];
         state->TicketBoundInst = instIdx;
-        state->TicketPrice = spec.LastPrice;
+        state->TicketPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
+        const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.001;
         const f64 rawQty = 1000.0 / (spec.LastPrice > 0.0 ? spec.LastPrice : 100.0);
-        state->TicketQty = Trade::SnapQtyToLot(rawQty, spec.LotSize);
+        state->TicketQty = Trade::SnapQtyToLot(rawQty, lot);
+        if (state->TicketQty < lot) state->TicketQty = lot;
         if (spec.Type == Trade::InstType::Spot)
+        {
             state->TicketLeverage = 1.0;
+            state->TicketReduceOnly = false;
+        }
         else if (state->TicketLeverage < 1.0)
+        {
             state->TicketLeverage = 3.0;
+        }
         state->TicketTp = 0.0;
         state->TicketSl = 0.0;
+        ResetTicketFields(state);
     }
 
-    f64 ComputePercentOrderQty(const AppState* state, const Trade::InstrumentSpec& spec, Trade::OrderSide side, f64 refPrice, f64 leverage,
-                               f64 fraction)
+    f64 ComputePercentOrderQty(const AppState* state, const Trade::InstrumentSpec& spec, Trade::OrderSide side, Trade::OrderType ordType,
+                               f64 refPrice, f64 leverage, f64 fraction)
     {
-        if (!state || refPrice <= 0.0) return spec.LotSize > 0.0 ? spec.LotSize : 0.001;
+        if (!state || !std::isfinite(refPrice) || refPrice <= 0.0 || fraction <= 0.0) return 0.0;
         const Trade::PaperLedger& ledger = Trade::ActiveLedger(&state->Engine);
 
         if (spec.Type == Trade::InstType::Spot && side == Trade::OrderSide::Sell)
@@ -143,18 +467,36 @@ namespace Trade::Panels
                 if (ledger.Positions[i].Type == Trade::InstType::Spot && SStr_Compare(ledger.Positions[i].InstId, spec.InstId) == 0)
                     held += ledger.Positions[i].Quantity;
             }
+            f64 openLocked = 0.0;
+            for (u32 i = 0; i < ledger.OpenOrderCount; i++)
+            {
+                const Trade::PaperOrder& o = ledger.OpenOrders[i];
+                if (o.Status == Trade::OrderStatus::Open && o.Type == Trade::InstType::Spot && o.Side == Trade::OrderSide::Sell &&
+                    SStr_Compare(o.InstId, spec.InstId) == 0)
+                {
+                    openLocked += o.Quantity;
+                }
+            }
+            const f64 avail = (held > openLocked) ? (held - openLocked) : 0.0;
             const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.0001;
-            f64 q = floor((held * fraction) / lot) * lot;
-            if (q < lot && held >= lot) q = lot;
-            return q > 0.0 ? q : lot;
+            if (avail + 1e-12 < lot) return 0.0;
+            f64 q = floor(((avail * fraction) + 1e-12) / lot) * lot;
+            if (q < lot) q = lot;
+            return q;
         }
 
-        const f64 lev = spec.Type == Trade::InstType::Spot ? 1.0 : (leverage > 1.0 ? leverage : 1.0);
-        const f64 usableUsdt = (ledger.CashUsdt > 0.0 ? ledger.CashUsdt : 0.0) * fraction * 0.9975;
+        const f64 lev = (spec.Type == Trade::InstType::Spot) ? 1.0 : (leverage > 1.0 ? leverage : 1.0);
+        const bool isMaker = (ordType == Trade::OrderType::Limit);
+        f64 feeRate = (spec.Type == Trade::InstType::Spot)
+                          ? (isMaker ? state->Engine.RealOkx.SpotMakerFee : state->Engine.RealOkx.SpotTakerFee)
+                          : (isMaker ? state->Engine.RealOkx.SwapMakerFee : state->Engine.RealOkx.SwapTakerFee);
+        if (!std::isfinite(feeRate) || feeRate < 0.0) feeRate = (spec.Type == Trade::InstType::Spot) ? 0.001 : 0.0005;
+
+        const f64 cashPerUnit = refPrice * ((1.0 / lev) + feeRate);
         const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.001;
-        f64 qty = floor(((usableUsdt * lev) / refPrice) / lot) * lot;
-        if (qty < lot) qty = lot;
-        return qty;
+        const f64 usableUsdt = (ledger.CashUsdt > 0.0 ? ledger.CashUsdt : 0.0) * fraction * 0.999;
+        if (cashPerUnit <= 0.0 || usableUsdt < lot * cashPerUnit) return 0.0;
+        return floor((usableUsdt / cashPerUnit) / lot) * lot;
     }
 
     void ApplyQuickPercentSize(AppState* state, f64 fraction)
@@ -163,7 +505,8 @@ namespace Trade::Panels
         const Trade::InstrumentSpec& spec = Trade::ActiveInstrument(&state->Engine);
         const f64 px = (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
         if (px <= 0.0) return;
-        state->TicketQty = ComputePercentOrderQty(state, spec, state->TicketSide, px, state->TicketLeverage, fraction);
+        state->TicketQty = ComputePercentOrderQty(state, spec, state->TicketSide, state->TicketType, px, state->TicketLeverage, fraction);
+        ResetNumberFieldState(state->QtyField);
     }
 
     // Tactile Endfield chamfered pill button (Signal Yellow bottom bar for mode/tab, Cyan for overlay)

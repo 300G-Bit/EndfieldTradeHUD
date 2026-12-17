@@ -62,7 +62,7 @@ namespace Trade::I18nDetail
         .EmptyPositions = S("[ NO ACTIVE SIM POSITIONS // RIGHT-CLICK OR PRESS SPACE ON CHART TO TRADE ]"),
         .EmptyOrders = S("[ NO RESTING LIMIT ORDERS ]"),
         .EmptyFills = S("[ NO SIMULATED FILLS YET ]"),
-        .EmptyLiveAccountHint = S("[ LIVE ACCOUNT NOT CONNECTED // OPEN SETTINGS -> LIVE ACCOUNT TO CHECK OKX CLI ]"),
+        .EmptyLiveAccountHint = S("[ LIVE ACCOUNT NOT CONNECTED // OPEN SETTINGS -> OKX ACCOUNT TO CONNECT ]"),
         .PosDirSpot = S("SPOT"),
         .PosDirLong = S("LONG"),
         .PosDirShort = S("SHORT"),
@@ -74,6 +74,7 @@ namespace Trade::I18nDetail
         .OrdTypeLimitFull = S("LIMIT"),
         .OrderSourceTpSl = S("TP/SL"),
         .OrderSourceManual = S("MANUAL"),
+        .OrderSourceLiq = S("LIQ"),
         .MktCloseBtn = S("MKT CLOSE"),
         .CancelOrderBtn = S("CANCEL"),
 
@@ -140,6 +141,9 @@ namespace Trade::I18nDetail
         .SettingsShowRightRailDesc = S("Hidden by default for wider chart space; right-click chart or press Space to place orders"),
         .SettingsConfirmBandChk = S("Order Confirmation Band"),
         .SettingsConfirmBandDesc = S("Show a full-width confirmation bar before submitting side-ticket orders"),
+        .SettingsChartConfirmBandChk = S("Confirm before chart quick orders"),
+        .SettingsChartConfirmBandDesc =
+            S("When enabled, submitting from the floating chart order card also opens the confirmation banner first."),
         .SettingsSimCapitalLabel = S("Custom Simulation Capital (USDT)"),
         .SettingsSimApplyBtn = S("APPLY & RESET SIM"),
         .SettingsSimHint = S("Enter any positive USDT capital. Applying resets open simulation positions, orders, and PnL history."),

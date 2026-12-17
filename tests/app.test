@@ -1,8 +1,6 @@
-test "Endfield Trade HUD v5 US stocks catalog, 4-tab full-page Settings, OKX API/OAuth auth, and chart-direct trading"
-resize 1480x920 --wait
+test "Endfield Trade HUD v5 Sprint 1: 1280x800 boot, US stocks search, NumberField blur-commit, TP/SL & SPOT risk guards, and Settings"
+# 1. Verify default 1280x800 Chinese boot, minimal AppBar, hidden right rail, and compact 24h telemetry below orderbook
 wait kline_canvas
-
-# 1. Verify Chinese default boot, minimal AppBar, hidden right rail by default, and enlarged 24h telemetry below orderbook
 assert --id brand .text == "终末地 // 交易终端"
 assert --id lbl --in stat_equity .text == "01 // 账户净值"
 assert --id val --in stat_equity .text == "100000.00 USDT"
@@ -13,17 +11,32 @@ wait mkt_telemetry_card
 wait tm_funding
 wait tm_oi
 
-# 2. Verify OKX US Stock Token discovery + custom Watchlist: open drawer, filter 美股, add NVDA-USDT-SWAP, then add DOGE-USDT-SWAP
+# 2. Verify Watchlist search ("us" substring fix on BTC-USDT/USDC + CJK/ASCII alias search) at 1280x800
 click btn_watch_add --wait
 wait watch_search_input
-click cat_f_stock --wait
-click add_cat_48 --wait
+type watch_search_input BTC-USDT --wait
+wait cat_row_3
+assert cat_row_48 missing
+click watch_search_input --wait
+key Primary+a --wait
+type USDC --wait
+wait cat_empty
+assert cat_row_48 missing
+click watch_search_input --wait
+key Primary+a --wait
+type 英伟 --wait
+key enter --wait
 assert --id sym_name .text == "NVDA-USDT-SWAP"
 wait sym_cat_pill
 click wf_stock --wait
 click wf_all --wait
+
 click btn_watch_add --wait
-click cat_f_all --wait
+type watch_search_input NVDA --wait
+wait cat_row_48
+click watch_search_input --wait
+key Primary+a --wait
+type DOGE-USDT-SWAP --wait
 click add_cat_8 --wait
 assert --id sym_name .text == "DOGE-USDT-SWAP"
 click star_inst_8 --wait
@@ -33,7 +46,8 @@ click wf_all --wait
 click inst_0 --wait
 assert --id sym_name .text == "BTC-USDT-SWAP"
 
-# 3. Switch timeframes (1m -> 5m -> 15m -> 1H -> 4H -> 1D -> 15m), 6 K-line modes, overlays, and synchronized sub-charts
+# 3. Resize to 1480x920 and verify timeframes, 6 K-line modes, 5 overlays, sub-charts, zoom & maximize
+resize 1480x920 --wait
 click bar_0 --wait
 click bar_1 --wait
 click bar_3 --wait
@@ -56,9 +70,6 @@ click btn_sub_atr --wait
 click btn_sub_kdj --wait
 click btn_sub_atr --wait
 
-# 4. Verify zoom out (2048-bar history backfill), zoom in, reset, and chart maximize (扩大 -> 还原)
-click btn_zoom_out --wait
-click btn_zoom_out --wait
 click btn_zoom_out --wait
 click btn_zoom_out --wait
 click btn_zoom_in --wait
@@ -71,7 +82,7 @@ assert --id lbl --in btn_chart_expand .text == "还原"
 click btn_chart_expand --wait
 wait blotter_panel
 
-# 5. Default-on Chart-Direct Order Entry: Right-Click on K-line canvas -> resting Limit order & cancel refund
+# 4. Chart-Direct Limit Order & Cancel Refund + SWAP Short 10x Market Order with NumberField blur-commit (NO Enter)
 click kline_canvas --button right --offset 260,80 --wait
 wait chart_ord_card
 click chart_ord_tp_preset --wait
@@ -83,40 +94,128 @@ click tab_orders --wait
 click cancel_ord_0 --wait
 assert --id val --in stat_equity .text == "100000.00 USDT"
 
-# 6. Default-on Chart-Direct Order Entry: Spacebar -> Market execution -> close position
+hover kline_canvas --offset 280,140 --wait
+key space --wait
+wait chart_ord_card
+click chart_ord_sell --wait
+click chart_lev_3 --wait
+click chart_ord_mkt --wait
+click chart_ord_tp_preset --wait
+click chart_ord_sl_preset --wait
+click chart_ord_qty --wait
+key Primary+a --wait
+type 0.250 --wait
+click chart_ord_submit --wait
+assert chart_ord_card missing
+click tab_positions --wait
+wait pos_row_0
+assert --id info --in pos_row_0 .text contains "10x"
+assert --id info --in pos_row_0 .text contains "0.25000"
+click close_pos_0 --wait
+assert pos_row_0 missing
+click tab_fills --wait
+wait fill_row_0
+click tab_positions --wait
+
+# 5. Pre-Trade Risk & Directional TP/SL Validation: reject inverted Buy TP and reject oversold SPOT Sell
+hover kline_canvas --offset 280,140 --wait
+key space --wait
+wait chart_ord_card
+click chart_ord_buy --wait
+click chart_ord_mkt --wait
+click chart_ord_tp --wait
+key Primary+a --wait
+type 50000 --wait
+click chart_ord_submit --wait
+wait chart_ord_card
+assert pos_row_0 missing
+click chart_ord_cancel --wait
+assert chart_ord_card missing
+
+click inst_3 --wait
+assert --id sym_name .text == "BTC-USDT"
+hover kline_canvas --offset 280,140 --wait
+key space --wait
+wait chart_ord_card
+click chart_ord_sell --wait
+click chart_ord_mkt --wait
+click chart_ord_qty --wait
+key Primary+a --wait
+type 0.500 --wait
+click chart_ord_submit --wait
+wait chart_ord_card
+assert pos_row_0 missing
+click chart_ord_cancel --wait
+click inst_0 --wait
+assert --id sym_name .text == "BTC-USDT-SWAP"
+
+# 6. Settings: NumberField Sim Capital blur-commit (80,000 without Enter), Right Rail NumberField blur-commit, & Chart Confirm toggle
+click btn_open_settings --wait
+wait settings_page
+assert workspace missing
+click btn_set_tab_sim --wait
+click sim_capital_field --wait
+key Primary+a --wait
+type 80000 --wait
+click btn_apply_sim_capital --wait
+click btn_set_tab_general --wait
+click chk_show_right_rail --wait
+click chk_set_chart_confirm_band --wait
+click btn_open_settings --wait
+wait workspace
+assert --id val --in stat_equity .text == "80000.00 USDT"
+wait right_rail
+
+# Right-rail ticket NumberField blur-commit (0.120 without Enter) -> ConfirmBand
+click btn_type_market --wait
+click ticket_qty --wait
+key Primary+a --wait
+type 0.120 --wait
+click btn_submit_order --wait
+wait confirm_band
+assert --id d --in confirm_band .text contains "0.12000"
+click btn_confirm_accept --wait
+wait close_pos_0
+click close_pos_0 --wait
+
+# Verify chk_set_chart_confirm_band ON routes chart_ord_submit through ConfirmBand (cancel + accept), then toggle back OFF
 hover kline_canvas --offset 280,140 --wait
 key space --wait
 wait chart_ord_card
 click chart_ord_mkt --wait
 click chart_ord_pct_25 --wait
 click chart_ord_submit --wait
-assert chart_ord_card missing
-click tab_positions --wait
-wait close_pos_0
-click close_pos_0 --wait
+wait confirm_band
+click btn_confirm_cancel --wait
+assert confirm_band missing
+assert pos_row_0 missing
 
-# 7. Argus-style Full-Page Settings: Custom Sim Capital (50,000 USDT) + Right Rail Toggle ON -> submit via side ticket
-click btn_open_settings --wait
-wait settings_page
-assert workspace missing
-click btn_set_tab_sim --wait
-click btn_cap_50k --wait
-click btn_apply_sim_capital --wait
-click btn_set_tab_general --wait
-click chk_show_right_rail --wait
-click btn_open_settings --wait
-wait workspace
-assert --id val --in stat_equity .text == "50000.00 USDT"
-wait right_rail
-click btn_type_market --wait
-click qty_25 --wait
-click btn_submit_order --wait
-wait btn_confirm_accept
+hover kline_canvas --offset 280,140 --wait
+key space --wait
+wait chart_ord_card
+click chart_ord_mkt --wait
+click chart_ord_pct_25 --wait
+click chart_ord_submit --wait
+wait confirm_band
 click btn_confirm_accept --wait
 wait close_pos_0
 click close_pos_0 --wait
 
-# 8. Full-Page Settings: OKX Auth (CLI OAuth device code + API Key sync), Chart toggles, Lang & Theme
+click btn_open_settings --wait
+click btn_set_tab_general --wait
+click chk_set_chart_confirm_band --wait
+click btn_open_settings --wait
+hover kline_canvas --offset 280,140 --wait
+key space --wait
+wait chart_ord_card
+click chart_ord_mkt --wait
+click chart_ord_pct_25 --wait
+click chart_ord_submit --wait
+assert confirm_band missing
+wait close_pos_0
+click close_pos_0 --wait
+
+# 7. Settings: OKX Auth (CLI OAuth device code + API Key sync), Chart toggles, Lang & Theme
 click btn_open_settings --wait
 wait settings_page
 assert btn_set_tab_watchlist missing
@@ -142,10 +241,15 @@ assert --id brand .text == "终末地 // 交易终端"
 click btn_set_theme_light --wait
 click btn_set_theme_dark --wait
 
-# 9. Switch directly from Settings into Live mode via AppBar, then back to Sim mode cleanly
+# 8. Live mode read-only gating on chart quick-order card & blotter, then return to Sim mode
 click btn_mode_live --wait
 wait tab_live_positions
 assert right_rail missing
 click tab_live_assets --wait
+click kline_canvas --button right --offset 260,140 --wait
+wait chart_ord_card
+assert --id lbl --in chart_ord_submit .text == "实盘只读"
+click chart_ord_close --wait
+assert chart_ord_card missing
 click btn_mode_sim --wait
 wait tab_positions

@@ -39,6 +39,16 @@ namespace Trade::Panels
         // Intraday 24h range normalized position [0..1] for telemetry gauge callback
         f32 ActiveRangeFrac;
 
+        // Cached filtered catalog indices for 2048-instrument virtualized ListView drawer
+        u16 FilteredCatalogIndices[Trade::MaxCatalogItems];
+        u32 FilteredCatalogCount;
+        u32 CachedCatalogStockCount;
+        u64 CachedWatchSearchRev;
+        i32 CachedCatalogFilter;
+        u32 CachedCatalogCount;
+        u64 CachedWatchMaskHash;
+        bool CatalogCacheValid;
+
         // Stateful LoopUI controls (pooled via MakeState / ReleaseState)
         UI::NumberField::State* PriceField;
         UI::NumberField::State* QtyField;
@@ -55,22 +65,36 @@ namespace Trade::Panels
         UI::TextInput::State* ApiKeyInput;
         UI::TextInput::State* ApiSecretInput;
         UI::TextInput::State* ApiPassphraseInput;
+        UI::ListView::State* CatalogListView;
 
         UI::Toast::State* Toasts;
     };
 
     static_assert(__is_trivially_destructible(AppState), "AppState is allocated via SArena_Push and must remain trivially destructible");
 
-    // Shared UI formatting, sizing, input, and pill button utilities
+    // Shared UI formatting, sizing, input, validation, and pill button utilities
     u64 NowSeconds();
     u8 PriceDecimalsForTick(f64 tick);
     u8 QtyDecimalsForLot(f64 lot);
+    f64 EffectiveNumberFieldStep(f64 rawStep, u8 decimals);
     bool ContainsSubstringIgnoreCase(const SChar* haystack, const SChar* needle);
+    u32 TrimSearchQuery(const SChar* raw, SChar* outBuf, u32 cap);
+    void EnsureFilteredCatalogCache(AppState* state, const SChar* rawQuery);
+
+    void ResetNumberFieldState(UI::NumberField::State*& fieldState);
+    void ResetTicketFields(AppState* state);
+    void ResetChartOrderFields(AppState* state);
+    void ClearApiCredentialInputs(AppState* state);
+
+    bool IsTpPriceInvalid(Trade::InstType instType, Trade::OrderSide side, f64 refPrice, f64 tpPrice);
+    bool IsSlPriceInvalid(Trade::InstType instType, Trade::OrderSide side, f64 refPrice, f64 slPrice);
+    void AdjustTpSlForSideChange(const Trade::InstrumentSpec& spec, Trade::OrderSide oldSide, Trade::OrderSide newSide, f64 refPrice,
+                                 f64* ioTpPrice, f64* ioSlPrice);
 
     void HandleGlobalChartShortcuts(AppState* state);
     void SyncTicketToInstrument(AppState* state, u32 instIdx);
-    f64 ComputePercentOrderQty(const AppState* state, const Trade::InstrumentSpec& spec, Trade::OrderSide side, f64 refPrice, f64 leverage,
-                               f64 fraction);
+    f64 ComputePercentOrderQty(const AppState* state, const Trade::InstrumentSpec& spec, Trade::OrderSide side, Trade::OrderType ordType,
+                               f64 refPrice, f64 leverage, f64 fraction);
     void ApplyQuickPercentSize(AppState* state, f64 fraction);
 
     bool BuildToolbarPill(const SChar* id, const SChar* label, bool active, bool overlayAccent = false, u16 heightPx = 22, u16 padX = 7,

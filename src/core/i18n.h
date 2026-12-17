@@ -156,7 +156,8 @@ namespace Trade
         const SChar* ChartOrderSl(UiLang lang) noexcept;
         const SChar* ChartOrderSubmit(UiLang lang) noexcept;
         const SChar* ChartOrderCancel(UiLang lang) noexcept;
-        void FormatChartDraftHandle(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType, const SChar* pxStr);
+        void FormatChartDraftHandle(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType, const SChar* pxStr,
+                                    InstType instType = InstType::Swap);
         void FormatChartRrSummary(SChar* out, u32 cap, UiLang lang, f64 tpPnlUsdt, f64 slRiskUsdt, f64 rrRatio);
 
         // 11. Full-Page Settings (Argus-style: General / Sim / OKX Account / Chart)
@@ -178,6 +179,8 @@ namespace Trade
         const SChar* SettingsShowRightRailDesc(UiLang lang) noexcept;
         const SChar* SettingsConfirmBandChk(UiLang lang) noexcept;
         const SChar* SettingsConfirmBandDesc(UiLang lang) noexcept;
+        const SChar* SettingsChartConfirmBandChk(UiLang lang) noexcept;
+        const SChar* SettingsChartConfirmBandDesc(UiLang lang) noexcept;
         const SChar* SettingsSimCapitalLabel(UiLang lang) noexcept;
         const SChar* SettingsSimApplyBtn(UiLang lang) noexcept;
         const SChar* SettingsSimHint(UiLang lang) noexcept;

@@ -25,6 +25,22 @@ namespace Trade::Panels::SettingsDetail
                 return S("Global (okx.com)");
             }
         }
+
+        const SChar* SiteApiPortalUrl(Trade::OkxSite site)
+        {
+            switch (site)
+            {
+            case Trade::OkxSite::Eea:
+                return S("https://my.okx.com/account/my-api");
+            case Trade::OkxSite::Us:
+                return S("https://app.okx.com/account/my-api");
+            case Trade::OkxSite::Tr:
+                return S("https://tr.okx.com/account/my-api");
+            case Trade::OkxSite::Global:
+            default:
+                return S("https://www.okx.com/account/my-api");
+            }
+        }
     } // namespace
 
     // =========================================================================
@@ -142,8 +158,14 @@ namespace Trade::Panels::SettingsDetail
                 const SChar* shortLbl = s == 0 ? S("Global") : (s == 1 ? S("EEA") : (s == 2 ? S("US") : S("TR")));
                 if (BuildToolbarPill(UI::CopyFrameText(sid), shortLbl, state->Engine.Prefs.Site == site, false, 26, 9, 10))
                 {
-                    state->Engine.Prefs.Site = site;
-                    Trade::SaveEngineState(&state->Engine);
+                    if (state->Engine.Prefs.Site != site)
+                    {
+                        state->Engine.Prefs.Site = site;
+                        state->Engine.RealOkx.Synced = false;
+                        state->Engine.RealOkx.OAuthLoginPending = false;
+                        state->Engine.RealOkx.OAuthCode[0] = u'\0';
+                        Trade::SaveEngineState(&state->Engine);
+                    }
                 }
             }
         }
@@ -200,30 +222,44 @@ namespace Trade::Panels::SettingsDetail
                 }
 
                 // API Key / Secret / Passphrase Inputs
+                bool apiSubmitRequested = false;
                 UI::BeginContainer(S("api_fields"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(8));
                 {
-                    UI::TextInput::Build(S("input_api_key"), state->ApiKeyInput,
-                                         UI::TextInput::Options{}
-                                             .Width(UI::SizeFill())
-                                             .Placeholder(Trade::Tr(lang, S("输入 OKX API Key（支持直接粘贴）"), S("Enter OKX API Key")))
-                                             .Clearable());
+                    const UI::TextInput::Result keyRes = UI::TextInput::Build(
+                        S("input_api_key"), state->ApiKeyInput,
+                        UI::TextInput::Options{}
+                            .Width(UI::SizeFill())
+                            .MaxLength(127)
+                            .Placeholder(Trade::Tr(lang, S("输入 OKX API Key（支持直接粘贴）"), S("Enter OKX API Key")))
+                            .Clearable());
+                    if (keyRes.Cancelled) UI::ClearKeyboardFocus();
+                    if (keyRes.Submitted) apiSubmitRequested = true;
 
                     UI::BeginContainer(S("api_sec_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(8));
                     {
-                        UI::TextInput::Build(S("input_api_secret"), state->ApiSecretInput,
-                                             UI::TextInput::Options{}
-                                                 .FlexGrow(1)
-                                                 .MinWidth(UI::SizePixels(0))
-                                                 .Password(true)
-                                                 .Revealable(true)
-                                                 .Placeholder(Trade::Tr(lang, S("输入 Secret Key"), S("Enter Secret Key"))));
-                        UI::TextInput::Build(S("input_api_pass"), state->ApiPassphraseInput,
-                                             UI::TextInput::Options{}
-                                                 .FlexGrow(1)
-                                                 .MinWidth(UI::SizePixels(0))
-                                                 .Password(true)
-                                                 .Revealable(true)
-                                                 .Placeholder(Trade::Tr(lang, S("输入 Passphrase"), S("Enter Passphrase"))));
+                        const UI::TextInput::Result secRes =
+                            UI::TextInput::Build(S("input_api_secret"), state->ApiSecretInput,
+                                                 UI::TextInput::Options{}
+                                                     .FlexGrow(1)
+                                                     .MinWidth(UI::SizePixels(0))
+                                                     .MaxLength(127)
+                                                     .Password(true)
+                                                     .Revealable(true)
+                                                     .Placeholder(Trade::Tr(lang, S("输入 Secret Key"), S("Enter Secret Key"))));
+                        if (secRes.Cancelled) UI::ClearKeyboardFocus();
+                        if (secRes.Submitted) apiSubmitRequested = true;
+
+                        const UI::TextInput::Result passRes =
+                            UI::TextInput::Build(S("input_api_pass"), state->ApiPassphraseInput,
+                                                 UI::TextInput::Options{}
+                                                     .FlexGrow(1)
+                                                     .MinWidth(UI::SizePixels(0))
+                                                     .MaxLength(127)
+                                                     .Password(true)
+                                                     .Revealable(true)
+                                                     .Placeholder(Trade::Tr(lang, S("输入 Passphrase"), S("Enter Passphrase"))));
+                        if (passRes.Cancelled) UI::ClearKeyboardFocus();
+                        if (passRes.Submitted) apiSubmitRequested = true;
                     }
                     UI::EndContainer();
                 }
@@ -251,7 +287,7 @@ namespace Trade::Panels::SettingsDetail
                                      .FontFamily(Endfield::FontForText(saveTxt, false))
                                      .FontColor(Endfield::Tokens::NearBlack));
                     }
-                    if (UI::Button::End().Activated())
+                    if (UI::Button::End().Activated() || apiSubmitRequested)
                     {
                         const SString k = UI::TextInput::Text(state->ApiKeyInput);
                         const SString sec = UI::TextInput::Text(state->ApiSecretInput);
@@ -261,9 +297,8 @@ namespace Trade::Panels::SettingsDetail
                         const SChar* pStr = pass.Data ? pass.Data->Base : S("");
                         if (Trade::Bridge::SaveOkxApiCredentials(&state->Engine, kStr, sStr, pStr))
                         {
-                            UI::TextInput::Clear(state->ApiKeyInput);
-                            UI::TextInput::Clear(state->ApiSecretInput);
-                            UI::TextInput::Clear(state->ApiPassphraseInput);
+                            ClearApiCredentialInputs(state);
+                            UI::ClearKeyboardFocus();
                             Trade::Bridge::RequestOkxAccountSync(&state->Engine);
                         }
                     }
@@ -274,7 +309,7 @@ namespace Trade::Panels::SettingsDetail
                                               UI::Button::Affix{}.Icon(Icons::Id::OpenInNewWindow)))
                             .Activated())
                     {
-                        Trade::Bridge::OpenUrlInBrowser(S("https://www.okx.com/account/my-api"));
+                        Trade::Bridge::OpenUrlInBrowser(SiteApiPortalUrl(state->Engine.Prefs.Site));
                     }
                 }
                 UI::EndContainer();
@@ -348,11 +383,21 @@ namespace Trade::Panels::SettingsDetail
                     {
                         UI::BeginContainer(S("lhs"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(2));
                         {
-                            SChar codeLine[64];
+                            SChar codeLine[96];
                             if (Trade::IsZh(lang))
-                                SStr_Format(codeLine, S("设备确认码：%s"), live.OAuthCode);
+                            {
+                                if (live.OAuthExpiresSec > 0)
+                                    SStr_Format(codeLine, S("设备确认码：%s  （有效约 %u 秒）"), live.OAuthCode, live.OAuthExpiresSec);
+                                else
+                                    SStr_Format(codeLine, S("设备确认码：%s"), live.OAuthCode);
+                            }
                             else
-                                SStr_Format(codeLine, S("DEVICE CODE: %s"), live.OAuthCode);
+                            {
+                                if (live.OAuthExpiresSec > 0)
+                                    SStr_Format(codeLine, S("DEVICE CODE: %s  (~%us TTL)"), live.OAuthCode, live.OAuthExpiresSec);
+                                else
+                                    SStr_Format(codeLine, S("DEVICE CODE: %s"), live.OAuthCode);
+                            }
                             UI::Text(S("code"), FrameText(codeLine),
                                      UI::TextOptions{}
                                          .FontSize(14)
@@ -378,6 +423,12 @@ namespace Trade::Panels::SettingsDetail
                                     .Activated())
                             {
                                 Clipboard::SetText(live.OAuthCode, SStr_Length(live.OAuthCode));
+                                UI::Toast::Clear(state->Toasts);
+                                UI::Toast::Show(state->Toasts,
+                                                {.Title = FrameText(Trade::Tr(lang, S("已复制设备确认码"), S("DEVICE CODE COPIED"))),
+                                                 .Message = FrameText(live.OAuthCode),
+                                                 .Kind = UI::Toast::Kind::Success,
+                                                 .DurationMs = 1800});
                             }
                             if (UI::Button::Build(S("btn_oauth_open_url"), FrameText(Trade::Tr(lang, S("打开页面"), S("Open"))),
                                                   UI::Button::Options{}.Small().Outline().KeyboardFocusable(false).Leading(

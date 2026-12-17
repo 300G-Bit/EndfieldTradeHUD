@@ -122,6 +122,47 @@ namespace Trade::Charts::Internal
         Renderer::DrawPath(pb.View(), Renderer::PathStyle{}.Stroke(color, width).Join(Renderer::PathStrokeJoin::Round));
     }
 
+    Renderer::PathView BuildFlattenedMonotoneAreaPoly(SArena* arena, const f32* xs, const f32* ys, const f32* tangents, u32 count,
+                                                      f32 baselineY)
+    {
+        if (count < 2) return {};
+        const f32 totalSpanX = fabsf(xs[count - 1] - xs[0]);
+        const u32 avgSteps = (u32)ClampI32((i32)ceilf((totalSpanX / (f32)(count - 1)) * 0.22f), 1, 6);
+        Renderer::PathBuilder pb(arena, count * avgSteps + 6);
+        pb.MoveTo(xs[0], ys[0]);
+        for (u32 i = 0; i + 1 < count; i++)
+        {
+            const f32 x0 = xs[i];
+            const f32 y0 = ys[i];
+            const f32 x1 = xs[i + 1];
+            const f32 y1 = ys[i + 1];
+            const u32 subSteps = (u32)ClampI32((i32)ceilf(fabsf(x1 - x0) * 0.22f), 1, 6);
+            if (subSteps <= 1)
+            {
+                pb.LineTo(x1, y1);
+                continue;
+            }
+            const f32 third = (x1 - x0) / 3.0f;
+            const f32 lo = MinF32(y0, y1);
+            const f32 hi = MaxF32(y0, y1);
+            const f32 c1 = ClampF32(y0 + tangents[i] * third, lo, hi);
+            const f32 c2 = ClampF32(y1 - tangents[i + 1] * third, lo, hi);
+            for (u32 s = 1; s < subSteps; s++)
+            {
+                const f32 t = (f32)s / (f32)subSteps;
+                const f32 u = 1.0f - t;
+                const f32 u2 = u * u;
+                const f32 t2 = t * t;
+                const f32 px = x0 + (x1 - x0) * t;
+                const f32 py = u2 * u * y0 + 3.0f * u2 * t * c1 + 3.0f * u * t2 * c2 + t2 * t * y1;
+                pb.LineTo(px, py);
+            }
+            pb.LineTo(x1, y1);
+        }
+        pb.LineTo(xs[count - 1], baselineY).LineTo(xs[0], baselineY).Close();
+        return pb.View();
+    }
+
     void DrawLayeredAreaFill(Renderer::PathView closedPoly, Rect32 bandBounds, Color color, f32 denseAlpha, f32 faintAlpha, bool denseAtTop,
                              i32 stripCount)
     {
@@ -208,7 +249,7 @@ namespace Trade::Charts::Internal
             FormatPrice(pxLbl, 32, lvlPx, f.Spec->TickSize);
             const i32 lblY = ClampI32(gy, f.PricePlot.Top + 10, f.PricePlot.Bottom - 9);
             Renderer::DrawString(FrameText(pxLbl), {f.PricePlot.Right + 6, lblY - 8, f.Box.Right - 4, lblY + 8}, f.AxisTextCol,
-                                 {Endfield::MonoFontFamily(), 10}, Renderer::TextAlign::MiddleLeft);
+                                 TabularFont(Endfield::MonoFontFamily(), 10), Renderer::TextAlign::MiddleLeft);
         }
         for (i32 gv = 1; gv <= 4; gv++)
         {
@@ -406,14 +447,12 @@ namespace Trade::Charts::Internal
 
             if (mode == ChartMode::SmoothArea)
             {
-                Renderer::PathBuilder pbArea(UI::GetArena(), count * 2 + 8);
-                AppendMonotoneCubicForward(pbArea, xs, ys, tangents, count, true);
-                pbArea.LineTo(xs[count - 1], priceFloorY).LineTo(xs[0], priceFloorY).Close();
+                const Renderer::PathView areaPoly = BuildFlattenedMonotoneAreaPoly(UI::GetArena(), xs, ys, tangents, count, priceFloorY);
 
                 const Color traceCol = ctx.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600);
                 const Color fillCol = ctx.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::YellowLow;
                 const i32 topBandY = ClampI32((i32)floorf(minCurveY) - 2, ctx.Plot.Top, ctx.Plot.Top + ctx.PriceH);
-                DrawLayeredAreaFill(pbArea.View(), {ctx.Plot.Left, topBandY, ctx.Plot.Right, ctx.Plot.Top + ctx.PriceH}, fillCol,
+                DrawLayeredAreaFill(areaPoly, {ctx.Plot.Left, topBandY, ctx.Plot.Right, ctx.Plot.Top + ctx.PriceH}, fillCol,
                                     ctx.Dark ? 0.28f : 0.30f, 0.015f, true, 20);
 
                 Renderer::DrawPath(pbCurve.View(), Renderer::PathStyle{}
@@ -432,9 +471,7 @@ namespace Trade::Charts::Internal
                 const f32 baseY = ClampF32(MapPriceToY(ctx, ctx.BaselinePx), (f32)ctx.Plot.Top + 4.0f, priceFloorY - 4.0f);
                 const i32 iBaseY = (i32)roundf(baseY);
 
-                Renderer::PathBuilder pbPoly(UI::GetArena(), count * 2 + 8);
-                AppendMonotoneCubicForward(pbPoly, xs, ys, tangents, count, true);
-                pbPoly.LineTo(xs[count - 1], baseY).LineTo(xs[0], baseY).Close();
+                const Renderer::PathView polyView = BuildFlattenedMonotoneAreaPoly(UI::GetArena(), xs, ys, tangents, count, baseY);
 
                 const Color baseLineCol = ctx.Dark ? Color(255, 255, 255, 92) : Color(20, 20, 20, 92);
                 DrawDashedHorizRule(ctx.Plot.Left, ctx.Plot.Right, iBaseY, baseLineCol, 5, 4);
@@ -444,8 +481,7 @@ namespace Trade::Charts::Internal
                     const i32 topY = ClampI32((i32)floorf(minCurveY) - 2, ctx.Plot.Top, iBaseY);
                     const Rect32 upperClip = {ctx.Plot.Left, ctx.Plot.Top, ctx.Plot.Right, iBaseY};
                     if (iBaseY > topY)
-                        DrawLayeredAreaFill(pbPoly.View(), {ctx.Plot.Left, topY, ctx.Plot.Right, iBaseY}, ctx.BullCol, 0.28f, 0.05f, true,
-                                            12);
+                        DrawLayeredAreaFill(polyView, {ctx.Plot.Left, topY, ctx.Plot.Right, iBaseY}, ctx.BullCol, 0.28f, 0.05f, true, 12);
                     Renderer::PushClipRect(upperClip);
                     Renderer::DrawPath(pbCurve.View(),
                                        Renderer::PathStyle{}.Stroke(ctx.BullCol, 1.8f).Join(Renderer::PathStrokeJoin::Round));
@@ -457,8 +493,7 @@ namespace Trade::Charts::Internal
                     const i32 botY = ClampI32((i32)ceilf(maxCurveY) + 2, iBaseY, ctx.Plot.Top + ctx.PriceH);
                     const Rect32 lowerClip = {ctx.Plot.Left, iBaseY, ctx.Plot.Right, ctx.Plot.Top + ctx.PriceH};
                     if (botY > iBaseY)
-                        DrawLayeredAreaFill(pbPoly.View(), {ctx.Plot.Left, iBaseY, ctx.Plot.Right, botY}, ctx.BearCol, 0.28f, 0.05f, false,
-                                            12);
+                        DrawLayeredAreaFill(polyView, {ctx.Plot.Left, iBaseY, ctx.Plot.Right, botY}, ctx.BearCol, 0.28f, 0.05f, false, 12);
                     Renderer::PushClipRect(lowerClip);
                     Renderer::DrawPath(pbCurve.View(),
                                        Renderer::PathStyle{}.Stroke(ctx.BearCol, 1.8f).Join(Renderer::PathStrokeJoin::Round));
@@ -473,7 +508,7 @@ namespace Trade::Charts::Internal
                     SStr_Format(bTag, S(" BASE %s "), bPx);
                 const Font::Family tagFont = ctx.UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
                 const SString sTag = FrameText(bTag);
-                const Renderer::FontSpec tagFontSpec = {tagFont, 9, Renderer::FontStyle_Bold};
+                const Renderer::FontSpec tagFontSpec = TabularFont(tagFont, 9, Renderer::FontStyle_Bold);
                 const Size16 tsz = Renderer::MeasureString(sTag, tagFontSpec);
                 const i32 tagTop = ClampI32(iBaseY - 14, ctx.Plot.Top + 2, ctx.Plot.Top + ctx.PriceH - 15);
                 const Rect32 tagRect = {ctx.Plot.Left + 6, tagTop, ctx.Plot.Left + 10 + (i32)tsz.Width, tagTop + 13};
