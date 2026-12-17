@@ -80,6 +80,11 @@ namespace Trade::Charts
         vs->SubAtr = false;
         vs->ChartMaximized = false;
 
+        vs->ShowFillMarkers = true;
+        vs->RulerModeActive = false;
+        for (u32 i = 0; i < 5; i++)
+            vs->SubPaneWeights[i] = 1.0f;
+
         vs->Draft = {};
         vs->LastHoveredPrice = 0.0;
         vs->IsMouseInPricePlot = false;
@@ -125,12 +130,21 @@ namespace Trade::Charts
         const u32 totalBars = eng->CandleCounts[instIdx];
         const f32 minVisF = Internal::MinZoomBarsForCount(totalBars);
         const f32 maxVisF = Internal::MaxZoomBarsForCount(totalBars);
+        const bool awaitingLiveCandles =
+            (!UI::IsAutomated() && eng->MarketStreamMode != StreamMode::OfflineSim && !eng->HasLiveCandles[instIdx]);
 
-        // Bidirectional sync & instant snap on instrument switch
+        if (rt.PrevRulerModeActive && !vs->RulerModeActive)
+        {
+            rt.Ruler = {};
+        }
+        rt.PrevRulerModeActive = vs->RulerModeActive;
+
+        // Bidirectional sync & instant snap on instrument switch or atomic initial live candle snapshot
         if (vs->BoundInstIdx != instIdx)
         {
             vs->BoundInstIdx = instIdx;
             vs->BoundBarIdx = eng->SelectedBarIndex;
+            rt.SyncedCandleResetRev = eng->CandleResetRevision[instIdx];
             vs->ScaleInitialized = false;
             vs->HoverInitialized = false;
             vs->CrosshairAlpha = 0.0f;
@@ -139,6 +153,8 @@ namespace Trade::Charts
             rt.LineDrag = {};
             rt.InlineHits = {};
             rt.LineHits = {};
+            rt.Ruler = {};
+            rt.Splitters.DragIdx = -1;
 
             vs->TargetVisibleBarsF = Internal::ClampF32((f32)vs->VisibleBars, minVisF, maxVisF);
             vs->VisibleBarsF = vs->TargetVisibleBarsF;
@@ -153,12 +169,29 @@ namespace Trade::Charts
             if (vs->BoundBarIdx != eng->SelectedBarIndex)
             {
                 vs->BoundBarIdx = eng->SelectedBarIndex;
+                rt.SyncedCandleResetRev = eng->CandleResetRevision[instIdx];
                 vs->PanBars = 0;
                 vs->TargetPanBarsF = 0.0f;
                 vs->PanBarsF = 0.0f;
                 vs->SyncedPanBars = 0;
                 vs->PanVelocityF = 0.0f;
                 vs->ScaleInitialized = false;
+                rt.Ruler = {};
+            }
+            if (rt.SyncedCandleResetRev != eng->CandleResetRevision[instIdx])
+            {
+                rt.SyncedCandleResetRev = eng->CandleResetRevision[instIdx];
+                vs->ScaleInitialized = false;
+                vs->PanVelocityF = 0.0f;
+                vs->TargetVisibleBarsF = Internal::ClampF32(vs->TargetVisibleBarsF, minVisF, maxVisF);
+                vs->VisibleBarsF = vs->TargetVisibleBarsF;
+                const f32 maxPan = Internal::MaxF32(0.0f, (f32)totalBars - vs->TargetVisibleBarsF);
+                vs->TargetPanBarsF = Internal::ClampF32(vs->TargetPanBarsF, 0.0f, maxPan);
+                vs->PanBarsF = vs->TargetPanBarsF;
+                vs->VisibleBars = (u32)Internal::ClampI32((i32)roundf(vs->VisibleBarsF), (i32)roundf(minVisF), (i32)roundf(maxVisF));
+                vs->PanBars = Internal::ClampI32((i32)roundf(vs->PanBarsF), 0, Internal::MaxI32(0, (i32)totalBars - (i32)vs->VisibleBars));
+                vs->SyncedVisibleBars = vs->VisibleBars;
+                vs->SyncedPanBars = vs->PanBars;
             }
             if (vs->VisibleBars != vs->SyncedVisibleBars)
             {
@@ -172,6 +205,11 @@ namespace Trade::Charts
                 vs->PanVelocityF = 0.0f;
                 vs->SyncedPanBars = vs->PanBars;
             }
+        }
+        if (awaitingLiveCandles)
+        {
+            vs->ScaleInitialized = false;
+            vs->PanVelocityF = 0.0f;
         }
 
         // Pre-resolve plot hit-box & desired mouse cursor before creating element
@@ -203,7 +241,7 @@ namespace Trade::Charts
         const i32 fallbackLeft = canvas.Geometry.BorderRect.Left + 8;
         const i32 fallbackTop = canvas.Geometry.BorderRect.Top + 24;
         const i32 fallbackW = Internal::MaxI32(120, (canvas.Geometry.BorderRect.Right - canvas.Geometry.BorderRect.Left) - 80);
-        const i32 fallbackPriceH = Internal::MaxI32(100, (canvas.Geometry.BorderRect.Bottom - canvas.Geometry.BorderRect.Top) - 32);
+        const i32 fallbackPriceH = Internal::MaxI32(100, (canvas.Geometry.BorderRect.Bottom - canvas.Geometry.BorderRect.Top) - 48);
 
         const i32 plotLeft = vs->LastKnownPlotWidth > 40 ? vs->LastKnownPlotLeft : fallbackLeft;
         const i32 plotTop = vs->LastKnownPriceH > 40 ? vs->LastKnownPlotTop : fallbackTop;
@@ -212,7 +250,8 @@ namespace Trade::Charts
 
         Internal::HandleCanvasOrderLineInput(eng, vs, instIdx, spec, canvas, canvasRes, mouse, plotLeft, plotTop, plotW, priceH);
 
-        if (!rt.SuppressPanUntilRelease && rt.LineDrag.Kind == Internal::LineDragKind::None &&
+        if (!awaitingLiveCandles && !rt.SuppressPanUntilRelease && rt.LineDrag.Kind == Internal::LineDragKind::None &&
+            !vs->RulerModeActive && !rt.Ruler.Dragging && rt.Splitters.DragIdx < 0 &&
             canvasRes.MouseDoubleClicked(::Input::PointerButton::Left))
         {
             vs->TargetPanBarsF = 0.0f;
@@ -237,6 +276,7 @@ namespace Trade::Charts
         UI::ConsumeScrollEvents(canvas.ID, UI::ScrollAxes::Both,
                                 [&](const UI::Event& evt, UI::WheelDelta delta)
                                 {
+                                    if (awaitingLiveCandles) return;
                                     if (evt.ScrollUnit == ::Input::ScrollUnit::Pixel && fabsf(delta.X) > fabsf(delta.Y) * 1.15f)
                                     {
                                         const f32 stepX = (f32)Internal::MaxI32(1, plotW) / Internal::MaxF32(1.0f, vs->VisibleBarsF);
@@ -260,8 +300,11 @@ namespace Trade::Charts
         for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
         {
             if (evt->Kind != UI::EventKind::Magnify || evt->TargetID != canvas.ID) continue;
-            const f32 mag = Internal::ClampF32(evt->MagnifyDelta, -1.2f, 1.2f);
-            if (fabsf(mag) > 1e-4f) applyAnchoredZoom(expf(-mag * 1.35f), evt->Position.X);
+            if (!awaitingLiveCandles)
+            {
+                const f32 mag = Internal::ClampF32(evt->MagnifyDelta, -1.2f, 1.2f);
+                if (fabsf(mag) > 1e-4f) applyAnchoredZoom(expf(-mag * 1.35f), evt->Position.X);
+            }
             UI::ConsumeEvent(evt);
         }
 
@@ -269,9 +312,10 @@ namespace Trade::Charts
         const bool reduced = Internal::IsMotionReduced();
         const f32 stepXForDrag = (f32)Internal::MaxI32(1, plotW) / Internal::MaxF32(1.0f, vs->VisibleBarsF);
 
-        // 1:1 Drag panning across historical bars (suppressed while dragging a horizontal price line)
+        // 1:1 Drag panning across historical bars (suppressed while dragging price line, ruler, or subpane splitter)
         const UI::DragState drag = UI::GetDragState(canvas.ID);
-        const bool allowHorizDrag = (rt.LineDrag.Kind == Internal::LineDragKind::None && !rt.SuppressPanUntilRelease);
+        const bool allowHorizDrag = !awaitingLiveCandles && (rt.LineDrag.Kind == Internal::LineDragKind::None && !rt.Ruler.Dragging &&
+                                                             rt.Splitters.DragIdx < 0 && !rt.SuppressPanUntilRelease);
         const bool activeDrag = allowHorizDrag && (drag.DragID == canvas.ID && !drag.Released && !drag.Cancelled);
         if (allowHorizDrag && drag.Started && drag.DragID == canvas.ID)
         {

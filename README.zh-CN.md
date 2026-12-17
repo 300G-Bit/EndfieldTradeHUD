@@ -13,9 +13,10 @@
   在「设置 → OKX 账户」提供两种只读认证方式，代码库中不包含任何实盘下单、撤单、改杠杆或资金划转调用：
   1. **应用内只读 API Key（`okx_api_win32.cpp`）**：不因长时间未登录过期；使用 Windows 原生 `BCrypt` HMAC-SHA256 与 `WinHTTP` 仅调用 6 个只读 `GET` 接口（`/api/v5/asset/asset-valuation`、`/api/v5/account/balance`、`/api/v5/asset/balances`、`/api/v5/account/positions`、`/api/v5/account/trade-fee` 现货/永续），支持选择 `Global / EEA / US / TR` 站点，凭证经 Windows DPAPI 加密落盘（`%LOCALAPPDATA%/EndfieldTradeHUD/okx_api_cred.bin`）。
   2. **应用内 OKX CLI 浏览器 OAuth 登录（`okx_cli_proc_win32.cpp`、`okx_cli_win32.cpp`）**：可直接在设置页发起 `okx auth login --manual --site <global|eea|us|tr>` 并打开浏览器确认设备码，通过只读白名单执行 `auth status`、`account balance-all`、`account positions`、`account fees` 查询；子进程托管在 Win32 Job Object 中，退出时统一清理。
-- **公开行情与全量目录（`src/services/okx/`）**：
+- **公开行情、零闪烁冷启动与全量目录（`src/services/okx/`）**：
   - 使用 `WinHTTP WebSocket`（`okx_ws_win32.cpp`）连接 OKX v5 公开通道（`wss://ws.okx.com:8443/ws/v5/public` 与 `/ws/v5/business`），订阅 `tickers`、12 档 `books`、实时逐笔成交 `trades`、`candle1m..1D`、`mark-price`、`index-tickers`、`funding-rate`（含资金费率倒计时）与 `open-interest`，断线后自动回退至公开 REST 接口（`okx_rest_market.cpp`、`okx_rest_candles.cpp`），标的栏显示当前数据源状态。
-  - 解析 OKX 真实合约规格（`maxLever`、`minSz`、`ctVal`、`lotSz`、`tickSz`），支持左滑分页加载最多 2,048 根历史 K 线（离线与测试环境内置 360 根种子 K 线）；拉取最多 2,048 个 OKX 在线 USDT 永续/现货标的（完整覆盖美股代币 `instCategory=3` 与金属等品类），通过虚拟化 `UI::ListView` 目录抽屉流畅检索，支持「美股 / 永续 / 现货」分类筛选与中英文别名搜索（如 `NVDA` / `英伟达` / `特斯拉` / `美股`）。
+  - **桌面 `.exe` 零闪烁/零回弹冷启动**：启动阶段在首个 300 根实时 K 线与盘口快照抵达前屏蔽种子数据被实时行情覆盖，首帧实时快照到达时通过 `HasLiveCandles`、`HasLiveBook` 与 `CandleResetRevision` 原子级 1:1 锁定坐标轴与盘口深度条，离线环境自动单帧切换至本地种子模式。
+  - 解析 OKX 真实合约规格（`maxLever`、`minSz`、`ctVal`、`lotSz`、`tickSz`），支持左滑分页加载最多 2,048 根历史 K 线；拉取最多 2,048 个 OKX 在线 USDT 永续/现货标的（完整覆盖美股代币 `instCategory=3` 与金属等品类），支持分类筛选与中英文别名检索。
 
 ### 2. 双模式（自定义资金模拟盘 / 实盘只读自动同步）、撮合风控与盈亏分析（`src/engine/`、`src/ui/panels/`）
 1. **模拟盘（`TradingMode::Sim`）**：支持在设置中输入任意正数 USDT 作为模拟初始本金并随时重置，本地完成 12 档盘口深度撮合。
@@ -28,17 +29,17 @@
   - **持仓 / 挂单行内操作**：持仓列表支持行内 `[止盈/止损]` 编辑、`[50%]` 一键半仓平仓、`[平仓]` 全平与点击标的快速切图；当前委托支持行内 `[改价]`（`AmendSimOrder`）、`[全部撤单]` 与 `POST` 标识。
   - **盈亏分析（第 4 标签页 `盈亏分析 / ANALYTICS`）**：实时汇总已实现盈亏、胜率、盈亏比（Profit Factor）、平均盈利/亏损、累计手续费、净盈亏以及按标的分组的盈亏明细。
 
-### 3. K 线图表、`[盘口 | 逐笔]` 面板与图上快捷交易（`src/ui/chart/`）
-- **6 种图表模式**：`蜡烛`（`CNDL`）、`空心`（`HLLW`）、`平均K`（`HA`）、`美国线`（`OHLC`）、`面积`（`AREA`，Fritsch-Carlson 单调三次样条）与 `基准`（`BASE`）。
-- **视口高低点标注与重绘控制**：随时间尺度（`1m / 5m / 15m / 1H / 4H / 1D`）与缩放/平移实时在对应 K 线处标注当前可见区间最高价与最低价；支持以光标为锚点的连续缩放（`16..640` 根）、拖拽平移与惯性滑行、Y 轴阻尼过渡、十字准星悬浮读数以及 `扩大 / 还原` 视图切换。过渡收敛后停止请求重绘帧，并适配系统 `ReducedMotion` 设置。
-- **主图叠加与副图**：
-  - 主图叠加：`EMA`（9/21/55）、`MA`（20/60/120）、`布林`（BOLL 20,2）、`VWAP`、`SAR`。
-  - 同步副图：`成交量`（VOL + MAVOL5/20）、`MACD(12,26,9)`、`RSI(14)`、`KDJ(9,3,3)` 与 `ATR(14)`。
-- **图上持仓快捷标签、`[盘口 | 逐笔]` 点击填价与 24h 遥测**：默认隐藏右侧下单栏（可在设置中开启）；右侧深度面板支持 `[盘口 | 逐笔]` 一键切换（自适应展示 `3+3` 至扩大视图 `10+10` 档 L2 深度或最新 32 笔逐笔成交），点击任意盘口档位或逐笔成交即可呼出悬浮委托卡并自动填入限价。主图持仓均价线附带行内 `[+TP]`、`[+SL]` 与 `[×]` 快捷操作标签，并支持直接拖拽草稿线、挂单线与止盈止损线。24h 高低价区间、成交额、标记/指数价、资金费率与持仓量排布于盘口/逐笔面板下方。
+### 3. 战术级 K 线图表、`[盘口 | 深度 | 逐笔]` 三态面板与图上交易（`src/ui/chart/`）
+- **6 种图表模式与底部锁定时间轴**：`蜡烛`（`CNDL`）、`空心`（`HLLW`）、`平均K`（`HA`）、`美国线`（`OHLC`）、`面积`（`AREA`，Fritsch-Carlson 单调三次样条）与 `基准`（`BASE`）；底部配备 K 线锁定的 UTC+8 时间刻度轴、十字准星时间胶囊、当前 K 线收线倒计时标签（`⏱ MM:SS` / `HH:MM:SS`）、可见区间最高/最低价标注、光标锚点缩放（`16..640` 根）以及 `扩大 / 还原` 视图切换，静止态严格保持 0% 空闲 CPU。
+- **多色 `TextSpan` 指标图例与可拖拽副图分隔条**：主图叠加（`EMA 9/21/55`、`MA 20/60/120`、`BOLL 20,2`、`VWAP`、`SAR`）与同步副图（`VOL`、`MACD`、`RSI`、`KDJ`、`ATR`）采用与曲线颜色一一对应的多色 `Renderer::TextSpan` 读数；副图顶部支持鼠标拖拽无级调节高度权重及一键 `[×]` 关闭。
+- **历史成交标记与战术价格/时间测距尺（`chart_tactical.cpp`）**：
+  - **图上历史成交点（`成交点 / FILLS`）**：按毫秒级成交时间戳（`FilledTsMs`）在对应 K 线绘制买入 `▲` / 卖出 `▼` 战术标记与悬停成交明细（支持工具栏与设置页开关并持久化）。
+  - **价格与时间测距尺（`测距 / RULER`、`R` 键或 `Shift + 拖拽`）**：框选测量区间涨跌额（`±Δ%`）、K 线根数与持续时长以及模拟仓位盈亏。
+- **三态 `[盘口 | 深度 | 逐笔]` 面板与图上持仓标签**：深度面板支持 `盘口`（自适应 `3+3` 至扩大视图 `10+10` 档 L2）、`深度`（`ob_depth_canvas` 买卖累计深度山峰曲线与悬停读数）和 `逐笔`（最新 32 笔实时成交）切换，点击任意盘口档位、深度曲线位置或逐笔成交即可呼出悬浮委托卡并填入限价；主图持仓线附带行内 `[+TP]`、`[+SL]`、`[×]` 标签并支持拖拽改价。
 
-### 4. 极简顶栏、全页四分区设置与双语双主题（`src/ui/panels/settings_page.cpp`、`settings_okx.cpp`、`src/ui/theme/`、`src/core/i18n*`）
-- 顶栏仅保留品牌标识、`模拟盘 / 实盘` 切换与 `设置 / 返回终端` 入口。
-- 独立全页设置视图采用左侧分类导航 + 右侧卡片列表布局，分为「语言与外观」「模拟盘资金」「OKX 账户」「图表与交易」四个分区，集中管理墨黑（`Ink`）/ 纸白（`Paper`）主题、中 / 英双语、右侧下单栏开关、右侧下单与图上快捷下单两项独立确认横幅开关、自定义模拟资金、OKX 认证与图表显示偏好。
+### 4. 全局 `Ctrl+K` 命令面板、自选排序、快捷键与全页四分区设置（`src/ui/panels/`、`src/ui/theme/`、`src/core/i18n*`）
+- **全局 `Ctrl+K` / `/` 命令与全市场检索面板（`command_palette.cpp`）**：随时按 `Ctrl+K`、`/` 或点击顶栏 `搜索 · Ctrl+K` 即可在 2,048 个 OKX 标的（支持 `英伟`、`黄金`、`BTC` 等中英文别名）与 14 项 `>` 快捷命令间瞬时跳转执行；主工作区支持 `1`..`6` 切换周期、`R` 切换测距尺、`Space` 快捷开单、`Esc` 分层取消以及自选列表按 `默认 / 涨跌% / 成交额 / 价格` 排序。
+- 独立全页设置视图分为「语言与外观」「模拟盘资金」「OKX 账户」「图表与交易」四个分区，集中管理墨黑（`Ink`）/ 纸白（`Paper`）主题、中 / 英双语、右侧下单栏与两项独立确认横幅开关、历史成交标记开关、自定义模拟资金与 OKX 只读认证。
 
 ---
 
@@ -53,8 +54,8 @@
 | `src/engine/` | 本地双轨模拟引擎：账本估值与资金费率结算（`paper_ledger.cpp`）、盘口撮合与 TP/SL（`paper_matching.cpp`）、合约规格与风控校验（`paper_risk.cpp`）、技术指标与种子数据（`paper_technicals.cpp`）、JSON 持久化（`paper_storage.cpp`）与主入口（`paper_engine.{h,cpp}`） |
 | `src/services/okx/` | OKX 只读桥接：Win32 DPAPI + BCrypt 只读 API Key 客户端（`okx_api_win32.cpp`）、Win32 Job Object CLI / OAuth 执行器（`okx_cli_proc_win32.cpp`、`okx_cli_win32.cpp`）、WinHTTP WebSocket 行情（`okx_ws_win32.cpp`）、公开 REST 行情与历史分页（`okx_rest_market.cpp`、`okx_rest_candles.cpp`）、行情与账户费率 JSON 解析（`okx_parser.cpp`、`okx_parser_account.cpp`）与协调层（`okx_bridge.{h,cpp}`） |
 | `src/ui/theme/` | 墨黑/纸白主题定义（`theme_definitions.cpp`）、切角与卡片几何绘制（`theme_geometry.cpp`）与自定义控件（`theme_widgets.cpp`） |
-| `src/ui/chart/` | K 线画布（`chart_canvas.{h,cpp}`、`chart_series.cpp`、`chart_indicators.cpp`、`chart_subpanes.cpp`、`chart_order_lines.cpp`、`chart_render.cpp`、`chart_interaction.cpp`）、净值迷你图（`equity_sparkline.cpp`）与 12 档盘口深度 + 实时逐笔面板（`orderbook_panel.cpp`） |
-| `src/ui/panels/` | 各工作区面板、Blotter v2 盈亏分析与全页设置视图（`ui_state.h`、`app_bar.cpp`、`kpi_strip.cpp`、`watchlist_panel.cpp`、`chart_stage.cpp`、`chart_order_card.cpp`、`blotter_panel.cpp`、`blotter_analytics.cpp`、`order_ticket.cpp`、`settings_page.cpp`、`settings_okx.cpp`、`overlays.cpp`、`panel_helpers.cpp`） |
+| `src/ui/chart/` | K 线画布与战术图层（`chart_canvas.{h,cpp}`、`chart_series.cpp`、`chart_indicators.cpp`、`chart_subpanes.cpp`、`chart_order_lines.cpp`、`chart_render.cpp`、`chart_tactical.cpp`、`chart_interaction.cpp`）、净值迷你图（`equity_sparkline.cpp`）与 `[盘口 \| 深度 \| 逐笔]` 三态面板（`orderbook_panel.cpp`） |
+| `src/ui/panels/` | 各工作区面板、全局命令面板、Blotter v2 盈亏分析与全页设置视图（`ui_state.h`、`app_bar.cpp`、`command_palette.cpp`、`kpi_strip.cpp`、`watchlist_panel.cpp`、`chart_stage.cpp`、`chart_order_card.cpp`、`blotter_panel.cpp`、`blotter_analytics.cpp`、`order_ticket.cpp`、`settings_page.cpp`、`settings_okx.cpp`、`overlays.cpp`、`panel_helpers.cpp`） |
 | `tests/app.test` | LoopUI 自动化回归测试脚本 |
 
 ---

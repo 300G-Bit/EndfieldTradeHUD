@@ -32,6 +32,8 @@ namespace App
         g->ChartView.ShowExtremes = g->Engine.Prefs.ShowExtremes;
         g->ChartView.ShowPositionLines = g->Engine.Prefs.ShowPositionLines;
         g->ChartView.ShowCrosshair = g->Engine.Prefs.ShowCrosshair;
+        g->ChartView.ShowFillMarkers = g->Engine.Prefs.ShowFillMarkers;
+        g->ChartView.RulerModeActive = false;
         if (g->Engine.Prefs.PrimaryChartMode < (u8)Trade::Charts::ChartMode::Count)
         {
             const auto savedMode = (Trade::Charts::ChartMode)g->Engine.Prefs.PrimaryChartMode;
@@ -43,8 +45,13 @@ namespace App
         Endfield::SetLanguageTypography(g->ChartView.UseChinese);
 
         g->WatchFilter = 0;
+        g->WatchSortMode = 0;
         g->CatalogFilter = 0;
         g->WatchAddOpen = false;
+        g->CmdPaletteOpen = false;
+        g->CmdPaletteSelected = 0;
+        g->CmdPaletteQueryRev = 0;
+        g->CmdPaletteScopeId = {};
         g->SettingsOpen = false;
         g->BlotterTab = 0;
         g->SettingsTab = 0;
@@ -88,7 +95,9 @@ namespace App
         g->ApiKeyInput = UI::TextInput::MakeState(128);
         g->ApiSecretInput = UI::TextInput::MakeState(128);
         g->ApiPassphraseInput = UI::TextInput::MakeState(128);
+        g->CmdPaletteInput = UI::TextInput::MakeState(128);
         g->CatalogListView = UI::ListView::MakeState();
+        g->CmdPaletteListView = UI::ListView::MakeState();
 
         g->Toasts = UI::Toast::MakeState(8);
 
@@ -148,6 +157,7 @@ namespace App
         UI::EndContainer();
 
         if (!g->SettingsOpen) Trade::Panels::BuildConfirmBandOverlay(g);
+        Trade::Panels::BuildCommandPaletteOverlay(g);
         Trade::Panels::BuildToastHost(g);
     }
 
@@ -182,7 +192,9 @@ namespace App
         UI::TextInput::ReleaseState(g->ApiKeyInput);
         UI::TextInput::ReleaseState(g->ApiSecretInput);
         UI::TextInput::ReleaseState(g->ApiPassphraseInput);
+        UI::TextInput::ReleaseState(g->CmdPaletteInput);
         UI::ListView::ReleaseState(g->CatalogListView);
+        UI::ListView::ReleaseState(g->CmdPaletteListView);
 
         UI::Toast::ReleaseState(g->Toasts);
     }

@@ -74,7 +74,7 @@ namespace Trade
             for (u32 i = 0; i < pl.FillCount; i++)
             {
                 const PaperOrder& f = pl.FillHistory[i];
-                Json::Value jf = Json::MakeObject(a, 13);
+                Json::Value jf = Json::MakeObject(a, 14);
                 Json::ObjectSet(a, &jf, S("id"), Json::MakeNumber((f64)f.OrderId));
                 Json::ObjectSet(a, &jf, S("instId"), Json::MakeString(a, f.InstId));
                 Json::ObjectSet(a, &jf, S("type"), Json::MakeNumber((f64)(u8)f.Type));
@@ -88,6 +88,7 @@ namespace Trade
                 Json::ObjectSet(a, &jf, S("leverage"), Json::MakeNumber(f.Leverage));
                 Json::ObjectSet(a, &jf, S("postOnly"), Json::MakeBool(f.PostOnly));
                 Json::ObjectSet(a, &jf, S("createdSec"), Json::MakeNumber((f64)f.CreatedSec));
+                Json::ObjectSet(a, &jf, S("filledTsMs"), Json::MakeNumber((f64)f.FilledTsMs));
                 Json::ArrayPush(a, &fillArr, jf);
             }
             Json::ObjectSet(a, &jl, S("fills"), fillArr);
@@ -269,6 +270,10 @@ namespace Trade
                     f.PostOnly = (f.OrdType == OrderType::Limit) && Json::AsBool(Json::Get(jf, S("postOnly")), false);
                     const f64 createdNum = Json::AsNumber(Json::Get(jf, S("createdSec")), 0.0);
                     f.CreatedSec = (std::isfinite(createdNum) && createdNum >= 0.0) ? (u64)createdNum : 0ull;
+                    const f64 filledTsNum = Json::AsNumber(Json::Get(jf, S("filledTsMs")), 0.0);
+                    f.FilledTsMs = (std::isfinite(filledTsNum) && filledTsNum > 0.0)
+                                       ? (u64)filledTsNum
+                                       : (f.CreatedSec >= 1700000000ull ? f.CreatedSec * 1000ull : 0ull);
                 }
             }
 
@@ -308,13 +313,14 @@ namespace Trade
         Json::ObjectSet(a, &root, S("selectedBarIndex"), Json::MakeNumber((f64)(eng->SelectedBarIndex < 6 ? eng->SelectedBarIndex : 2)));
         Json::ObjectSet(a, &root, S("lang"), Json::MakeNumber((f64)(u8)eng->Language));
 
-        Json::Value prefs = Json::MakeObject(a, 10);
+        Json::Value prefs = Json::MakeObject(a, 11);
         Json::ObjectSet(a, &prefs, S("showRightOrderRail"), Json::MakeBool(eng->Prefs.ShowRightOrderRail));
         Json::ObjectSet(a, &prefs, S("useConfirmBand"), Json::MakeBool(eng->Prefs.UseConfirmBand));
         Json::ObjectSet(a, &prefs, S("useChartOrderConfirm"), Json::MakeBool(eng->Prefs.UseChartOrderConfirm));
         Json::ObjectSet(a, &prefs, S("showExtremes"), Json::MakeBool(eng->Prefs.ShowExtremes));
         Json::ObjectSet(a, &prefs, S("showPositionLines"), Json::MakeBool(eng->Prefs.ShowPositionLines));
         Json::ObjectSet(a, &prefs, S("showCrosshair"), Json::MakeBool(eng->Prefs.ShowCrosshair));
+        Json::ObjectSet(a, &prefs, S("showFillMarkers"), Json::MakeBool(eng->Prefs.ShowFillMarkers));
         Json::ObjectSet(a, &prefs, S("primaryChartMode"),
                         Json::MakeNumber((f64)(eng->Prefs.PrimaryChartMode < 6 ? eng->Prefs.PrimaryChartMode : 0)));
         Json::ObjectSet(a, &prefs, S("simInitialUsdt"), Json::MakeNumber(eng->Prefs.SimInitialUsdt));
@@ -399,6 +405,7 @@ namespace Trade
             eng->Prefs.ShowExtremes = Json::AsBool(Json::Get(prefs, S("showExtremes")), true);
             eng->Prefs.ShowPositionLines = Json::AsBool(Json::Get(prefs, S("showPositionLines")), true);
             eng->Prefs.ShowCrosshair = Json::AsBool(Json::Get(prefs, S("showCrosshair")), true);
+            eng->Prefs.ShowFillMarkers = Json::AsBool(Json::Get(prefs, S("showFillMarkers")), true);
             const u32 chartModeVal = Json::AsUInt(Json::Get(prefs, S("primaryChartMode")), (u32)eng->Prefs.PrimaryChartMode);
             eng->Prefs.PrimaryChartMode = chartModeVal < 6 ? (u8)chartModeVal : 0;
             const f64 initCap = Json::AsNumber(Json::Get(prefs, S("simInitialUsdt")), eng->Prefs.SimInitialUsdt);

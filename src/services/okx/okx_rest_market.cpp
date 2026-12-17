@@ -167,6 +167,7 @@ namespace Trade::Bridge::Detail
             const i32 foundIdx = FindInstrumentIndex(eng, ctx->TradesReqInstId);
             if (foundIdx < 0) return;
             const u32 instIdx = (u32)foundIdx;
+            SyncMarketPollSlot(ctx, eng, instIdx);
 
             ParsedRawTrade items[MaxRecentTrades] = {};
             u32 count = 0;
@@ -444,6 +445,21 @@ namespace Trade::Bridge::Detail
         return g_hist;
     }
 
+    void SyncMarketPollSlot(MarketPollContext* ctx, EngineState* eng, u32 instIdx)
+    {
+        if (!ctx || !eng || instIdx >= eng->InstrumentCount) return;
+        const SChar* curId = eng->Instruments[instIdx].InstId;
+        if (SStr_CompareIgnoreCaseAscii(ctx->TrackedInstId[instIdx], curId) != 0)
+        {
+            SStr_Copy(ctx->TrackedInstId[instIdx], curId);
+            ctx->HasLiveCandles[instIdx] = ctx->HasLiveTrades[instIdx] = ctx->HasLiveSwapAux[instIdx] = false;
+            ctx->LastTradeId[instIdx] = ctx->LastTradeTsMs[instIdx] = 0;
+            eng->HasLiveCandles[instIdx] = eng->HasLiveBook[instIdx] = false;
+        }
+        else if (!eng->HasLiveCandles[instIdx])
+            ctx->HasLiveCandles[instIdx] = false;
+    }
+
     void ApplyTickerToEngine(EngineState* eng, const SChar* instId, bool isSwapHint, f64 last, f64 open24, f64 high24, f64 low24,
                              f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles)
     {
@@ -452,6 +468,7 @@ namespace Trade::Bridge::Detail
         const i32 idx = FindInstrumentIndex(eng, instId);
         if (idx >= 0)
         {
+            SyncMarketPollSlot(g_mkt, eng, (u32)idx);
             InstrumentSpec& s = eng->Instruments[idx];
             const bool isSwap = (s.Type == InstType::Swap);
             if (last > 0.0)
@@ -459,15 +476,14 @@ namespace Trade::Bridge::Detail
                 s.LastPrice = last;
                 if (!fromWs || s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = last;
 
-                // Only track intra-bar tip updates on SelectedInstrument while tickerTsMs falls inside the active open candle window
+                // Never mutate synthetic seed bars with live ticker prices before HasLiveCandles is true
                 const u32 cc = eng->CandleCounts[idx];
-                if (cc > 0 && (u32)idx == eng->SelectedInstrument)
+                if (eng->HasLiveCandles[idx] && cc > 0 && (u32)idx == eng->SelectedInstrument)
                 {
                     CandleBar& tip = eng->Candles[idx][cc - 1];
                     const u64 barDurMs = BarIntervalDurationMs(eng->SelectedBarIndex);
-                    const bool inActiveBarWindow = (g_mkt && g_mkt->HasLiveCandles[idx]) ? (tickerTsMs >= tip.TimestampMs && barDurMs > 0 &&
-                                                                                            tickerTsMs < tip.TimestampMs + barDurMs)
-                                                                                         : true;
+                    const bool inActiveBarWindow =
+                        (tickerTsMs >= tip.TimestampMs && barDurMs > 0 && tickerTsMs < tip.TimestampMs + barDurMs);
                     if (inActiveBarWindow)
                     {
                         tip.Close = last;
@@ -492,7 +508,11 @@ namespace Trade::Bridge::Detail
             if (baseVol > 0.0) s.VolBase24h = baseVol;
             if (usdVol > 0.0) s.VolUsd24h = usdVol;
             if (!isSwap && last > 0.0) s.IndexPrice = last;
-            if ((u32)idx != eng->SelectedInstrument) SynthesizeOrderBookFromPrice(eng, (u32)idx);
+            if ((u32)idx != eng->SelectedInstrument)
+            {
+                SynthesizeOrderBookFromPrice(eng, (u32)idx);
+                eng->HasLiveBook[idx] = false;
+            }
         }
 
         if (!isSwapHint && last > 0.0)
@@ -550,6 +570,7 @@ namespace Trade::Bridge::Detail
             book.Bids[book.BidCount++] = {bidPx[i], sz, cumBid};
         }
 
+        if (book.AskCount > 0 || book.BidCount > 0) eng->HasLiveBook[instIdx] = true;
         FinalizeOrderBookMetrics(eng, instIdx, updatedMs, updateLastFromMid);
     }
 
@@ -559,6 +580,7 @@ namespace Trade::Bridge::Detail
 
         if (g_mkt)
         {
+            SyncMarketPollSlot(g_mkt, eng, instIdx);
             if (!g_mkt->HasLiveTrades[instIdx])
             {
                 eng->RecentTradeCounts[instIdx] = 0;
@@ -608,26 +630,18 @@ namespace Trade::Bridge::Detail
     {
         if (!g_mkt || !eng || UI::IsAutomated()) return;
         g_mkt->Engine = eng;
-
-        if (g_mkt->CatalogSwapReq == Http::InvalidRequestId)
+        auto startCat = [](Http::RequestId* slot, const SChar* url, Http::ResponseFn cb)
         {
+            if (*slot != Http::InvalidRequestId) return;
             Http::Request req = {};
             req.Method = Http::Method::Get;
-            req.Url = S("https://www.okx.com/api/v5/public/instruments?instType=SWAP");
-            req.ResponseCallback = OnCatalogSwapResponse;
+            req.Url = url;
+            req.ResponseCallback = cb;
             req.UserData = g_mkt;
-            g_mkt->CatalogSwapReq = Http::Start(req);
-        }
-
-        if (g_mkt->CatalogSpotReq == Http::InvalidRequestId)
-        {
-            Http::Request req = {};
-            req.Method = Http::Method::Get;
-            req.Url = S("https://www.okx.com/api/v5/public/instruments?instType=SPOT");
-            req.ResponseCallback = OnCatalogSpotResponse;
-            req.UserData = g_mkt;
-            g_mkt->CatalogSpotReq = Http::Start(req);
-        }
+            *slot = Http::Start(req);
+        };
+        startCat(&g_mkt->CatalogSwapReq, S("https://www.okx.com/api/v5/public/instruments?instType=SWAP"), OnCatalogSwapResponse);
+        startCat(&g_mkt->CatalogSpotReq, S("https://www.okx.com/api/v5/public/instruments?instType=SPOT"), OnCatalogSpotResponse);
     }
 
     void RestRequestMarketRefresh(EngineState* eng, bool includeCandles)
@@ -636,6 +650,7 @@ namespace Trade::Bridge::Detail
         g_mkt->Engine = eng;
 
         const u32 instIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
+        SyncMarketPollSlot(g_mkt, eng, instIdx);
         const InstrumentSpec& spec = eng->Instruments[instIdx];
 
         if (!IsWebSocketConnected())
@@ -686,6 +701,8 @@ namespace Trade::Bridge::Detail
             for (u32 i = 0; i < MaxInstruments; i++)
             {
                 g_mkt->HasLiveCandles[i] = false;
+                eng->HasLiveCandles[i] = false;
+                eng->CandleResetRevision[i]++;
                 eng->CandleHistoryLoading[i] = false;
                 eng->CandleHistoryExhausted[i] = false;
             }

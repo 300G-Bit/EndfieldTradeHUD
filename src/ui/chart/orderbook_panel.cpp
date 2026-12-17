@@ -8,8 +8,9 @@ namespace Trade::Charts
         {
             u32 BoundInstIdx = 0xFFFFFFFFu;
             bool Initialized = false;
+            bool WasLiveBook = false;
             bool HasAnyDepth = false;
-            bool ShowTrades = false;
+            u8 PanelMode = 0; // 0 = Book, 1 = Depth, 2 = Trades
             u64 PanelElementId = 0;
             i32 LastPanelH = 0;
             u64 AskRowId[MaxBookLevels] = {};
@@ -67,7 +68,7 @@ namespace Trade::Charts
                                       .FlexGrow(1)
                                       .MinWidth(UI::SizePixels(0))
                                       .Height(UI::SizePixels(heightPx))
-                                      .Padding(UI::Padding(0, 6))
+                                      .Padding(UI::Padding(0, 4))
                                       .Border(UI::Border(0))
                                       .BackgroundColor(Color(0, 0, 0, 0))
                                       .JustifyContent(UI::JustifyContent::Center)
@@ -231,8 +232,10 @@ namespace Trade::Charts
         const i32 obiTopMargin = compact ? 1 : 3;
         const bool showObi = (effH >= 155);
 
-        const u32 askShow = book.AskCount < levels ? book.AskCount : levels;
-        const u32 bidShow = book.BidCount < levels ? book.BidCount : levels;
+        const bool awaitingLiveBook = (!UI::IsAutomated() && eng->MarketStreamMode != StreamMode::OfflineSim && !eng->HasLiveBook[instIdx]);
+
+        const u32 askShow = awaitingLiveBook ? 0u : (book.AskCount < levels ? book.AskCount : levels);
+        const u32 bidShow = awaitingLiveBook ? 0u : (book.BidCount < levels ? book.BidCount : levels);
         const bool hasAsks = (askShow > 0 && book.Asks[0].Price > 0.0);
         const bool hasBids = (bidShow > 0 && book.Bids[0].Price > 0.0);
         const bool hasBothSides = (hasAsks && hasBids);
@@ -244,48 +247,59 @@ namespace Trade::Charts
 
         const f32 dt = Internal::SampleFrameDt();
         const bool reduced = Internal::IsMotionReduced();
-        const bool snapNow = (!g_obAnim.Initialized || g_obAnim.BoundInstIdx != instIdx || reduced);
         bool obMoving = false;
-
-        g_obAnim.BoundInstIdx = instIdx;
-        g_obAnim.Initialized = true;
-        g_obAnim.HasAnyDepth = hasAnyDepth;
-
-        for (u32 i = 0; i < askShow && i < MaxBookLevels; i++)
-        {
-            const f32 target = Internal::ClampF32((f32)(book.Asks[i].CumSize / safeMaxCum), 0.04f, 1.0f);
-            if (snapNow)
-                g_obAnim.AskDepthFrac[i] = target;
-            else
-                Internal::DampF32(g_obAnim.AskDepthFrac[i], target, 18.0f, dt, 0.006f, reduced, obMoving);
-        }
-        for (u32 i = 0; i < bidShow && i < MaxBookLevels; i++)
-        {
-            const f32 target = Internal::ClampF32((f32)(book.Bids[i].CumSize / safeMaxCum), 0.04f, 1.0f);
-            if (snapNow)
-                g_obAnim.BidDepthFrac[i] = target;
-            else
-                Internal::DampF32(g_obAnim.BidDepthFrac[i], target, 18.0f, dt, 0.006f, reduced, obMoving);
-        }
-
         f64 bidSharePct = 50.0;
-        if (hasBothSides)
-            bidSharePct = Internal::MinF(95.0, Internal::MaxF(5.0, 50.0 + book.ImbalancePct * 0.5));
-        else if (hasBids)
-            bidSharePct = 95.0;
-        else if (hasAsks)
-            bidSharePct = 5.0;
 
-        if (hasAnyDepth)
+        if (awaitingLiveBook)
         {
-            const f32 targetBidShare = (f32)(bidSharePct * 0.01);
-            if (snapNow)
-                g_obAnim.BidShareFrac = targetBidShare;
-            else
-                Internal::DampF32(g_obAnim.BidShareFrac, targetBidShare, 16.0f, dt, 0.006f, reduced, obMoving);
+            g_obAnim.BoundInstIdx = instIdx;
+            g_obAnim.Initialized = false;
+            g_obAnim.WasLiveBook = false;
+            g_obAnim.HasAnyDepth = false;
+        }
+        else
+        {
+            const bool snapNow = (!g_obAnim.Initialized || !g_obAnim.WasLiveBook || g_obAnim.BoundInstIdx != instIdx || reduced);
+            g_obAnim.BoundInstIdx = instIdx;
+            g_obAnim.Initialized = true;
+            g_obAnim.WasLiveBook = true;
+            g_obAnim.HasAnyDepth = hasAnyDepth;
+
+            for (u32 i = 0; i < askShow && i < MaxBookLevels; i++)
+            {
+                const f32 target = Internal::ClampF32((f32)(book.Asks[i].CumSize / safeMaxCum), 0.04f, 1.0f);
+                if (snapNow)
+                    g_obAnim.AskDepthFrac[i] = target;
+                else
+                    Internal::DampF32(g_obAnim.AskDepthFrac[i], target, 18.0f, dt, 0.006f, reduced, obMoving);
+            }
+            for (u32 i = 0; i < bidShow && i < MaxBookLevels; i++)
+            {
+                const f32 target = Internal::ClampF32((f32)(book.Bids[i].CumSize / safeMaxCum), 0.04f, 1.0f);
+                if (snapNow)
+                    g_obAnim.BidDepthFrac[i] = target;
+                else
+                    Internal::DampF32(g_obAnim.BidDepthFrac[i], target, 18.0f, dt, 0.006f, reduced, obMoving);
+            }
+
+            if (hasBothSides)
+                bidSharePct = Internal::MinF(95.0, Internal::MaxF(5.0, 50.0 + book.ImbalancePct * 0.5));
+            else if (hasBids)
+                bidSharePct = 95.0;
+            else if (hasAsks)
+                bidSharePct = 5.0;
+
+            if (hasAnyDepth)
+            {
+                const f32 targetBidShare = (f32)(bidSharePct * 0.01);
+                if (snapNow)
+                    g_obAnim.BidShareFrac = targetBidShare;
+                else
+                    Internal::DampF32(g_obAnim.BidShareFrac, targetBidShare, 16.0f, dt, 0.006f, reduced, obMoving);
+            }
         }
 
-        if (!g_obAnim.ShowTrades && obMoving) UI::RequestNextFrame(UI::FrameReason::Animation);
+        if (g_obAnim.PanelMode == 0 && obMoving) UI::RequestNextFrame(UI::FrameReason::Animation);
 
         const Font::Family labelFont = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
 
@@ -301,21 +315,25 @@ namespace Trade::Charts
                                                           .Border(UI::Border(1))
                                                           .BorderColor(Endfield::RingColor()));
         {
-            // Dual-Mode Switch: [盘口 | 逐笔] / [BOOK | TRADES]
-            UI::BeginContainer(S("ob_mode_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(4));
+            // Tri-Mode Switch: [盘口 | 深度 | 逐笔] / [BOOK | DEPTH | TRADES]
+            UI::BeginContainer(S("ob_mode_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(3));
             {
-                if (BuildOrderBookModeTab(S("tab_ob_book"), useChinese ? S("盘口") : S("BOOK"), !g_obAnim.ShowTrades, modeBtnH))
+                if (BuildOrderBookModeTab(S("tab_ob_book"), useChinese ? S("盘口") : S("BOOK"), g_obAnim.PanelMode == 0, modeBtnH))
                 {
-                    g_obAnim.ShowTrades = false;
+                    g_obAnim.PanelMode = 0;
                 }
-                if (BuildOrderBookModeTab(S("tab_ob_trades"), useChinese ? S("逐笔") : S("TRADES"), g_obAnim.ShowTrades, modeBtnH))
+                if (BuildOrderBookModeTab(S("tab_ob_depth"), useChinese ? S("深度") : S("DEPTH"), g_obAnim.PanelMode == 1, modeBtnH))
                 {
-                    g_obAnim.ShowTrades = true;
+                    g_obAnim.PanelMode = 1;
+                }
+                if (BuildOrderBookModeTab(S("tab_ob_trades"), useChinese ? S("逐笔") : S("TRADES"), g_obAnim.PanelMode == 2, modeBtnH))
+                {
+                    g_obAnim.PanelMode = 2;
                 }
             }
             UI::EndContainer();
 
-            if (!g_obAnim.ShowTrades)
+            if (g_obAnim.PanelMode == 0)
             {
                 UI::BeginContainer(S("ob_hdr"),
                                    UI::ElementOptions{}.Width(UI::SizeFill()).Row().JustifyContent(UI::JustifyContent::SpaceBetween));
@@ -418,7 +436,7 @@ namespace Trade::Charts
                                                     .BorderColor(Endfield::Tokens::DarkRing));
                 {
                     SChar midPx[32], sprTxt[40];
-                    if (spec.LastPrice > 0.0)
+                    if (!awaitingLiveBook && spec.LastPrice > 0.0)
                         FormatPrice(midPx, 32, spec.LastPrice, spec.TickSize);
                     else
                         SStr_Copy(midPx, 32, S("--"));
@@ -558,6 +576,10 @@ namespace Trade::Charts
                     UI::EndContainer();
                 }
             }
+            else if (g_obAnim.PanelMode == 1)
+            {
+                clickedPrice = Internal::BuildOrderBookDepthView(spec, book, awaitingLiveBook, useChinese);
+            }
             else
             {
                 // Time & Sales (TRADES) Mode
@@ -590,7 +612,7 @@ namespace Trade::Charts
                 }
                 UI::EndContainer();
 
-                const i32 rawTrCount = Internal::MinI32((i32)eng->RecentTradeCounts[instIdx], (i32)MaxRecentTrades);
+                const i32 rawTrCount = awaitingLiveBook ? 0 : Internal::MinI32((i32)eng->RecentTradeCounts[instIdx], (i32)MaxRecentTrades);
                 const u32 availTrades = rawTrCount > 0 ? (u32)rawTrCount : 0u;
                 const u32 maxRows = ComputeTradesRowCapacity(effH, compact);
                 const u32 showTrades = availTrades < maxRows ? availTrades : maxRows;

@@ -54,6 +54,11 @@ namespace Trade::Charts
         bool SubAtr;
         bool ChartMaximized;
 
+        // Tactical Sprint 3 overlays, interactive ruler & resizable sub-pane weights
+        bool ShowFillMarkers;
+        bool RulerModeActive;
+        f32 SubPaneWeights[5];
+
         // Default-on chart-direct order entry & live pointer price telemetry
         ChartDraftOrder Draft;
         f64 LastHoveredPrice;

@@ -282,6 +282,7 @@ namespace Trade
         bool ReduceOnly;
         bool PostOnly;
         u64 CreatedSec;
+        u64 FilledTsMs;
         f64 LockedCash;
     };
 
@@ -378,6 +379,7 @@ namespace Trade
         bool ShowExtremes;         // Default true: annotate visible K-line high/low prices
         bool ShowPositionLines;    // Default true: draw active entry, open limit & TP/SL lines on chart
         bool ShowCrosshair;        // Default true: show cursor crosshair & hover OHLC card
+        bool ShowFillMarkers;      // Default true: draw historical simulated fill markers on chart candles
         u8 PrimaryChartMode;       // Default 0: 0=Candle..5=Baseline
         f64 SimInitialUsdt;        // Default 100000.0; user-configurable arbitrary simulation capital
         OkxAuthMode AuthMode;      // ApiKey (non-expiring read-only) or CliOAuth

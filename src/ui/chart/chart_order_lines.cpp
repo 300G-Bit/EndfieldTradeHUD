@@ -201,6 +201,11 @@ namespace Trade::Charts::Internal
         }
     } // namespace
 
+    void RegisterInlineHitAction(InlineBtnAction action, u64 targetId, Rect32 rect)
+    {
+        RegisterInlineHit(action, targetId, rect);
+    }
+
     void DrawPositionAndOrderLines(const ChartPlotFrame& f)
     {
         const LineDragState& lineDrag = RuntimeState().LineDrag;

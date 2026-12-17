@@ -93,6 +93,33 @@ namespace Trade
             SStr_Copy(eng->LastToastTitle, title ? title : PickLang(eng, S("系统通知"), S("SYSTEM")));
             SStr_Copy(eng->LastToastMsg, msg ? msg : S(""));
         }
+
+        u64 ResolveExecutionTsMs(const EngineState* eng, i32 instIdx, u64 nowSec)
+        {
+            const u64 wallMs = (nowSec >= 1700000000ull) ? (nowSec * 1000ull) : 0ull;
+            if (!eng || instIdx < 0 || (u32)instIdx >= eng->InstrumentCount)
+            {
+                return wallMs > 0 ? wallMs : (nowSec * 1000ull);
+            }
+
+            const u32 idx = (u32)instIdx;
+            const u32 cc = eng->CandleCounts[idx];
+            const u64 tipTs = (cc > 0) ? eng->Candles[idx][cc - 1].TimestampMs : 0ull;
+
+            if (UI::IsAutomated())
+            {
+                return tipTs > 0 ? tipTs : (wallMs > 0 ? wallMs : (nowSec * 1000ull));
+            }
+            if (eng->HasLiveCandles[idx] && eng->LiveServerEpochMs > 0 && (tipTs == 0 || eng->LiveServerEpochMs >= tipTs))
+            {
+                return eng->LiveServerEpochMs;
+            }
+            if (wallMs > 0 && (tipTs == 0 || wallMs >= tipTs))
+            {
+                return wallMs;
+            }
+            return tipTs > 0 ? tipTs : (eng->LiveServerEpochMs > 0 ? eng->LiveServerEpochMs : (nowSec * 1000ull));
+        }
     } // namespace EngineDetail
 
     const SChar* BarIntervalName(u32 barIndex)
@@ -187,6 +214,10 @@ namespace Trade
             memset(&eng->Books[idx], 0, sizeof(OrderBookSnapshot));
             memset(&eng->RecentTrades[idx], 0, sizeof(eng->RecentTrades[idx]));
         }
+
+        eng->HasLiveCandles[idx] = false;
+        eng->HasLiveBook[idx] = false;
+        eng->CandleResetRevision[idx] = eng->CandleResetRevision[idx] > 0 ? (eng->CandleResetRevision[idx] + 1u) : 1u;
 
         const i32 catIdx = FindCatalogIndex(eng, instId);
         InstrumentSpec& s = eng->Instruments[idx];
@@ -466,6 +497,13 @@ namespace Trade
         eng->Language = UiLang::ZhCN;
         eng->MarketStreamMode = StreamMode::OfflineSim;
         eng->LastMarketUpdateMs = EngineDetail::SeedAnchorEpochMs();
+        eng->LiveServerEpochMs = 0;
+        for (u32 i = 0; i < MaxInstruments; i++)
+        {
+            eng->HasLiveCandles[i] = false;
+            eng->HasLiveBook[i] = false;
+            eng->CandleResetRevision[i] = 1u;
+        }
 
         if (appDataDir && appDataDir[0])
         {
@@ -487,6 +525,7 @@ namespace Trade
         eng->Prefs.ShowExtremes = true;
         eng->Prefs.ShowPositionLines = true;
         eng->Prefs.ShowCrosshair = true;
+        eng->Prefs.ShowFillMarkers = true;
         eng->Prefs.PrimaryChartMode = 0;
         eng->Prefs.SimInitialUsdt = 100000.0;
         eng->Prefs.AuthMode = OkxAuthMode::ApiKey;

@@ -104,10 +104,22 @@ namespace Trade::Panels
             }
             UI::EndContainer();
 
-            // Right cluster: Single Settings toggle (switches smoothly between full-page Settings and Terminal)
+            // Right cluster: Command Palette trigger (Ctrl+K) + Single Settings toggle
             UI::BeginContainer(S("bar_right"),
                                UI::ElementOptions{}.FlexShrink(0).Height(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(6));
             {
+                const SChar* cmdLbl = Trade::Tr(lang, S("搜索 · Ctrl+K"), S("SEARCH · Ctrl+K"));
+                if (UI::Button::Build(S("btn_open_cmd_palette"), FrameText(cmdLbl),
+                                      UI::Button::Options{}.Small().Outline().KeyboardFocusable(false).Leading(
+                                          UI::Button::Affix{}.Icon(Icons::Id::Search)))
+                        .Activated())
+                {
+                    if (state->CmdPaletteOpen)
+                        CloseCommandPalette(state);
+                    else
+                        OpenCommandPalette(state);
+                }
+
                 const SChar* setLbl = state->SettingsOpen ? I18n::SettingsBackBtn(lang) : I18n::SettingsBtn(lang);
                 const Icons::Id setIcon = state->SettingsOpen ? Icons::Id::Back : Icons::Id::Settings;
                 UI::Button::Options setBtnOpts =

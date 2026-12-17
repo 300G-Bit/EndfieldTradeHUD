@@ -1,4 +1,4 @@
-test "Endfield Trade HUD v5 Sprint 2: 1280x800 boot, L2 book & trades tape, USDT sizing, Post-Only, Blotter v2 inline editors & Analytics"
+test "Endfield Trade HUD v5 Sprint 3: 1280x800 boot, Command Palette, Watchlist sort, Tactical Ruler & Fills, Depth curve, Post-Only & Blotter v2"
 # 1. Verify default 1280x800 Chinese boot, minimal AppBar, hidden right rail, and compact 24h telemetry below orderbook
 wait kline_canvas
 assert --id brand .text == "终末地 // 交易终端"
@@ -48,6 +48,42 @@ click wf_all --wait
 click inst_0 --wait
 assert --id sym_name .text == "BTC-USDT-SWAP"
 
+# 2B. Watchlist Column Sort Strip & Global Ctrl+K / `/` Command Palette (Esc, Scrim, `>` Actions & CJK Alias Jump)
+wait btn_open_cmd_palette
+wait watch_sort_row
+click sort_watch_chg --wait
+click sort_watch_chg --wait
+click sort_watch_vol --wait
+click sort_watch_px --wait
+click sort_watch_def --wait
+
+click btn_open_cmd_palette --wait
+wait cmd_palette_box
+wait cmd_palette_input
+key escape --wait
+assert cmd_palette_box missing
+
+key Primary+k --wait
+wait cmd_palette_box
+click cmd_palette_scrim --offset 12,12 --wait
+assert cmd_palette_box missing
+
+key / --wait
+wait cmd_palette_box
+type >1H --wait
+wait cmd_act_tf_1h
+key enter --wait
+assert cmd_palette_box missing
+
+click btn_open_cmd_palette --wait
+wait cmd_palette_box
+type cmd_palette_input 英伟 --wait
+key enter --wait
+assert cmd_palette_box missing
+assert --id sym_name .text == "NVDA-USDT-SWAP"
+click inst_0 --wait
+assert --id sym_name .text == "BTC-USDT-SWAP"
+
 # 3. Resize to 1480x920 and verify timeframes, 6 K-line modes, 5 overlays, sub-charts, zoom & maximize (10+10 deep L2 book)
 resize 1480x920 --wait
 click bar_0 --wait
@@ -73,6 +109,21 @@ click btn_zoom_out --wait
 click btn_zoom_in --wait
 click btn_zoom_reset --wait
 
+# Keyboard timeframe hotkeys (1..6), Tactical Fill-Markers pill & Price/Time Ruler (button, drag, Esc, R hotkey & Shift+Drag)
+key 1 --wait
+key 4 --wait
+key 6 --wait
+key 3 --wait
+click btn_chart_fills --wait
+click btn_chart_fills --wait
+click btn_chart_ruler --wait
+drag kline_canvas --offset 160,170 --by 180,-55 --wait
+key escape --wait
+key r --wait
+key r --wait
+drag kline_canvas --offset 170,165 --by 150,-45 --modifiers Shift --wait
+click kline_canvas --offset 120,120 --wait
+
 assert --id lbl --in btn_chart_expand .text == "扩大"
 click btn_chart_expand --wait
 assert blotter_panel missing
@@ -83,7 +134,15 @@ wait bid_9
 click btn_chart_expand --wait
 wait blotter_panel
 
-# 4. [盘口 | 逐笔] Trades Tape click-to-seed + Post-Only spread guard + [USDT] dual-unit sizing + Blotter [Amend] & [Cancel All]
+# 4. [盘口 | 深度 | 逐笔] Cumulative Depth Curve & Trades Tape click-to-seed + Post-Only + [USDT] sizing + Blotter [Amend] & [Cancel All]
+click tab_ob_depth --wait
+wait ob_depth_hdr
+wait ob_depth_canvas
+click ob_depth_canvas --offset 65,45 --wait
+wait chart_ord_card
+click chart_ord_close --wait
+assert chart_ord_card missing
+
 click tab_ob_trades --wait
 wait trade_row_0
 click trade_row_0 --wait
@@ -299,6 +358,8 @@ click btn_live_check_okx --wait
 click btn_set_tab_chart --wait
 click chk_chart_extremes --wait
 click chk_chart_extremes --wait
+click chk_chart_fill_markers --wait
+click chk_chart_fill_markers --wait
 
 click btn_set_tab_general --wait
 click chk_show_right_rail --wait

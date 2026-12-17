@@ -53,6 +53,18 @@ namespace Trade::Charts::Internal
             if (outValid) *outValid = false;
             return 0.0;
         }
+
+        i32 FindHoveredSubPaneSplitter(const ChartRuntimeState& rt, u32 instIdx, Point32 mouse)
+        {
+            if (!rt.CanvasMouseOver || rt.Splitters.InstIdx != instIdx || rt.Splitters.Count == 0) return -1;
+            for (u32 s = 0; s < rt.Splitters.Count; s++)
+            {
+                const Rect32& b = rt.Splitters.Bounds[s];
+                if (mouse.X < b.Left || mouse.X >= b.Right - 20) continue;
+                if (abs(mouse.Y - b.Top) <= 4) return (i32)s;
+            }
+            return -1;
+        }
     } // namespace
 
     UI::Cursor ResolveCanvasCursor(const EngineState* eng, const ViewState* vs, u32 instIdx, Point32 mouse)
@@ -76,19 +88,25 @@ namespace Trade::Charts::Internal
             }
         }
 
+        const i32 hoverSplitter = hoverInlineBtn ? -1 : FindHoveredSubPaneSplitter(rt, instIdx, mouse);
+
         const bool pointerInKnownPrice = rt.CanvasMouseOver && knownPlotW > 40 && knownPriceH > 40 && mouse.X >= knownPlotLeft &&
                                          mouse.X < knownPlotLeft + knownPlotW && mouse.Y >= knownPlotTop &&
                                          mouse.Y <= knownPlotTop + knownPriceH;
 
         const bool hoverDraggableLine =
-            !hoverInlineBtn && pointerInKnownPrice &&
+            !hoverInlineBtn && hoverSplitter < 0 && !vs->RulerModeActive && pointerInKnownPrice &&
             FindNearestDraggablePriceLine(eng, vs, instIdx, knownPlotTop, knownPriceH, mouse, nullptr, nullptr, nullptr);
 
         UI::Cursor desiredCursor = UI::Cursor::Arrow;
-        if (rt.LineDrag.Kind != LineDragKind::None || hoverDraggableLine)
+        if (rt.LineDrag.Kind != LineDragKind::None || rt.Splitters.DragIdx >= 0 || hoverSplitter >= 0 || hoverDraggableLine)
             desiredCursor = UI::Cursor::SizeNS;
+        else if (rt.Ruler.Dragging)
+            desiredCursor = UI::Cursor::SizeAll;
         else if (hoverInlineBtn)
             desiredCursor = UI::Cursor::Hand;
+        else if (vs->RulerModeActive && pointerInKnownPrice)
+            desiredCursor = UI::Cursor::SizeAll;
         else if (vs->WasDragging)
             desiredCursor = UI::Cursor::SizeWE;
 
@@ -99,6 +117,7 @@ namespace Trade::Charts::Internal
                                     const UI::ElementResult& canvasRes, Point32 mouse, i32 plotLeft, i32 plotTop, i32 plotW, i32 priceH)
     {
         ChartRuntimeState& rt = RuntimeState();
+        const u32 totalBars = eng->CandleCounts[instIdx];
 
         // Live pointer price tracking inside Main Price Plot (for Right-Click & Space key)
         const bool inPricePlot = rt.CanvasMouseOver && mouse.X >= plotLeft && mouse.X < plotLeft + plotW && mouse.Y >= plotTop &&
@@ -113,21 +132,44 @@ namespace Trade::Charts::Internal
             return MaxF(spec.TickSize > 0.0 ? spec.TickSize : 1e-10, SnapPriceToTick(raw, spec.TickSize));
         };
 
+        auto mouseXToClampedBar = [&](i32 mx) -> i32
+        {
+            if (totalBars == 0) return 0;
+            const f32 minVisF = MinZoomBarsForCount(totalBars);
+            const f32 maxVisF = MaxZoomBarsForCount(totalBars);
+            const f32 visF = ClampF32(vs->VisibleBarsF, minVisF, maxVisF);
+            const f32 maxPanF = MaxF32(0.0f, (f32)totalBars - visF);
+            const f32 panF = ClampF32(vs->PanBarsF, 0.0f, maxPanF);
+            const f32 endF = (f32)totalBars - panF;
+            const f32 startF = MaxF32(0.0f, endF - visF);
+            const f32 relFrac = ClampF32((f32)(mx - plotLeft) / (f32)MaxI32(1, plotW), 0.0f, 0.9999f);
+            const i32 rawBar = (i32)floorf(startF + relFrac * visF);
+            return ClampI32(rawBar, 0, (i32)totalBars - 1);
+        };
+
         if (inPricePlot) vs->LastHoveredPrice = mouseYToSnappedPrice(mouse.Y);
 
-        // Default-on Right-Click Chart Order Entry (exact Y price inside main price plot, LastPrice fallback elsewhere on canvas)
+        // Right-Click: dismiss active tactical ruler measurement if present, otherwise open Chart Order Entry at cursor price
         if (canvasRes.MousePressed(::Input::PointerButton::Right))
         {
-            const Point32 rp = canvasRes.PressPosition;
-            const bool pressInPrice =
-                vs->ScaleInitialized && rp.X >= plotLeft && rp.X < plotLeft + plotW && rp.Y >= plotTop && rp.Y <= plotTop + priceH;
-            const f64 targetPx = pressInPrice ? mouseYToSnappedPrice(rp.Y) : (inPricePlot ? vs->LastHoveredPrice : spec.LastPrice);
-            OpenChartOrderAtPrice(eng, vs, targetPx);
+            if (rt.Ruler.HasBox || rt.Ruler.Dragging)
+            {
+                rt.Ruler = {};
+            }
+            else
+            {
+                const Point32 rp = canvasRes.PressPosition;
+                const bool pressInPrice =
+                    vs->ScaleInitialized && rp.X >= plotLeft && rp.X < plotLeft + plotW && rp.Y >= plotTop && rp.Y <= plotTop + priceH;
+                const f64 targetPx = pressInPrice ? mouseYToSnappedPrice(rp.Y) : (inPricePlot ? vs->LastHoveredPrice : spec.LastPrice);
+                OpenChartOrderAtPrice(eng, vs, targetPx);
+            }
         }
 
-        // Left-Press Hit Testing: Inline [x]/[+TP]/[+SL] Chips (reverse painter order) -> Draggable Horizontal Price Lines & Pills
+        // Left-Press Hit Testing: Inline Chips -> Subpane Splitters -> Shift/Ruler Measurement -> Draggable Price Lines
         if (canvasRes.MousePressed(::Input::PointerButton::Left))
         {
+            const bool shiftHeld = (canvasRes.Modifiers & ::Input::Modifier::Shift) != 0;
             bool handledInline = false;
             if (rt.InlineHits.InstIdx == instIdx)
             {
@@ -168,6 +210,21 @@ namespace Trade::Charts::Internal
                     else if (hit.Action == InlineBtnAction::CancelOpenOrder)
                     {
                         CancelSimOrder(eng, hit.TargetId);
+                    }
+                    else if (hit.Action == InlineBtnAction::CloseSubPane)
+                    {
+                        const SubPaneKind kind = (SubPaneKind)hit.TargetId;
+                        if (kind == SubPaneKind::Vol)
+                            vs->SubVol = false;
+                        else if (kind == SubPaneKind::Macd)
+                            vs->SubMacd = false;
+                        else if (kind == SubPaneKind::Rsi)
+                            vs->SubRsi = false;
+                        else if (kind == SubPaneKind::Kdj)
+                            vs->SubKdj = false;
+                        else if (kind == SubPaneKind::Atr)
+                            vs->SubAtr = false;
+                        rt.Splitters.DragIdx = -1;
                     }
                     else if (hit.Action == InlineBtnAction::SpawnPositionTp || hit.Action == InlineBtnAction::SpawnPositionSl ||
                              hit.Action == InlineBtnAction::ClearPositionTp || hit.Action == InlineBtnAction::ClearPositionSl)
@@ -214,28 +271,124 @@ namespace Trade::Charts::Internal
                 }
             }
 
-            if (!handledInline && inPricePlot)
+            bool handledSplitter = false;
+            if (!handledInline)
             {
-                LineDragKind pickKind = LineDragKind::None;
-                u64 pickId = 0;
-                f64 pickPx = 0.0;
-                if (FindNearestDraggablePriceLine(eng, vs, instIdx, plotTop, priceH, mouse, &pickKind, &pickId, &pickPx))
+                const i32 spIdx = FindHoveredSubPaneSplitter(rt, instIdx, mouse);
+                if (spIdx >= 0)
                 {
-                    rt.LineDrag.Kind = pickKind;
-                    rt.LineDrag.InstIdx = instIdx;
-                    rt.LineDrag.TargetId = pickId;
-                    rt.LineDrag.PreviewPx = pickPx;
+                    rt.Splitters.DragIdx = spIdx;
+                    rt.Splitters.DragStartY = mouse.Y;
+                    for (u32 k = 0; k < 5; k++)
+                    {
+                        const f32 w = vs->SubPaneWeights[k] > 0.05f ? vs->SubPaneWeights[k] : 1.0f;
+                        rt.Splitters.DragStartWeights[k] = ClampF32(w, 0.35f, 3.0f);
+                    }
+                    rt.SuppressPanUntilRelease = true;
+                    vs->PanVelocityF = 0.0f;
+                    UI::CancelDrag(canvas.ID);
+                    handledSplitter = true;
+                }
+            }
+
+            if (!handledInline && !handledSplitter)
+            {
+                const Point32 pp = canvasRes.PressPosition;
+                const bool pressInPrice =
+                    vs->ScaleInitialized && pp.X >= plotLeft && pp.X < plotLeft + plotW && pp.Y >= plotTop && pp.Y <= plotTop + priceH;
+
+                if ((shiftHeld || vs->RulerModeActive) && pressInPrice && totalBars >= 2)
+                {
+                    const i32 startBar = mouseXToClampedBar(pp.X);
+                    const f64 startPx = mouseYToSnappedPrice(ClampI32(pp.Y, plotTop, plotTop + priceH));
+                    rt.Ruler.HasBox = true;
+                    rt.Ruler.Dragging = true;
+                    rt.Ruler.InstIdx = instIdx;
+                    rt.Ruler.BarIdx = eng->SelectedBarIndex;
+                    rt.Ruler.StartBar = startBar;
+                    rt.Ruler.EndBar = startBar;
+                    rt.Ruler.StartPx = startPx;
+                    rt.Ruler.EndPx = startPx;
                     rt.SuppressPanUntilRelease = true;
                     vs->PanVelocityF = 0.0f;
                     UI::CancelDrag(canvas.ID);
                 }
+                else
+                {
+                    if (rt.Ruler.HasBox) rt.Ruler = {};
+
+                    if (inPricePlot)
+                    {
+                        LineDragKind pickKind = LineDragKind::None;
+                        u64 pickId = 0;
+                        f64 pickPx = 0.0;
+                        if (FindNearestDraggablePriceLine(eng, vs, instIdx, plotTop, priceH, mouse, &pickKind, &pickId, &pickPx))
+                        {
+                            rt.LineDrag.Kind = pickKind;
+                            rt.LineDrag.InstIdx = instIdx;
+                            rt.LineDrag.TargetId = pickId;
+                            rt.LineDrag.PreviewPx = pickPx;
+                            rt.SuppressPanUntilRelease = true;
+                            vs->PanVelocityF = 0.0f;
+                            UI::CancelDrag(canvas.ID);
+                        }
+                    }
+                }
             }
         }
 
-        // Update active price-line drag or commit amendment on mouse release
+        // Update active splitter drag, ruler drag, or price-line drag; commit on mouse release
         if (UI::IsMouseButtonDown(::Input::PointerButton::Left))
         {
-            if (rt.LineDrag.Kind != LineDragKind::None && rt.LineDrag.InstIdx == instIdx && vs->ScaleInitialized)
+            if (rt.Splitters.DragIdx >= 0 && rt.Splitters.InstIdx == instIdx && (u32)rt.Splitters.DragIdx < rt.Splitters.Count)
+            {
+                UI::CancelDrag(canvas.ID);
+                const i32 s = rt.Splitters.DragIdx;
+                const i32 dy = mouse.Y - rt.Splitters.DragStartY;
+                const u32 subCount = rt.Splitters.Count;
+                const i32 fullH = MaxI32(120, rt.Splitters.FullPlotH);
+
+                f32 startSumW = 0.0f;
+                for (u32 k = 0; k < subCount; k++)
+                    startSumW += rt.Splitters.DragStartWeights[(u8)rt.Splitters.Kinds[k]];
+                startSumW = MaxF32(0.1f, startSumW);
+
+                if (s == 0)
+                {
+                    const f32 basePctF = (subCount == 1u) ? 0.24f : (subCount == 2u ? 0.34f : (subCount == 3u ? 0.40f : 0.46f));
+                    const f32 startAvgW = startSumW / (f32)subCount;
+                    const f32 targetAvgW = ClampF32(startAvgW + (-(f32)dy / ((f32)fullH * basePctF)), 0.35f, 3.0f);
+                    const f32 scale = targetAvgW / MaxF32(0.05f, startAvgW);
+                    for (u32 k = 0; k < subCount; k++)
+                    {
+                        const u8 kindIdx = (u8)rt.Splitters.Kinds[k];
+                        vs->SubPaneWeights[kindIdx] = ClampF32(rt.Splitters.DragStartWeights[kindIdx] * scale, 0.35f, 3.0f);
+                    }
+                }
+                else
+                {
+                    const i32 totalSubH =
+                        MaxI32((i32)subCount * 34 + 12, rt.Splitters.Bounds[subCount - 1u].Bottom - rt.Splitters.Bounds[0].Top);
+                    const i32 extraTotal = MaxI32(20, totalSubH - (i32)subCount * 34);
+                    const f32 rawDeltaW = ((f32)dy / (f32)extraTotal) * startSumW;
+                    const u8 upperKind = (u8)rt.Splitters.Kinds[s - 1];
+                    const u8 lowerKind = (u8)rt.Splitters.Kinds[s];
+                    const f32 minDelta =
+                        MaxF32(0.35f - rt.Splitters.DragStartWeights[upperKind], rt.Splitters.DragStartWeights[lowerKind] - 3.0f);
+                    const f32 maxDelta =
+                        MinF32(3.0f - rt.Splitters.DragStartWeights[upperKind], rt.Splitters.DragStartWeights[lowerKind] - 0.35f);
+                    const f32 clampedDelta = ClampF32(rawDeltaW, minDelta, maxDelta);
+                    vs->SubPaneWeights[upperKind] = ClampF32(rt.Splitters.DragStartWeights[upperKind] + clampedDelta, 0.35f, 3.0f);
+                    vs->SubPaneWeights[lowerKind] = ClampF32(rt.Splitters.DragStartWeights[lowerKind] - clampedDelta, 0.35f, 3.0f);
+                }
+            }
+            else if (rt.Ruler.Dragging && rt.Ruler.InstIdx == instIdx && vs->ScaleInitialized)
+            {
+                UI::CancelDrag(canvas.ID);
+                rt.Ruler.EndBar = mouseXToClampedBar(mouse.X);
+                rt.Ruler.EndPx = mouseYToSnappedPrice(ClampI32(mouse.Y, plotTop, plotTop + priceH));
+            }
+            else if (rt.LineDrag.Kind != LineDragKind::None && rt.LineDrag.InstIdx == instIdx && vs->ScaleInitialized)
             {
                 UI::CancelDrag(canvas.ID);
                 const i32 clampedY = ClampI32(mouse.Y, plotTop + 2, plotTop + priceH - 2);
@@ -291,6 +444,16 @@ namespace Trade::Charts::Internal
         else
         {
             rt.SuppressPanUntilRelease = false;
+            rt.Splitters.DragIdx = -1;
+            if (rt.Ruler.Dragging)
+            {
+                rt.Ruler.Dragging = false;
+                const f64 minTickSpan = MaxF(1e-12, spec.TickSize * 1.5);
+                if (abs(rt.Ruler.EndBar - rt.Ruler.StartBar) == 0 && fabs(rt.Ruler.EndPx - rt.Ruler.StartPx) <= minTickSpan)
+                {
+                    rt.Ruler = {};
+                }
+            }
             if (rt.LineDrag.Kind != LineDragKind::None)
             {
                 if (rt.LineDrag.InstIdx == instIdx)

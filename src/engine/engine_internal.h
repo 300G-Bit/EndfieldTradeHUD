@@ -25,6 +25,7 @@ namespace Trade::EngineDetail
     bool IsInstrumentReferencedByLedger(const EngineState* eng, const SChar* instId, InstType type);
     void SyncLocalizedEngineNames(EngineState* eng);
     void PushToast(EngineState* eng, u8 kind, const SChar* title, const SChar* msg);
+    u64 ResolveExecutionTsMs(const EngineState* eng, i32 instIdx, u64 nowSec);
 
     // Market telemetry, book-walk & pre-trade validation (paper_technicals.cpp)
     u64 SeedAnchorEpochMs();

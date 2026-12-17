@@ -330,62 +330,80 @@ namespace Trade::Charts::Internal
 
         if (f.HasOverlayStrip)
         {
-            SChar ovLine[280] = {};
-            auto appendPart = [&](const SChar* seg)
+            ColoredTextBuf ovBuf = {};
+            auto beginGroup = [&]()
             {
-                if (ovLine[0] != 0) SStr_Append(ovLine, S("   "));
-                SStr_Append(ovLine, seg);
+                if (ovBuf.Len > 0) ovBuf.Append(S("   "));
             };
 
             if (f.Vs->ShowEma)
             {
-                SChar a[20], b[20], c[20], seg[88];
-                FormatPrice(a, 20, f.Ind->Ema9[f.InspectIdx], f.Spec->TickSize);
-                FormatPrice(b, 20, f.Ind->Ema21[f.InspectIdx], f.Spec->TickSize);
-                FormatPrice(c, 20, f.Ind->Ema55[f.InspectIdx], f.Spec->TickSize);
-                SStr_Format(seg, S("EMA(9/21/55) %s / %s / %s"), a, b, c);
-                appendPart(seg);
+                beginGroup();
+                SChar a[24], b[24], c[24], s9[28], s21[28], s55[28];
+                FormatPrice(a, 24, f.Ind->Ema9[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(b, 24, f.Ind->Ema21[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(c, 24, f.Ind->Ema55[f.InspectIdx], f.Spec->TickSize);
+                SStr_Format(s9, S("EMA9 %s"), a);
+                SStr_Format(s21, S("21 %s"), b);
+                SStr_Format(s55, S("55 %s"), c);
+                ovBuf.Append(s9, f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600));
+                ovBuf.Append(S(" / "));
+                ovBuf.Append(s21, Endfield::CyanInk());
+                ovBuf.Append(S(" / "));
+                ovBuf.Append(s55, Endfield::WarningInk());
             }
             if (f.Vs->ShowMa)
             {
-                SChar a[20], b[20], c[20], seg[88];
-                FormatPrice(a, 20, f.Ind->Ma20[f.InspectIdx], f.Spec->TickSize);
-                FormatPrice(b, 20, f.Ind->Ma60[f.InspectIdx], f.Spec->TickSize);
-                FormatPrice(c, 20, f.Ind->Ma120[f.InspectIdx], f.Spec->TickSize);
-                SStr_Format(seg, S("MA(20/60/120) %s / %s / %s"), a, b, c);
-                appendPart(seg);
+                beginGroup();
+                SChar a[24], b[24], c[24], s20[28], s60[28], s120[32];
+                FormatPrice(a, 24, f.Ind->Ma20[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(b, 24, f.Ind->Ma60[f.InspectIdx], f.Spec->TickSize);
+                FormatPrice(c, 24, f.Ind->Ma120[f.InspectIdx], f.Spec->TickSize);
+                SStr_Format(s20, S("MA20 %s"), a);
+                SStr_Format(s60, S("60 %s"), b);
+                SStr_Format(s120, S("120 %s"), c);
+                ovBuf.Append(s20, f.Dark ? Color(0xF6C844) : Color(0x9A7400));
+                ovBuf.Append(S(" / "));
+                ovBuf.Append(s60, f.Dark ? Color(0x2EE6A8) : Color(0x0F8A60));
+                ovBuf.Append(S(" / "));
+                ovBuf.Append(s120, f.Dark ? Color(0xC57BFF) : Color(0x7B35B8));
             }
             if (f.Vs->ShowBollinger)
             {
-                SChar m[20], u[20], l[20], seg[88];
+                beginGroup();
+                SChar m[20], u[20], l[20], sMid[28], sBand[52];
                 FormatPrice(m, 20, f.Ind->BollMid[f.InspectIdx], f.Spec->TickSize);
                 FormatPrice(u, 20, f.Ind->BollUpper[f.InspectIdx], f.Spec->TickSize);
                 FormatPrice(l, 20, f.Ind->BollLower[f.InspectIdx], f.Spec->TickSize);
-                SStr_Format(seg, S("BOLL %s [%s..%s]"), m, l, u);
-                appendPart(seg);
+                SStr_Format(sMid, S("BOLL %s"), m);
+                SStr_Format(sBand, S(" [%s..%s]"), l, u);
+                ovBuf.Append(sMid, Endfield::WarningInk());
+                ovBuf.Append(sBand, Endfield::CyanInk());
             }
             if (f.Vs->ShowVwap)
             {
-                SChar v[20], seg[44];
+                beginGroup();
+                SChar v[20], seg[36];
                 FormatPrice(v, 20, f.Ind->Vwap[f.InspectIdx], f.Spec->TickSize);
                 SStr_Format(seg, S("VWAP %s"), v);
-                appendPart(seg);
+                ovBuf.Append(seg, f.Dark ? Endfield::Tokens::TriMint : Color(0x008A5E));
             }
             if (f.Vs->ShowSar)
             {
-                SChar s[20], seg[44];
+                beginGroup();
+                SChar s[20], seg[36];
                 FormatPrice(s, 20, f.Ind->SarVal[f.InspectIdx], f.Spec->TickSize);
                 SStr_Format(seg, S("SAR %s"), s);
-                appendPart(seg);
+                ovBuf.Append(seg, f.Ind->SarBull[f.InspectIdx] != 0 ? f.BullCol : f.BearCol);
             }
 
             const i32 maxRight =
                 (f.HasHoverCard && f.HoverCardRect.Left > f.PricePlot.Left + 100) ? (f.HoverCardRect.Left - 8) : (f.PricePlot.Right - 8);
             if (maxRight > f.PricePlot.Left + 40)
             {
-                Renderer::DrawString(FrameText(ovLine), {f.PricePlot.Left + 6, topLeftCursorY, maxRight, topLeftCursorY + 14},
-                                     Endfield::SecondaryText(), TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
-                                     Renderer::TextOverflow::Ellipsis);
+                DrawColoredSpans(ovBuf, {f.PricePlot.Left + 6, topLeftCursorY, maxRight, topLeftCursorY + 14}, Endfield::SecondaryText(),
+                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 Renderer::TextOverflow::Ellipsis);
             }
         }
     }

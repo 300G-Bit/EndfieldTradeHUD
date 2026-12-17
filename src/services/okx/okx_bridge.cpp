@@ -11,6 +11,7 @@ namespace Trade::Bridge
     {
         Detail::WsBridgeState* g_ws = nullptr;
         u64 g_maxLiveMarketTsMs = 0;
+        u64 g_maxLiveMarketAnchorUs = 0;
         u64 g_lastLiveAutoSyncUs = 0;
         bool g_wasLiveMode = false;
         bool g_initialLiveAutoSyncTried = false;
@@ -222,6 +223,7 @@ namespace Trade::Bridge
                         if (idx < 0) break;
 
                         const u32 instIdx = (u32)idx;
+                        Detail::SyncMarketPollSlot(mkt, eng, instIdx);
                         InstrumentSpec& s = eng->Instruments[instIdx];
                         CandleBar bar = ev.Candle;
                         if (s.Type == InstType::Swap && !ev.HasAux2)
@@ -237,7 +239,7 @@ namespace Trade::Bridge
                         }
 
                         u32 cc = eng->CandleCounts[instIdx];
-                        if (mkt && mkt->HasLiveCandles[instIdx] && cc > 0)
+                        if (mkt && mkt->HasLiveCandles[instIdx] && eng->HasLiveCandles[instIdx] && cc > 0)
                         {
                             CandleBar& tip = eng->Candles[instIdx][cc - 1];
                             if (bar.TimestampMs == tip.TimestampMs)
@@ -265,14 +267,10 @@ namespace Trade::Bridge
                                 touchedTech[instIdx] = true;
                             }
                         }
-                        else if (cc > 0 && instIdx == eng->SelectedInstrument)
+                        else if (mkt && !eng->HasLiveCandles[instIdx] && instIdx == eng->SelectedInstrument &&
+                                 mkt->CandleReq == Http::InvalidRequestId)
                         {
-                            // Smoothly track price on synthetic seed tip while initial 300-bar REST snapshot is in flight
-                            CandleBar& tip = eng->Candles[instIdx][cc - 1];
-                            tip.Close = bar.Close;
-                            if (bar.Close > tip.High) tip.High = bar.Close;
-                            if (bar.Close < tip.Low) tip.Low = bar.Close;
-                            touchedTech[instIdx] = true;
+                            Detail::StartCandleSnapshotRequest(mkt, eng, s);
                         }
                         break;
                     }
@@ -424,6 +422,7 @@ namespace Trade::Bridge
             if (tsMs >= MinValidEpochMs && tsMs > g_maxLiveMarketTsMs)
             {
                 g_maxLiveMarketTsMs = tsMs;
+                g_maxLiveMarketAnchorUs = UI::GetFrameTimeUs();
             }
             if (eng && g_maxLiveMarketTsMs > 0)
             {
@@ -440,7 +439,12 @@ namespace Trade::Bridge
         {
             if (!UI::IsAutomated())
             {
-                if (g_maxLiveMarketTsMs >= MinValidEpochMs) return g_maxLiveMarketTsMs / 1000ull;
+                if (g_maxLiveMarketTsMs >= MinValidEpochMs)
+                {
+                    const u64 deltaMs =
+                        fallbackFrameTimeUs > g_maxLiveMarketAnchorUs ? (fallbackFrameTimeUs - g_maxLiveMarketAnchorUs) / 1000ull : 0ull;
+                    return (g_maxLiveMarketTsMs + deltaMs) / 1000ull;
+                }
                 const time_t wallSec = ::time(nullptr);
                 if (wallSec >= 1700000000) return (u64)wallSec;
             }
@@ -461,6 +465,7 @@ namespace Trade::Bridge
         g_ws->StateRefs = 1u;
         g_ws->Engine = eng;
         g_maxLiveMarketTsMs = 0;
+        g_maxLiveMarketAnchorUs = 0;
         g_lastLiveAutoSyncUs = 0;
         g_wasLiveMode = false;
         g_initialLiveAutoSyncTried = false;
@@ -469,6 +474,7 @@ namespace Trade::Bridge
         if (UI::IsAutomated())
         {
             eng->MarketStreamMode = StreamMode::OfflineSim;
+            eng->LiveServerEpochMs = 0;
             return;
         }
 
@@ -513,6 +519,7 @@ namespace Trade::Bridge
         Detail::ApiFinishShutdown();
         Detail::RestShutdown();
         g_maxLiveMarketTsMs = 0;
+        g_maxLiveMarketAnchorUs = 0;
         g_lastLiveAutoSyncUs = 0;
         g_wasLiveMode = false;
         g_initialLiveAutoSyncTried = false;
@@ -541,6 +548,7 @@ namespace Trade::Bridge
         if (UI::IsAutomated() || !mkt)
         {
             eng->MarketStreamMode = StreamMode::OfflineSim;
+            eng->LiveServerEpochMs = 0;
             return;
         }
 
@@ -571,12 +579,43 @@ namespace Trade::Bridge
         {
             eng->LastMarketUpdateMs = g_maxLiveMarketTsMs;
         }
+        eng->LiveServerEpochMs =
+            g_maxLiveMarketTsMs > 0
+                ? (g_maxLiveMarketTsMs + (frameTimeUs > g_maxLiveMarketAnchorUs ? (frameTimeUs - g_maxLiveMarketAnchorUs) / 1000ull : 0ull))
+                : ((u64)::time(nullptr) * 1000ull);
 
         // Seamless read-only Live mode initial auto-connect + 30s background account refresh
         MaybeAutoSyncLiveAccount(eng, frameTimeUs);
 
+        const u32 selIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
         const bool wsLive = IsWebSocketConnected();
-        eng->MarketStreamMode = wsLive ? StreamMode::WebSocketLive : StreamMode::RestPolling;
+        if (wsLive)
+        {
+            const bool wasOfflineFallback = mkt->OfflineFallbackActive;
+            mkt->OfflineFallbackActive = false;
+            eng->MarketStreamMode = StreamMode::WebSocketLive;
+            if (eng->InstrumentCount > 0 && !eng->HasLiveCandles[selIdx] && mkt->CandleReq == Http::InvalidRequestId)
+            {
+                const u64 elapsedCandleUs = frameTimeUs >= mkt->LastCandlePollUs ? (frameTimeUs - mkt->LastCandlePollUs) : 0ull;
+                if (wasOfflineFallback || elapsedCandleUs >= 3000000ull)
+                {
+                    mkt->LastCandlePollUs = frameTimeUs;
+                    Detail::StartCandleSnapshotRequest(mkt, eng, eng->Instruments[selIdx]);
+                }
+                else
+                {
+                    UI::RequestFrameAfter(3000000ull - elapsedCandleUs);
+                }
+            }
+        }
+        else if (mkt->OfflineFallbackActive && !eng->HasLiveCandles[selIdx])
+        {
+            eng->MarketStreamMode = StreamMode::OfflineSim;
+        }
+        else
+        {
+            eng->MarketStreamMode = StreamMode::RestPolling;
+        }
 
         const bool barChanged = (mkt->LastPolledBar != UINT32_MAX && mkt->LastPolledBar != eng->SelectedBarIndex);
         if (barChanged) Detail::RestOnBarChanged(eng);

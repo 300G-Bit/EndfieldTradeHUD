@@ -30,6 +30,7 @@ namespace Trade
 
             ReconcileOpenOrdersForInstrument(eng, ledger, p.InstId, InstType::Swap);
 
+            const i32 instIdx = FindInstrumentIndex(eng, p.InstId);
             PaperOrder liqOrd = {};
             liqOrd.OrderId = ledger->NextOrderId++;
             SStr_Copy(liqOrd.InstId, p.InstId);
@@ -46,6 +47,7 @@ namespace Trade
             liqOrd.RealizedPnl = netLiqPnl;
             liqOrd.Status = OrderStatus::Filled;
             liqOrd.CreatedSec = nowSec;
+            liqOrd.FilledTsMs = ResolveExecutionTsMs(eng, instIdx, nowSec);
             RecordFill(ledger, liqOrd);
 
             if (eng->Mode == TradingMode::Sim)
@@ -116,6 +118,7 @@ namespace Trade
                 fundOrd.RealizedPnl = fundingDelta;
                 fundOrd.Status = OrderStatus::Filled;
                 fundOrd.CreatedSec = nowSec;
+                fundOrd.FilledTsMs = ResolveExecutionTsMs(eng, instIdx, nowSec);
                 RecordFill(ledger, fundOrd);
                 settledAny = true;
 
@@ -206,6 +209,7 @@ namespace Trade
                     closeOrd.FeeUsdt = execPx * p.Quantity * LookupFeeRate(eng, p.Type, false);
                     closeOrd.Status = OrderStatus::Filled;
                     closeOrd.CreatedSec = nowSec;
+                    closeOrd.FilledTsMs = ResolveExecutionTsMs(eng, instIdx, nowSec);
 
                     ApplyFillToPositions(eng, ledger, &closeOrd);
                     if (ledger->CashUsdt < 0.0) ledger->CashUsdt = 0.0;

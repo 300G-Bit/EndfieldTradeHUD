@@ -244,44 +244,6 @@ namespace Trade::Panels
             return SStr_CompareIgnoreCaseAscii(q, S("metal")) == 0 || SStr_CompareIgnoreCaseAscii(q, S("metals")) == 0;
         }
 
-        i32 MatchCatalogRank(const Trade::CatalogInstrument& cat, const SChar* query, u32 queryLen, bool queryHasCjk)
-        {
-            if (!query || queryLen == 0) return 0;
-            if (SStr_CompareIgnoreCaseAscii(cat.BaseCcy, query) == 0 || SStr_CompareIgnoreCaseAscii(cat.InstId, query) == 0) return 0;
-            if (StartsWithIgnoreCaseAscii(cat.BaseCcy, query) || StartsWithIgnoreCaseAscii(cat.InstId, query)) return 1;
-            if (ContainsSubstringIgnoreCase(cat.InstId, query) || ContainsSubstringIgnoreCase(cat.BaseCcy, query)) return 2;
-
-            struct AliasPair
-            {
-                const SChar* Keyword;
-                const SChar* Ticker;
-            };
-            constexpr AliasPair c_aliases[] = {
-                {S("英伟达"), S("NVDA")}, {S("特斯拉"), S("TSLA")},  {S("苹果"), S("AAPL")},      {S("微软"), S("MSFT")},
-                {S("谷歌"), S("GOOG")},   {S("亚马逊"), S("AMZN")},  {S("脸书"), S("META")},      {S("超威"), S("AMD")},
-                {S("奈飞"), S("NFLX")},   {S("微策略"), S("MSTR")},  {S("黄金"), S("XAU")},       {S("白银"), S("XAG")},
-                {S("原油"), S("OIL")},    {S("比特币"), S("BTC")},   {S("以太坊"), S("ETH")},     {S("狗狗币"), S("DOGE")},
-                {S("索拉纳"), S("SOL")},  {S("瑞波"), S("XRP")},     {S("佩佩"), S("PEPE")},      {S("nvidia"), S("NVDA")},
-                {S("tesla"), S("TSLA")},  {S("apple"), S("AAPL")},   {S("microsoft"), S("MSFT")}, {S("google"), S("GOOG")},
-                {S("amazon"), S("AMZN")}, {S("netflix"), S("NFLX")}, {S("coinbase"), S("COIN")},  {S("palantir"), S("PLTR")},
-                {S("gold"), S("XAU")},    {S("silver"), S("XAG")},
-            };
-            const bool allowAliasPrefix = queryHasCjk ? (queryLen >= 2) : (queryLen >= 3);
-            for (u32 i = 0; i < (u32)(sizeof(c_aliases) / sizeof(c_aliases[0])); i++)
-            {
-                const bool kwHit = ContainsSubstringIgnoreCase(query, c_aliases[i].Keyword) ||
-                                   (allowAliasPrefix && ContainsSubstringIgnoreCase(c_aliases[i].Keyword, query));
-                if (kwHit && ContainsSubstringIgnoreCase(cat.BaseCcy, c_aliases[i].Ticker))
-                {
-                    return 2;
-                }
-            }
-
-            if (cat.Category == Trade::InstCategory::UsStock && IsUsStockCategoryShortcut(query)) return 3;
-            if (cat.Category == Trade::InstCategory::Metals && IsMetalsCategoryShortcut(query)) return 3;
-            return -1;
-        }
-
         u64 ComputeWatchlistMembershipHash(const Trade::EngineState& eng)
         {
             u64 h = 14695981039346656037ull;
@@ -305,6 +267,50 @@ namespace Trade::Panels
             return h;
         }
     } // namespace
+
+    bool TextHasNonAscii(const SChar* text)
+    {
+        return ContainsNonAscii(text);
+    }
+
+    i32 RankCatalogSymbolMatch(const SChar* instId, const SChar* baseCcy, Trade::InstCategory category, const SChar* query, u32 queryLen,
+                               bool queryHasCjk)
+    {
+        if (!query || queryLen == 0) return 0;
+        if (SStr_CompareIgnoreCaseAscii(baseCcy, query) == 0 || SStr_CompareIgnoreCaseAscii(instId, query) == 0) return 0;
+        if (StartsWithIgnoreCaseAscii(baseCcy, query) || StartsWithIgnoreCaseAscii(instId, query)) return 1;
+        if (ContainsSubstringIgnoreCase(instId, query) || ContainsSubstringIgnoreCase(baseCcy, query)) return 2;
+
+        struct AliasPair
+        {
+            const SChar* Keyword;
+            const SChar* Ticker;
+        };
+        constexpr AliasPair c_aliases[] = {
+            {S("英伟达"), S("NVDA")}, {S("特斯拉"), S("TSLA")},  {S("苹果"), S("AAPL")},      {S("微软"), S("MSFT")},
+            {S("谷歌"), S("GOOG")},   {S("亚马逊"), S("AMZN")},  {S("脸书"), S("META")},      {S("超威"), S("AMD")},
+            {S("奈飞"), S("NFLX")},   {S("微策略"), S("MSTR")},  {S("黄金"), S("XAU")},       {S("白银"), S("XAG")},
+            {S("原油"), S("OIL")},    {S("比特币"), S("BTC")},   {S("以太坊"), S("ETH")},     {S("狗狗币"), S("DOGE")},
+            {S("索拉纳"), S("SOL")},  {S("瑞波"), S("XRP")},     {S("佩佩"), S("PEPE")},      {S("nvidia"), S("NVDA")},
+            {S("tesla"), S("TSLA")},  {S("apple"), S("AAPL")},   {S("microsoft"), S("MSFT")}, {S("google"), S("GOOG")},
+            {S("amazon"), S("AMZN")}, {S("netflix"), S("NFLX")}, {S("coinbase"), S("COIN")},  {S("palantir"), S("PLTR")},
+            {S("gold"), S("XAU")},    {S("silver"), S("XAG")},
+        };
+        const bool allowAliasPrefix = queryHasCjk ? (queryLen >= 2) : (queryLen >= 3);
+        for (u32 i = 0; i < (u32)(sizeof(c_aliases) / sizeof(c_aliases[0])); i++)
+        {
+            const bool kwHit = ContainsSubstringIgnoreCase(query, c_aliases[i].Keyword) ||
+                               (allowAliasPrefix && ContainsSubstringIgnoreCase(c_aliases[i].Keyword, query));
+            if (kwHit && ContainsSubstringIgnoreCase(baseCcy, c_aliases[i].Ticker))
+            {
+                return 2;
+            }
+        }
+
+        if (category == Trade::InstCategory::UsStock && IsUsStockCategoryShortcut(query)) return 3;
+        if (category == Trade::InstCategory::Metals && IsMetalsCategoryShortcut(query)) return 3;
+        return -1;
+    }
 
     u32 TrimSearchQuery(const SChar* raw, SChar* outBuf, u32 cap)
     {
@@ -369,7 +375,7 @@ namespace Trade::Panels
                 continue;
             }
 
-            const i32 rank = MatchCatalogRank(cat, query, qLen, qHasCjk);
+            const i32 rank = RankCatalogSymbolMatch(cat.InstId, cat.BaseCcy, cat.Category, query, qLen, qHasCjk);
             itemRanks[cIdx] = (i8)rank;
             if (rank >= 0)
             {
@@ -410,37 +416,85 @@ namespace Trade::Panels
     void HandleGlobalChartShortcuts(AppState* state)
     {
         if (!state) return;
-        if (state->Engine.Confirm.Active) return;
-        if (IsAnyTextEntryFocused()) return;
+
+        // Global Ctrl+K / Cmd+K Command Palette toggle (works from anywhere in workspace or Settings)
+        for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
+        {
+            const bool hasPrimary = (evt->Modifiers & (::Input::Modifier::Control | ::Input::Modifier::Super)) != 0;
+            const bool hasAlt = (evt->Modifiers & ::Input::Modifier::Alt) != 0;
+            if (evt->Kind == UI::EventKind::Key && evt->KeyPhase == ::Input::KeyPhase::Press && hasPrimary && !hasAlt &&
+                (evt->Key == ::Input::Keys::Character(u'k') || evt->Key == ::Input::Keys::Character(u'K')))
+            {
+                UI::ConsumeEvent(evt);
+                if (state->CmdPaletteOpen)
+                    CloseCommandPalette(state);
+                else
+                    OpenCommandPalette(state);
+                return;
+            }
+        }
+
+        if (state->Engine.Confirm.Active || state->CmdPaletteOpen || IsAnyTextEntryFocused()) return;
 
         constexpr u16 c_blockMods = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
         bool escTriggered = false;
         bool spaceTriggered = false;
+        bool slashTriggered = false;
+        bool rulerToggled = false;
+        i32 pickedBarIdx = -1;
+
         for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
         {
             if ((evt->Modifiers & c_blockMods) != 0) continue;
-            const bool isEscKey =
-                evt->Kind == UI::EventKind::Key && evt->KeyPhase == ::Input::KeyPhase::Press && evt->Key == ::Input::Keys::Escape;
-            if (isEscKey)
+            if (evt->Kind == UI::EventKind::Key && evt->KeyPhase == ::Input::KeyPhase::Press)
             {
-                if (state->SettingsOpen || state->ChartView.Draft.Active || state->WatchAddOpen || state->EditingTpSlPosId != 0 ||
-                    state->EditingAmendOrderId != 0 || state->ChartView.ChartMaximized)
+                if (evt->Key == ::Input::Keys::Escape)
                 {
-                    escTriggered = true;
+                    if (state->SettingsOpen || state->ChartView.RulerModeActive || state->ChartView.Draft.Active || state->WatchAddOpen ||
+                        state->EditingTpSlPosId != 0 || state->EditingAmendOrderId != 0 || state->ChartView.ChartMaximized)
+                    {
+                        escTriggered = true;
+                        UI::ConsumeEvent(evt);
+                    }
+                    continue;
+                }
+                if (state->SettingsOpen) continue;
+
+                const bool noShift = (evt->Modifiers & ::Input::Modifier::Shift) == 0;
+                if (evt->Key == ::Input::Keys::Space || evt->Key == ::Input::Keys::Character(u' '))
+                {
+                    spaceTriggered = true;
                     UI::ConsumeEvent(evt);
                 }
-                continue;
+                else if (noShift && evt->Key == ::Input::Keys::Character(u'/'))
+                {
+                    slashTriggered = true;
+                    UI::ConsumeEvent(evt);
+                }
+                else if (evt->Key == ::Input::Keys::Character(u'r') || evt->Key == ::Input::Keys::Character(u'R'))
+                {
+                    rulerToggled = true;
+                    UI::ConsumeEvent(evt);
+                }
+                else if (noShift && evt->Key.IsCharacter() && evt->Key.AsCharacter() >= u'1' && evt->Key.AsCharacter() <= u'6')
+                {
+                    pickedBarIdx = (i32)(evt->Key.AsCharacter() - u'1');
+                    UI::ConsumeEvent(evt);
+                }
             }
-
-            if (state->SettingsOpen) continue;
-
-            const bool isSpaceKeyOrAction = evt->Kind == UI::EventKind::Key && evt->KeyPhase == ::Input::KeyPhase::Press &&
-                                            (evt->Key == ::Input::Keys::Space || evt->Key == ::Input::Keys::Character(u' '));
-            const bool isSpaceText = (evt->Kind == UI::EventKind::Text && evt->CodePoint == u' ');
-            if (isSpaceKeyOrAction || isSpaceText)
+            else if (evt->Kind == UI::EventKind::Text && !state->SettingsOpen)
             {
-                spaceTriggered = true;
-                UI::ConsumeEvent(evt);
+                const u32 cp = evt->CodePoint;
+                if (cp == u' ')
+                {
+                    spaceTriggered = true;
+                    UI::ConsumeEvent(evt);
+                }
+                else if ((slashTriggered && cp == u'/') || (rulerToggled && (cp == u'r' || cp == u'R')) ||
+                         (pickedBarIdx >= 0 && cp >= u'1' && cp <= u'6'))
+                {
+                    UI::ConsumeEvent(evt);
+                }
             }
         }
 
@@ -451,6 +505,8 @@ namespace Trade::Panels
                 state->SettingsOpen = false;
                 ClearApiCredentialInputs(state);
             }
+            else if (state->ChartView.RulerModeActive)
+                state->ChartView.RulerModeActive = false;
             else if (state->ChartView.Draft.Active)
             {
                 ResetChartOrderFields(state);
@@ -467,11 +523,21 @@ namespace Trade::Panels
                 state->EditingAmendOrderId = 0;
             }
             else if (state->ChartView.ChartMaximized)
-            {
                 state->ChartView.ChartMaximized = false;
-            }
         }
 
+        if (slashTriggered && !state->SettingsOpen)
+        {
+            OpenCommandPalette(state);
+            return;
+        }
+        if (pickedBarIdx >= 0 && !state->SettingsOpen && state->Engine.SelectedBarIndex != (u32)pickedBarIdx)
+        {
+            state->Engine.SelectedBarIndex = (u32)pickedBarIdx;
+            Trade::Bridge::RequestMarketRefresh(&state->Engine, true);
+            Trade::SaveEngineState(&state->Engine);
+        }
+        if (rulerToggled && !state->SettingsOpen) state->ChartView.RulerModeActive = !state->ChartView.RulerModeActive;
         if (spaceTriggered && !state->SettingsOpen)
         {
             Trade::Charts::OpenChartOrderFromSpaceKey(&state->Engine, &state->ChartView);

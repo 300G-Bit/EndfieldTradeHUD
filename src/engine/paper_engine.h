@@ -24,6 +24,10 @@ namespace Trade
         u64 LastMarketUpdateMs;
         bool CandleHistoryLoading[MaxInstruments];
         bool CandleHistoryExhausted[MaxInstruments];
+        bool HasLiveCandles[MaxInstruments];
+        bool HasLiveBook[MaxInstruments];
+        u32 CandleResetRevision[MaxInstruments];
+        u64 LiveServerEpochMs;
 
         PaperLedger SimLedger;
         TradingMode Mode;

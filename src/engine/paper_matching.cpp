@@ -303,6 +303,7 @@ namespace Trade
             ord.FilledPrice = fillPx;
             ord.FeeUsdt = feeUsdt;
             ord.Status = OrderStatus::Filled;
+            ord.FilledTsMs = EngineDetail::ResolveExecutionTsMs(eng, (i32)instIdx, nowSec);
 
             EngineDetail::ApplyFillToPositions(eng, &ledger, &ord);
             EngineDetail::RecordFill(&ledger, ord);
@@ -462,6 +463,7 @@ namespace Trade
                 updated.FeeUsdt = feeUsdt;
                 updated.Status = OrderStatus::Filled;
                 updated.CreatedSec = nowSec;
+                updated.FilledTsMs = EngineDetail::ResolveExecutionTsMs(eng, instIdx, nowSec);
                 EngineDetail::ApplyFillToPositions(eng, &ledger, &updated);
                 EngineDetail::RecordFill(&ledger, updated);
                 EngineDetail::PushEquityPoint(&ledger, ledger.TotalEquityUsdt, ledger.InitialEquityUsdt);
@@ -624,6 +626,7 @@ namespace Trade
 
             ord.Status = OrderStatus::Filled;
             ord.CreatedSec = nowSec;
+            ord.FilledTsMs = EngineDetail::ResolveExecutionTsMs(eng, instIdx, nowSec);
             EngineDetail::ApplyFillToPositions(eng, &ledger, &ord);
             EngineDetail::RecordFill(&ledger, ord);
             changed = true;

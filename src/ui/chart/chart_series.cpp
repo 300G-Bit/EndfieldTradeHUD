@@ -251,11 +251,6 @@ namespace Trade::Charts::Internal
             Renderer::DrawString(FrameText(pxLbl), {f.PricePlot.Right + 6, lblY - 8, f.Box.Right - 4, lblY + 8}, f.AxisTextCol,
                                  TabularFont(Endfield::MonoFontFamily(), 10), Renderer::TextAlign::MiddleLeft);
         }
-        for (i32 gv = 1; gv <= 4; gv++)
-        {
-            const i32 gx = f.FullPlot.Left + (f.PlotW * gv) / 5;
-            Renderer::FillRect({gx, f.FullPlot.Top, gx + 1, f.FullPlot.Bottom}, f.GridCol);
-        }
     }
 
     namespace

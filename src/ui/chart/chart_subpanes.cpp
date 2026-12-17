@@ -20,28 +20,47 @@ namespace Trade::Charts::Internal
         u32 subCount = 0;
         if (reqCount > 0)
         {
-            const i32 minMainH = fullPlotH >= 232 ? 180 : MaxI32(84, (fullPlotH * 58) / 100);
+            const i32 minPaneH = 34;
+            const i32 minMainH = fullPlotH >= 232 ? 164 : MaxI32(84, (fullPlotH * 54) / 100);
             const i32 maxSubTotal = MaxI32(0, fullPlotH - minMainH);
-            const i32 fitCount = maxSubTotal >= 38 ? MinI32((i32)reqCount, maxSubTotal / 38) : 0;
+            const i32 fitCount = maxSubTotal >= 36 ? MinI32((i32)reqCount, maxSubTotal / 36) : 0;
             if (fitCount > 0)
             {
                 subCount = (u32)fitCount;
-                i32 desiredSubPct = 24;
+                i32 baseSubPct = 24;
                 if (subCount == 2)
-                    desiredSubPct = 34;
+                    baseSubPct = 34;
                 else if (subCount == 3)
-                    desiredSubPct = 40;
+                    baseSubPct = 40;
                 else if (subCount >= 4)
-                    desiredSubPct = 46;
+                    baseSubPct = 46;
 
-                const i32 totalSubH = ClampI32((fullPlotH * desiredSubPct) / 100, (i32)subCount * 38, maxSubTotal);
-                priceH = fullPlotH - totalSubH;
-
+                f32 paneW[5] = {};
+                f32 sumW = 0.0f;
                 for (u32 s = 0; s < subCount; s++)
                 {
-                    const i32 y0 = fullPlot.Top + priceH + (totalSubH * (i32)s) / (i32)subCount;
-                    const i32 y1 = fullPlot.Top + priceH + (totalSubH * (i32)(s + 1u)) / (i32)subCount;
-                    outPanes[s] = {reqPanes[s], {fullPlot.Left, y0, fullPlot.Right, y1}};
+                    const u8 kindIdx = (u8)reqPanes[s];
+                    const f32 rawW = kindIdx < 5u ? vs->SubPaneWeights[kindIdx] : 1.0f;
+                    paneW[s] = ClampF32(rawW > 0.05f ? rawW : 1.0f, 0.35f, 3.0f);
+                    sumW += paneW[s];
+                }
+                const f32 avgW = sumW / (f32)subCount;
+                const f32 desiredSubPct = (f32)baseSubPct * avgW;
+                const i32 minSubTotal = (i32)subCount * minPaneH;
+                const i32 totalSubH = ClampI32((i32)roundf((f32)fullPlotH * (desiredSubPct * 0.01f)), minSubTotal, maxSubTotal);
+                priceH = fullPlotH - totalSubH;
+
+                const i32 extraTotal = MaxI32(0, totalSubH - minSubTotal);
+                f32 cumW = 0.0f;
+                i32 curY = fullPlot.Top + priceH;
+                for (u32 s = 0; s < subCount; s++)
+                {
+                    const i32 prevExtra = (i32)roundf((f32)extraTotal * (cumW / MaxF32(0.01f, sumW)));
+                    cumW += paneW[s];
+                    const i32 nextExtra = (s + 1u == subCount) ? extraTotal : (i32)roundf((f32)extraTotal * (cumW / MaxF32(0.01f, sumW)));
+                    const i32 paneH = minPaneH + MaxI32(0, nextExtra - prevExtra);
+                    outPanes[s] = {reqPanes[s], {fullPlot.Left, curY, fullPlot.Right, curY + paneH}};
+                    curY += paneH;
                 }
             }
         }
@@ -63,8 +82,14 @@ namespace Trade::Charts::Internal
         const f32 hoverCrossY = f.Vs->AnimCrossY;
         const f32 hoverAlpha = f.Vs->CrosshairAlpha;
 
-        // Top 1px pane separator
-        Renderer::FillRect({pr.Left, pr.Top, pr.Right, pr.Top + 1}, Endfield::RingColor());
+        // Top 1px pane separator (highlighted when dragging or hovering this splitter)
+        const SubPaneSplitterState& spState = RuntimeState().Splitters;
+        bool splitterActive = false;
+        if (spState.DragIdx >= 0 && (u32)spState.DragIdx < spState.Count && spState.Kinds[spState.DragIdx] == pane.Kind)
+        {
+            splitterActive = true;
+        }
+        Renderer::FillRect({pr.Left, pr.Top, pr.Right, pr.Top + 1}, splitterActive ? Endfield::AccentInk() : Endfield::RingColor());
 
         const i32 headerH = 14;
         const i32 bodyTop = pr.Top + headerH;
@@ -72,6 +97,9 @@ namespace Trade::Charts::Internal
         const i32 bodyH = MaxI32(12, bodyBot - bodyTop);
         const u32 dCount = f.DrawEnd - f.DrawStart;
         const Font::Family hdrFont = zh ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+        const bool showCloseBtn = ((pr.Right - pr.Left) >= 96);
+        const Rect32 closeRect = {pr.Right - 17, pr.Top + 2, pr.Right - 3, pr.Top + 14};
+        const Rect32 hdrRect = {pr.Left + 6, pr.Top + 1, showCloseBtn ? (closeRect.Left - 4) : (pr.Right - 6), pr.Top + headerH + 1};
 
         f32* xs = SArena_PushArray<f32>(f.Scratch, dCount);
         for (u32 k = 0; k < dCount; k++)
@@ -120,22 +148,28 @@ namespace Trade::Charts::Internal
                 yMa5[k] = vBotF - (f32)((ind.VolMa5[idx] / paneMax) * (f64)bodyH);
                 yMa20[k] = vBotF - (f32)((ind.VolMa20[idx] / paneMax) * (f64)bodyH);
             }
+            const Color ma5Col = f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600);
+            const Color ma20Col = Endfield::CyanInk();
             Renderer::DrawPath(bullVol.View(), Renderer::PathStyle{}.Fill(f.BullCol.WithOpacity(0.32f)));
             Renderer::DrawPath(bearVol.View(), Renderer::PathStyle{}.Fill(f.BearCol.WithOpacity(0.32f)));
-            DrawSmoothSeriesLine(f.Scratch, xs, yMa20, dCount, Endfield::CyanInk().WithOpacity(0.85f), 1.1f);
-            DrawSmoothSeriesLine(f.Scratch, xs, yMa5, dCount, (f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600)).WithOpacity(0.90f),
-                                 1.15f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yMa20, dCount, ma20Col.WithOpacity(0.85f), 1.1f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yMa5, dCount, ma5Col.WithOpacity(0.90f), 1.15f);
 
-            SChar v0[24], v5[24], v20[24], hdr[120];
+            SChar v0[24], v5[24], v20[24], s5[32], s20[32];
             FormatCompactVolume(v0, 24, bars[f.InspectIdx].Volume);
             FormatCompactVolume(v5, 24, ind.VolMa5[f.InspectIdx]);
             FormatCompactVolume(v20, 24, ind.VolMa20[f.InspectIdx]);
-            if (zh)
-                SStr_Format(hdr, S("成交量 VOL %s   MA5 %s   MA20 %s"), v0, v5, v20);
-            else
-                SStr_Format(hdr, S("VOL %s   MA5 %s   MA20 %s"), v0, v5, v20);
-            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, Endfield::SteelText(),
-                                 TabularFont(hdrFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+            SStr_Format(s5, S("MA5 %s"), v5);
+            SStr_Format(s20, S("MA20 %s"), v20);
+
+            ColoredTextBuf hBuf = {};
+            hBuf.Append(zh ? S("成交量 VOL ") : S("VOL "));
+            hBuf.Append(v0, bars[f.InspectIdx].Close >= bars[f.InspectIdx].Open ? f.BullCol : f.BearCol, true);
+            hBuf.Append(S("   "));
+            hBuf.Append(s5, ma5Col);
+            hBuf.Append(S("   "));
+            hBuf.Append(s20, ma20Col);
+            DrawColoredSpans(hBuf, hdrRect, Endfield::SteelText(), TabularFont(hdrFont, 9));
         }
         else if (pane.Kind == SubPaneKind::Macd)
         {
@@ -190,21 +224,31 @@ namespace Trade::Charts::Internal
                 yDea[k] = mapM(ind.MacdDea[idx]);
             }
 
+            const Color difCol = f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600);
+            const Color deaCol = Endfield::CyanInk();
             Renderer::DrawPath(posStrong.View(), Renderer::PathStyle{}.Fill(f.BullCol.WithOpacity(0.68f)));
             Renderer::DrawPath(posWeak.View(), Renderer::PathStyle{}.Fill(f.BullCol.WithOpacity(0.36f)));
             Renderer::DrawPath(negStrong.View(), Renderer::PathStyle{}.Fill(f.BearCol.WithOpacity(0.68f)));
             Renderer::DrawPath(negWeak.View(), Renderer::PathStyle{}.Fill(f.BearCol.WithOpacity(0.36f)));
-            DrawSmoothSeriesLine(f.Scratch, xs, yDea, dCount, Endfield::CyanInk(), 1.15f);
-            DrawSmoothSeriesLine(f.Scratch, xs, yDif, dCount, f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600), 1.25f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yDea, dCount, deaCol, 1.15f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yDif, dCount, difCol, 1.25f);
 
-            SChar dS[24], eS[24], mS[24], hdr[128];
+            SChar dS[24], eS[24], mS[24], sDif[32], sDea[32], sHist[32];
             FormatPrice(dS, 24, ind.MacdDif[f.InspectIdx], spec.TickSize);
             FormatPrice(eS, 24, ind.MacdDea[f.InspectIdx], spec.TickSize);
             FormatPrice(mS, 24, ind.MacdHist[f.InspectIdx], spec.TickSize);
-            SStr_Format(hdr, S("MACD(12,26,9)   DIF %s   DEA %s   MACD %s"), dS, eS, mS);
-            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, Endfield::SteelText(),
-                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
-                                 Renderer::TextOverflow::Ellipsis);
+            SStr_Format(sDif, S("DIF %s"), dS);
+            SStr_Format(sDea, S("DEA %s"), eS);
+            SStr_Format(sHist, S("HIST %s"), mS);
+
+            ColoredTextBuf hBuf = {};
+            hBuf.Append(S("MACD(12,26,9)   "));
+            hBuf.Append(sDif, difCol);
+            hBuf.Append(S("   "));
+            hBuf.Append(sDea, deaCol);
+            hBuf.Append(S("   "));
+            hBuf.Append(sHist, ind.MacdHist[f.InspectIdx] >= 0.0 ? f.BullCol : f.BearCol);
+            DrawColoredSpans(hBuf, hdrRect, Endfield::SteelText(), TabularFont(Endfield::MonoFontFamily(), 9));
         }
         else if (pane.Kind == SubPaneKind::Rsi)
         {
@@ -224,11 +268,13 @@ namespace Trade::Charts::Internal
             const Color rsiCol = f.Dark ? Color(0xD58BFF) : Color(0x7B35B8);
             DrawSmoothSeriesLine(f.Scratch, xs, yRsi, dCount, rsiCol, 1.35f);
 
-            SChar hdr[72];
-            SStr_Format(hdr, S("RSI(14)   %.2f   [70 / 30]"), ind.Rsi14[f.InspectIdx]);
-            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, rsiCol,
-                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
-                                 Renderer::TextOverflow::Ellipsis);
+            SChar rVal[20];
+            SStr_Format(rVal, 20, S("%.2f"), ind.Rsi14[f.InspectIdx]);
+            ColoredTextBuf hBuf = {};
+            hBuf.Append(S("RSI(14)   "));
+            hBuf.Append(rVal, rsiCol, true);
+            hBuf.Append(S("   [70 / 30]"));
+            DrawColoredSpans(hBuf, hdrRect, Endfield::SteelText(), TabularFont(Endfield::MonoFontFamily(), 9));
         }
         else if (pane.Kind == SubPaneKind::Kdj)
         {
@@ -260,17 +306,25 @@ namespace Trade::Charts::Internal
                 yJ[k] = mapK(ind.KdjJ[idx]);
             }
 
+            const Color kCol = f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600);
+            const Color dCol = Endfield::CyanInk();
             const Color jCol = f.Dark ? Color(0xFF6AD5) : Color(0xB52889);
-            DrawSmoothSeriesLine(f.Scratch, xs, yK, dCount, f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600), 1.2f);
-            DrawSmoothSeriesLine(f.Scratch, xs, yD, dCount, Endfield::CyanInk(), 1.2f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yK, dCount, kCol, 1.2f);
+            DrawSmoothSeriesLine(f.Scratch, xs, yD, dCount, dCol, 1.2f);
             DrawSmoothSeriesLine(f.Scratch, xs, yJ, dCount, jCol, 1.15f);
 
-            SChar hdr[96];
-            SStr_Format(hdr, S("KDJ(9,3,3)   K %.1f   D %.1f   J %.1f"), ind.KdjK[f.InspectIdx], ind.KdjD[f.InspectIdx],
-                        ind.KdjJ[f.InspectIdx]);
-            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, Endfield::SteelText(),
-                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
-                                 Renderer::TextOverflow::Ellipsis);
+            SChar sK[24], sD[24], sJ[24];
+            SStr_Format(sK, 24, S("K %.1f"), ind.KdjK[f.InspectIdx]);
+            SStr_Format(sD, 24, S("D %.1f"), ind.KdjD[f.InspectIdx]);
+            SStr_Format(sJ, 24, S("J %.1f"), ind.KdjJ[f.InspectIdx]);
+            ColoredTextBuf hBuf = {};
+            hBuf.Append(S("KDJ(9,3,3)   "));
+            hBuf.Append(sK, kCol);
+            hBuf.Append(S("   "));
+            hBuf.Append(sD, dCol);
+            hBuf.Append(S("   "));
+            hBuf.Append(sJ, jCol);
+            DrawColoredSpans(hBuf, hdrRect, Endfield::SteelText(), TabularFont(Endfield::MonoFontFamily(), 9));
         }
         else if (pane.Kind == SubPaneKind::Atr)
         {
@@ -309,15 +363,26 @@ namespace Trade::Charts::Internal
                 Renderer::DrawPath(pbLine.View(), Renderer::PathStyle{}.Stroke(atrCol, 1.35f).Join(Renderer::PathStrokeJoin::Round));
             }
 
-            SChar aStr[24], hdr[72];
+            SChar aStr[24];
             FormatPrice(aStr, 24, ind.Atr14[f.InspectIdx], spec.TickSize);
-            SStr_Format(hdr, S("ATR(14)   %s"), aStr);
-            Renderer::DrawString(FrameText(hdr), {pr.Left + 6, pr.Top + 1, pr.Right - 6, pr.Top + headerH + 1}, atrCol,
-                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
-                                 Renderer::TextOverflow::Ellipsis);
+            ColoredTextBuf hBuf = {};
+            hBuf.Append(S("ATR(14)   "));
+            hBuf.Append(aStr, atrCol, true);
+            DrawColoredSpans(hBuf, hdrRect, Endfield::SteelText(), TabularFont(Endfield::MonoFontFamily(), 9));
         }
 
         Renderer::PopClipRect();
+
+        if (showCloseBtn)
+        {
+            const bool closeHot = RuntimeState().CanvasMouseOver && PointInRect32(UI::GetMousePosition(), closeRect);
+            Renderer::FillRect(closeRect, closeHot ? (f.Dark ? Color(0x2A2D34) : Color(0xDCDCD4)) : Endfield::Tokens::CounterBg);
+            Renderer::DrawRect(closeRect, closeHot ? Endfield::AccentInk() : Endfield::SubtleRingColor(), 1);
+            Renderer::DrawString(FrameText(S("×")), closeRect, closeHot ? Endfield::Tokens::Yellow : Endfield::Tokens::MicroTagText,
+                                 TabularFont(Endfield::UiFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                                 Renderer::TextOverflow::Hidden);
+            RegisterInlineHitAction(InlineBtnAction::CloseSubPane, (u64)pane.Kind, closeRect);
+        }
 
         // Right-axis peak / reference label + hovered sub-pane value badge
         SChar hiLbl[24];

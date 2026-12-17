@@ -29,9 +29,11 @@ namespace Trade::Bridge::Detail
         SChar FundingReqInstId[32];
         SChar OiReqInstId[32];
 
+        SChar TrackedInstId[MaxInstruments][32];
         bool HasLiveCandles[MaxInstruments];
         bool HasLiveTrades[MaxInstruments];
         bool HasLiveSwapAux[MaxInstruments];
+        bool OfflineFallbackActive;
         u64 LastTradeId[MaxInstruments];
         u64 LastTradeTsMs[MaxInstruments];
         u64 LastFastPollUs;
@@ -319,6 +321,7 @@ namespace Trade::Bridge::Detail
     void RestShutdown();
     MarketPollContext* GetMarketPollContext();
     HistoryFetchContext* GetHistoryFetchContext();
+    void SyncMarketPollSlot(MarketPollContext* ctx, EngineState* eng, u32 instIdx);
     void ApplyTickerToEngine(EngineState* eng, const SChar* instId, bool isSwapHint, f64 last, f64 open24, f64 high24, f64 low24,
                              f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles);
     void ApplyRawBookToEngine(EngineState* eng, u32 instIdx, const f64* askPx, const f64* askRawSz, u32 askCount, const f64* bidPx,

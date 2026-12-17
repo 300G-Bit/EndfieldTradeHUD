@@ -500,8 +500,9 @@ namespace Trade::Panels
                                                                  .FlexShrink(1)
                                                                  .MinWidth(UI::SizePixels(0))
                                                                  .Row()
+                                                                 .FlexWrap(true)
                                                                  .AlignItems(UI::AlignItems::Center)
-                                                                 .Gap(3));
+                                                                 .Gap(3, 3));
                             {
                                 const SChar* subGrp = I18n::SubChartGroup(lang);
                                 UI::Text(S("sub_lbl"), FrameText(subGrp),
@@ -525,8 +526,28 @@ namespace Trade::Panels
                                 if (BuildToolbarPill(S("btn_sub_atr"), I18n::SubChartAtr(lang), state->ChartView.SubAtr, true, 20, 6, 10))
                                     state->ChartView.SubAtr = !state->ChartView.SubAtr;
 
+                                UI::MakeElement(S("tb_sep_tact"), UI::ElementOptions{}
+                                                                      .Width(UI::SizePixels(1))
+                                                                      .Height(UI::SizePixels(13))
+                                                                      .Margin(UI::Margin(0, 2))
+                                                                      .BackgroundColor(Endfield::SubtleRingColor()));
+
+                                if (BuildToolbarPill(S("btn_chart_fills"), Trade::Tr(lang, S("成交点"), S("FILLS")),
+                                                     state->ChartView.ShowFillMarkers, true, 20, 6, 10))
+                                {
+                                    state->ChartView.ShowFillMarkers = !state->ChartView.ShowFillMarkers;
+                                    state->Engine.Prefs.ShowFillMarkers = state->ChartView.ShowFillMarkers;
+                                    Trade::SaveEngineState(&state->Engine);
+                                }
+
+                                if (BuildToolbarPill(S("btn_chart_ruler"), Trade::Tr(lang, S("测距"), S("RULER")),
+                                                     state->ChartView.RulerModeActive, true, 20, 6, 10))
+                                {
+                                    state->ChartView.RulerModeActive = !state->ChartView.RulerModeActive;
+                                }
+
                                 if (!state->Engine.Prefs.ShowRightOrderRail && state->Engine.Mode == Trade::TradingMode::Sim &&
-                                    UI::GetWindowSize().Width >= 1400)
+                                    UI::GetWindowSize().Width >= 1460)
                                 {
                                     const SChar* ordHint = I18n::ChartOrderHintTag(lang);
                                     UI::Text(S("ord_hint"), FrameText(ordHint),

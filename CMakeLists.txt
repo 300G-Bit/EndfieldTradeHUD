@@ -49,6 +49,7 @@ loopui_add_app(EndfieldTradeHUD
         src/ui/chart/chart_render.cpp
         src/ui/chart/chart_series.cpp
         src/ui/chart/chart_subpanes.cpp
+        src/ui/chart/chart_tactical.cpp
         src/ui/chart/equity_sparkline.cpp
         src/ui/chart/orderbook_panel.cpp
 
@@ -58,6 +59,7 @@ loopui_add_app(EndfieldTradeHUD
         src/ui/panels/blotter_panel.cpp
         src/ui/panels/chart_order_card.cpp
         src/ui/panels/chart_stage.cpp
+        src/ui/panels/command_palette.cpp
         src/ui/panels/kpi_strip.cpp
         src/ui/panels/order_ticket.cpp
         src/ui/panels/overlays.cpp

@@ -303,6 +303,65 @@ namespace Trade::Panels
                 UI::EndContainer();
             }
 
+            // Compact Watchlist Column Sort Bar (sorts local display permutation; Engine.Instruments indices remain 100% stable)
+            UI::BeginContainer(S("watch_sort_row"), UI::ElementOptions{}
+                                                        .Width(UI::SizeFill())
+                                                        .Row()
+                                                        .AlignItems(UI::AlignItems::Center)
+                                                        .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                        .Gap(3));
+            {
+                UI::BeginContainer(S("sort_pills"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(3));
+                {
+                    if (BuildToolbarPill(S("sort_watch_def"), Trade::Tr(lang, S("默认"), S("DEF")), state->WatchSortMode == 0, false, 19, 5,
+                                         9))
+                    {
+                        state->WatchSortMode = 0;
+                    }
+
+                    const SChar* chgSortLbl = Trade::Tr(lang, S("涨跌%"), S("24H%"));
+                    if (state->WatchSortMode == 1)
+                        chgSortLbl = Trade::Tr(lang, S("涨跌%↓"), S("24H%↓"));
+                    else if (state->WatchSortMode == 2)
+                        chgSortLbl = Trade::Tr(lang, S("涨跌%↑"), S("24H%↑"));
+                    if (BuildToolbarPill(S("sort_watch_chg"), chgSortLbl, state->WatchSortMode == 1 || state->WatchSortMode == 2, true, 19,
+                                         5, 9))
+                    {
+                        if (state->WatchSortMode == 1)
+                            state->WatchSortMode = 2;
+                        else if (state->WatchSortMode == 2)
+                            state->WatchSortMode = 0;
+                        else
+                            state->WatchSortMode = 1;
+                    }
+
+                    const SChar* volSortLbl =
+                        state->WatchSortMode == 3 ? Trade::Tr(lang, S("成交额↓"), S("VOL$↓")) : Trade::Tr(lang, S("成交额"), S("VOL$"));
+                    if (BuildToolbarPill(S("sort_watch_vol"), volSortLbl, state->WatchSortMode == 3, true, 19, 5, 9))
+                    {
+                        state->WatchSortMode = (state->WatchSortMode == 3) ? 0 : 3;
+                    }
+
+                    const SChar* pxSortLbl =
+                        state->WatchSortMode == 4 ? Trade::Tr(lang, S("价格↓"), S("PX↓")) : Trade::Tr(lang, S("价格"), S("PX"));
+                    if (BuildToolbarPill(S("sort_watch_px"), pxSortLbl, state->WatchSortMode == 4, true, 19, 5, 9))
+                    {
+                        state->WatchSortMode = (state->WatchSortMode == 4) ? 0 : 4;
+                    }
+                }
+                UI::EndContainer();
+
+                const SChar* sortTag = Trade::Tr(lang, S("排序"), S("SORT"));
+                UI::Text(S("sort_lbl"), FrameText(sortTag),
+                         UI::TextOptions{}
+                             .FlexShrink(0)
+                             .FontSize(9)
+                             .FontFamily(Endfield::FontForText(sortTag, true))
+                             .FontColor(Endfield::SteelText())
+                             .TextWrap(UI::TextWrap::NoWrap));
+            }
+            UI::EndContainer();
+
             // Active Watchlist Instrument Rows
             UI::BeginContainer(S("watch_list"), UI::ElementOptions{}
                                                     .Width(UI::SizeFill())
@@ -315,9 +374,10 @@ namespace Trade::Panels
                 i32 pendingStarInst = -1;
                 i32 pendingRemoveInst = -1;
                 i32 pendingSelectInst = -1;
-                u32 visibleRows = 0;
 
-                for (u32 i = 0; i < state->Engine.InstrumentCount; i++)
+                u32 visibleOrder[Trade::MaxInstruments];
+                u32 visibleRows = 0;
+                for (u32 i = 0; i < state->Engine.InstrumentCount && visibleRows < Trade::MaxInstruments; i++)
                 {
                     const Trade::InstrumentSpec& s = state->Engine.Instruments[i];
                     if (!s.InWatchlist) continue;
@@ -325,8 +385,41 @@ namespace Trade::Panels
                     if (state->WatchFilter == 2 && s.Category != Trade::InstCategory::UsStock) continue;
                     if (state->WatchFilter == 3 && s.Type != Trade::InstType::Swap) continue;
                     if (state->WatchFilter == 4 && s.Type != Trade::InstType::Spot) continue;
+                    visibleOrder[visibleRows++] = i;
+                }
 
-                    visibleRows++;
+                if (state->WatchSortMode != 0 && visibleRows > 1)
+                {
+                    for (u32 a = 1; a < visibleRows; a++)
+                    {
+                        const u32 keyIdx = visibleOrder[a];
+                        const Trade::InstrumentSpec& ks = state->Engine.Instruments[keyIdx];
+                        u32 b = a;
+                        while (b > 0)
+                        {
+                            const u32 prevIdx = visibleOrder[b - 1];
+                            const Trade::InstrumentSpec& ps = state->Engine.Instruments[prevIdx];
+                            bool comesBefore = false;
+                            if (state->WatchSortMode == 1)
+                                comesBefore = (ks.Change24hPct > ps.Change24hPct);
+                            else if (state->WatchSortMode == 2)
+                                comesBefore = (ks.Change24hPct < ps.Change24hPct);
+                            else if (state->WatchSortMode == 3)
+                                comesBefore = (ks.VolUsd24h > ps.VolUsd24h);
+                            else if (state->WatchSortMode == 4)
+                                comesBefore = (ks.LastPrice > ps.LastPrice);
+                            if (!comesBefore) break;
+                            visibleOrder[b] = prevIdx;
+                            b--;
+                        }
+                        visibleOrder[b] = keyIdx;
+                    }
+                }
+
+                for (u32 oi = 0; oi < visibleRows; oi++)
+                {
+                    const u32 i = visibleOrder[oi];
+                    const Trade::InstrumentSpec& s = state->Engine.Instruments[i];
                     const bool active = (i == state->Engine.SelectedInstrument);
                     SChar itemId[32], starId[32], rmId[32], pxTxt[28], chgTxt[24];
                     SStr_Format(itemId, S("inst_%u"), i);

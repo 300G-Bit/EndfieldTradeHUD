@@ -11,10 +11,15 @@ namespace Trade::Panels
         Trade::EngineState Engine;
         Trade::Charts::ViewState ChartView;
 
-        // Watchlist, Blotter & Settings UI state
+        // Watchlist, Blotter, Command Palette & Settings UI state
         i32 WatchFilter;   // 0=ALL, 1=FAV, 2=US STOCK, 3=SWAP, 4=SPOT
+        i32 WatchSortMode; // 0=DEFAULT, 1=24H% DESC, 2=24H% ASC, 3=VOL$ DESC, 4=PRICE DESC
         i32 CatalogFilter; // 0=ALL, 1=US STOCK, 2=SWAP, 3=SPOT
         bool WatchAddOpen;
+        bool CmdPaletteOpen;
+        i32 CmdPaletteSelected;
+        u64 CmdPaletteQueryRev;
+        UI::ElementID CmdPaletteScopeId;
         bool SettingsOpen; // Full-page Argus-style settings view toggle
         i32 BlotterTab;    // Sim: 0=POSITIONS, 1=OPEN ORDERS, 2=SIM FILLS, 3=ANALYTICS | Live: 0=LIVE POSITIONS, 1=LIVE ASSETS
         i32 SettingsTab;   // 0=GENERAL, 1=SIMULATION, 2=OKX ACCOUNT, 3=CHART & TRADE
@@ -82,7 +87,9 @@ namespace Trade::Panels
         UI::TextInput::State* ApiKeyInput;
         UI::TextInput::State* ApiSecretInput;
         UI::TextInput::State* ApiPassphraseInput;
+        UI::TextInput::State* CmdPaletteInput;
         UI::ListView::State* CatalogListView;
+        UI::ListView::State* CmdPaletteListView;
 
         UI::Toast::State* Toasts;
     };
@@ -98,8 +105,14 @@ namespace Trade::Panels
     f64 EffectiveMinOrderQty(const Trade::InstrumentSpec& spec);
     u32 BuildLeveragePresets(const Trade::InstrumentSpec& spec, f64 outLevs[5]);
     bool ContainsSubstringIgnoreCase(const SChar* haystack, const SChar* needle);
+    bool TextHasNonAscii(const SChar* text);
     u32 TrimSearchQuery(const SChar* raw, SChar* outBuf, u32 cap);
+    i32 RankCatalogSymbolMatch(const SChar* instId, const SChar* baseCcy, Trade::InstCategory category, const SChar* query, u32 queryLen,
+                               bool queryHasCjk);
     void EnsureFilteredCatalogCache(AppState* state, const SChar* rawQuery);
+
+    void OpenCommandPalette(AppState* state);
+    void CloseCommandPalette(AppState* state);
 
     void ResetNumberFieldState(UI::NumberField::State*& fieldState);
     void ResetTicketFields(AppState* state);
@@ -135,6 +148,7 @@ namespace Trade::Panels
 
     void FlushEngineToast(AppState* state);
     void BuildConfirmBandOverlay(AppState* state);
+    void BuildCommandPaletteOverlay(AppState* state);
     void BuildSettingsPage(AppState* state);
     void BuildToastHost(AppState* state);
 } // namespace Trade::Panels

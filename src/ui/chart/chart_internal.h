@@ -66,7 +66,8 @@ namespace Trade::Charts::Internal
         SpawnPositionTp,
         SpawnPositionSl,
         ClearPositionTp,
-        ClearPositionSl
+        ClearPositionSl,
+        CloseSubPane
     };
 
     struct InlineBtnHit
@@ -143,6 +144,7 @@ namespace Trade::Charts::Internal
         Rect32 Box;
         Rect32 FullPlot;
         Rect32 PricePlot;
+        Rect32 TimeGutter;
         i32 TopInfoH;
         i32 PlotW;
         i32 PriceH;
@@ -183,16 +185,73 @@ namespace Trade::Charts::Internal
         i32 DraftAxisBadgeY;
     };
 
+    struct RulerState
+    {
+        bool HasBox = false;
+        bool Dragging = false;
+        u32 InstIdx = 0xFFFFFFFFu;
+        u32 BarIdx = 0xFFFFFFFFu;
+        i32 StartBar = 0;
+        i32 EndBar = 0;
+        f64 StartPx = 0.0;
+        f64 EndPx = 0.0;
+    };
+
+    struct SubPaneSplitterState
+    {
+        u32 InstIdx = 0xFFFFFFFFu;
+        u32 Count = 0;
+        SubPaneKind Kinds[5] = {};
+        Rect32 Bounds[5] = {};
+        i32 FullPlotTop = 0;
+        i32 FullPlotH = 0;
+        i32 DragIdx = -1;
+        i32 DragStartY = 0;
+        f32 DragStartWeights[5] = {};
+    };
+
+    struct ColoredTextBuf
+    {
+        SChar Chars[320] = {};
+        u32 Len = 0;
+        Renderer::TextSpan Spans[16] = {};
+        u32 SpanCount = 0;
+
+        void Append(const SChar* text, Opt<Color> color = {}, bool bold = false)
+        {
+            if (!text || text[0] == 0) return;
+            const u32 segLen = (u32)SStr_Length(text);
+            if (Len + segLen + 1u >= 320u) return;
+            const u32 start = Len;
+            for (u32 i = 0; i < segLen; i++)
+                Chars[Len++] = text[i];
+            Chars[Len] = 0;
+            if ((color.Set || bold) && SpanCount < 16u)
+            {
+                Renderer::TextSpan& sp = Spans[SpanCount++];
+                sp = {};
+                sp.Start = start;
+                sp.Length = segLen;
+                sp.TextColor = color;
+                if (bold) sp.FontStyle = (u8)Renderer::FontStyle_Bold;
+            }
+        }
+    };
+
     struct ChartRuntimeState
     {
         EngineState* RenderEng = nullptr;
         ViewState* RenderVs = nullptr;
+        u32 SyncedCandleResetRev = 0;
         bool CanvasMouseOver = false;
         bool HorizMoving = false;
         bool SuppressPanUntilRelease = false;
+        bool PrevRulerModeActive = false;
         LineDragState LineDrag = {};
         InlineHitTable InlineHits = {};
         DraggableLineHitTable LineHits = {};
+        RulerState Ruler = {};
+        SubPaneSplitterState Splitters = {};
     };
 
     static_assert(std::is_trivially_destructible_v<ChartRuntimeState>, "ChartRuntimeState must remain trivially destructible");
@@ -279,6 +338,42 @@ namespace Trade::Charts::Internal
         return {family, size, style, Renderer::FontWeight::Default, Renderer::FontFeature_TabularNums};
     }
 
+    inline u64 BarDurationMsForIndex(u32 barIdx)
+    {
+        switch (barIdx)
+        {
+        case 0:
+            return 60ull * 1000ull;
+        case 1:
+            return 5ull * 60ull * 1000ull;
+        case 2:
+            return 15ull * 60ull * 1000ull;
+        case 3:
+            return 3600ull * 1000ull;
+        case 4:
+            return 4ull * 3600ull * 1000ull;
+        case 5:
+            return 24ull * 3600ull * 1000ull;
+        default:
+            return 60ull * 1000ull;
+        }
+    }
+
+    inline void DrawColoredSpans(const ColoredTextBuf& buf, Rect32 rect, Color defaultCol, const Renderer::FontSpec& font,
+                                 Renderer::TextAlign align = Renderer::TextAlign::MiddleLeft,
+                                 Renderer::TextOverflow overflow = Renderer::TextOverflow::Ellipsis)
+    {
+        if (buf.Len == 0) return;
+        const SString sTxt = FrameText(buf.Chars);
+        if (buf.SpanCount == 0)
+        {
+            Renderer::DrawString(sTxt, rect, defaultCol, font, align, overflow);
+            return;
+        }
+        const Renderer::TextSpan* arenaSpans = SArena_PushCopy<Renderer::TextSpan>(UI::GetArena(), buf.Spans, buf.SpanCount);
+        Renderer::DrawString(sTxt, rect, defaultCol, arenaSpans, buf.SpanCount, font, align, overflow);
+    }
+
     // Shared runtime state (defined in chart_canvas.cpp)
     ChartRuntimeState& RuntimeState();
 
@@ -311,10 +406,20 @@ namespace Trade::Charts::Internal
     void RenderSubChartPane(const ChartPlotFrame& f, const SubPaneLayout& pane, bool hoverInPane);
 
     // Interactive position, order & draft price lines (chart_order_lines.cpp)
+    void RegisterInlineHitAction(InlineBtnAction action, u64 targetId, Rect32 rect);
     void DrawPositionAndOrderLines(const ChartPlotFrame& f);
     void DrawRightAxisPricePills(const ChartPlotFrame& f);
     bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotTop, i32 priceH, Point32 mouse,
                                        LineDragKind* outKind, u64* outId, f64* outPx);
+
+    // Tactical Sprint 3 overlays: syncing plate, bar-locked time axis, trade fill markers, ruler & depth curve (chart_tactical.cpp)
+    void DrawSyncingCandlesStatusPlate(Rect32 box, Rect32 fullPlot, Color gridCol, bool dark, bool useChinese);
+    void DrawBarLockedTimeGridAndAxis(const ChartPlotFrame& f);
+    void DrawCrosshairTimePill(const ChartPlotFrame& f);
+    void DrawLiveCandleCountdownBadge(const ChartPlotFrame& f);
+    void DrawHistoricalFillMarkers(const ChartPlotFrame& f);
+    void DrawTacticalPriceRuler(const ChartPlotFrame& f);
+    f64 BuildOrderBookDepthView(const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook, bool useChinese);
 
     // Order-line & inline-chip pointer input handling (chart_interaction.cpp)
     UI::Cursor ResolveCanvasCursor(const EngineState* eng, const ViewState* vs, u32 instIdx, Point32 mouse);

@@ -16,20 +16,40 @@ namespace Trade::Bridge::Detail
             if (!ctx || resp->Id == Http::InvalidRequestId || resp->Id != ctx->CandleReq) return;
             ctx->CandleReq = Http::InvalidRequestId;
 
-            Json::Value root = {};
-            bool ok = false;
-            ParseUtf8HttpBody(resp, &root, &ok);
-            if (!ok) return;
-
-            const Json::Value* arr = UnwrapOkxData(&root);
-            if (!Json::IsArray(arr) || arr->ArrayValue.Count < 5) return;
-
             EngineState* eng = ctx->Engine;
             if (!eng || ctx->CandleReqBarIndex != eng->SelectedBarIndex) return;
 
             const i32 foundIdx = FindInstrumentIndex(eng, ctx->CandleReqInstId);
             if (foundIdx < 0) return;
             const u32 instIdx = (u32)foundIdx;
+            SyncMarketPollSlot(ctx, eng, instIdx);
+
+            auto fallbackToOfflineSeedIfNeeded = [&]()
+            {
+                if (!eng->HasLiveCandles[instIdx] && !IsWebSocketConnected())
+                {
+                    ctx->OfflineFallbackActive = true;
+                    eng->MarketStreamMode = StreamMode::OfflineSim;
+                    eng->CandleResetRevision[instIdx]++;
+                }
+            };
+
+            Json::Value root = {};
+            bool ok = false;
+            ParseUtf8HttpBody(resp, &root, &ok);
+            if (!ok)
+            {
+                fallbackToOfflineSeedIfNeeded();
+                return;
+            }
+
+            const Json::Value* arr = UnwrapOkxData(&root);
+            if (!Json::IsArray(arr) || arr->ArrayValue.Count < 5)
+            {
+                fallbackToOfflineSeedIfNeeded();
+                return;
+            }
+
             const InstrumentSpec& spec = eng->Instruments[instIdx];
             const bool isSwap = (spec.Type == InstType::Swap);
             const f64 ctVal = spec.ContractVal > 0.0 ? spec.ContractVal : 1.0;
@@ -49,14 +69,26 @@ namespace Trade::Bridge::Detail
                 }
             }
 
-            if (inCount < 5) return;
+            if (inCount < 5)
+            {
+                fallbackToOfflineSeedIfNeeded();
+                return;
+            }
 
-            if (!ctx->HasLiveCandles[instIdx] || eng->CandleCounts[instIdx] == 0)
+            ctx->OfflineFallbackActive = false;
+            if (!UI::IsAutomated() && eng->MarketStreamMode == StreamMode::OfflineSim)
+            {
+                eng->MarketStreamMode = IsWebSocketConnected() ? StreamMode::WebSocketLive : StreamMode::RestPolling;
+            }
+
+            if (!ctx->HasLiveCandles[instIdx] || !eng->HasLiveCandles[instIdx] || eng->CandleCounts[instIdx] == 0)
             {
                 memcpy(&eng->Candles[instIdx][0], incoming, inCount * sizeof(CandleBar));
                 eng->CandleCounts[instIdx] = inCount;
                 ctx->HasLiveCandles[instIdx] = true;
+                eng->HasLiveCandles[instIdx] = true;
                 eng->CandleHistoryExhausted[instIdx] = false;
+                eng->CandleResetRevision[instIdx]++;
             }
             else
             {
@@ -289,9 +321,10 @@ namespace Trade::Bridge::Detail
         if (!hist || !mkt) return;
 
         // Wait for initial 300-bar live snapshot before paginating backwards from synthetic seed timestamps
-        if (!mkt->HasLiveCandles[instIdx])
+        if (!mkt->HasLiveCandles[instIdx] || !eng->HasLiveCandles[instIdx])
         {
-            if (mkt->CandleReq == Http::InvalidRequestId && instIdx == eng->SelectedInstrument) RequestMarketRefresh(eng, true);
+            if (!mkt->OfflineFallbackActive && mkt->CandleReq == Http::InvalidRequestId && instIdx == eng->SelectedInstrument)
+                RequestMarketRefresh(eng, true);
             return;
         }
 

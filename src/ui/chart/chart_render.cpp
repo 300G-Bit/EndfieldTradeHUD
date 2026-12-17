@@ -377,20 +377,41 @@ namespace Trade::Charts::Internal
 
         const InstrumentSpec& spec = eng->Instruments[instIdx];
         const u32 totalBars = eng->CandleCounts[instIdx];
-        if (totalBars < 2) return;
-
-        const CandleBar* bars = eng->Candles[instIdx];
         const i32 axisRightW = 72;
         const i32 topInfoH = 24;
-        const Rect32 fullPlot = {box.Left + 8, box.Top + topInfoH, box.Right - axisRightW, box.Bottom - 8};
+        const i32 timeAxisH = 18;
+        const Rect32 fullPlot = {box.Left + 8, box.Top + topInfoH, box.Right - axisRightW, box.Bottom - 6 - timeAxisH};
+        const Rect32 timeGutter = {fullPlot.Left, fullPlot.Bottom, fullPlot.Right, fullPlot.Bottom + timeAxisH};
         const i32 plotW = fullPlot.Right - fullPlot.Left;
         const i32 fullPlotH = fullPlot.Bottom - fullPlot.Top;
         if (plotW < 40 || fullPlotH < 60) return;
+
+        const bool awaitingLiveCandles =
+            (!UI::IsAutomated() && eng->MarketStreamMode != StreamMode::OfflineSim && !eng->HasLiveCandles[instIdx]);
+        if (awaitingLiveCandles || totalBars < 2)
+        {
+            vs->ScaleInitialized = false;
+            rt.Splitters.InstIdx = instIdx;
+            rt.Splitters.Count = 0;
+            if (awaitingLiveCandles) DrawSyncingCandlesStatusPlate(box, fullPlot, gridCol, dark, vs->UseChinese);
+            return;
+        }
+
+        const CandleBar* bars = eng->Candles[instIdx];
 
         // Partition fullPlot vertically into Main Price Plot + Active Sub-Chart Panes
         i32 priceH = fullPlotH;
         SubPaneLayout subPanes[5] = {};
         const u32 subCount = LayoutSubPanes(vs, fullPlot, &priceH, subPanes);
+        rt.Splitters.InstIdx = instIdx;
+        rt.Splitters.Count = subCount;
+        rt.Splitters.FullPlotTop = fullPlot.Top;
+        rt.Splitters.FullPlotH = fullPlotH;
+        for (u32 s = 0; s < subCount; s++)
+        {
+            rt.Splitters.Kinds[s] = subPanes[s].Kind;
+            rt.Splitters.Bounds[s] = subPanes[s].Bounds;
+        }
 
         const Rect32 pricePlot = {fullPlot.Left, fullPlot.Top, fullPlot.Right, fullPlot.Top + priceH};
         vs->LastKnownPlotLeft = fullPlot.Left;
@@ -625,6 +646,7 @@ namespace Trade::Charts::Internal
             .Box = box,
             .FullPlot = fullPlot,
             .PricePlot = pricePlot,
+            .TimeGutter = timeGutter,
             .TopInfoH = topInfoH,
             .PlotW = plotW,
             .PriceH = priceH,
@@ -661,6 +683,7 @@ namespace Trade::Charts::Internal
             .DraftAxisBadgeY = draftAxisBadgeY,
         };
 
+        DrawBarLockedTimeGridAndAxis(frame);
         DrawChartGridAndAxis(frame);
 
         // =====================================================================
@@ -679,8 +702,10 @@ namespace Trade::Charts::Internal
         DrawBollingerOverlay(frame, dxs, dCount);
         DrawPriceSeriesWithCrossfade(frame);
         DrawMainIndicatorOverlays(frame, dxs, dCount);
+        DrawHistoricalFillMarkers(frame);
         DrawVisibleHighLowCallouts(frame);
         DrawPositionAndOrderLines(frame);
+        DrawTacticalPriceRuler(frame);
         DrawOverlayReadoutStrip(frame);
 
         Renderer::PopClipRect();
@@ -696,7 +721,9 @@ namespace Trade::Charts::Internal
         }
 
         DrawRightAxisPricePills(frame);
+        DrawLiveCandleCountdownBadge(frame);
         DrawCrosshairAndHoverCard(frame);
+        DrawCrosshairTimePill(frame);
         DrawTopTelemetryStrip(frame);
 
         if (needAnim) UI::RequestNextFrame(UI::FrameReason::Animation);

@@ -390,6 +390,22 @@ namespace Trade::Panels
             }
             SettingsDetail::EndSettingRowCard();
 
+            SettingsDetail::BeginSettingRowCard(
+                S("card_fill_markers"), Icons::Id::Chart, Trade::Tr(lang, S("显示图上历史成交标记"), S("Show trade fill markers on chart")),
+                Trade::Tr(lang, S("在对应 K 线上标注历史模拟买/卖成交点位与悬停成交明细"),
+                          S("Plot historical Buy/Sell execution markers and hover fill details on matching candles")));
+            {
+                if (UI::Toggle::Build(S("chk_chart_fill_markers"), state->ChartView.ShowFillMarkers,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                        .Toggled)
+                {
+                    state->ChartView.ShowFillMarkers = !state->ChartView.ShowFillMarkers;
+                    state->Engine.Prefs.ShowFillMarkers = state->ChartView.ShowFillMarkers;
+                    Trade::SaveEngineState(&state->Engine);
+                }
+            }
+            SettingsDetail::EndSettingRowCard();
+
             SettingsDetail::BeginSettingBlockCard(S("card_chart_mode"), Icons::Id::Edit, I18n::SettingsChartModeLabel(lang),
                                                   I18n::SettingsChartModeDesc(lang));
             {
