@@ -70,8 +70,8 @@ namespace Trade::Panels
         for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
         {
             if ((evt->Modifiers & c_blockMods) != 0) continue;
-            const bool isEscKey = (evt->Kind == UI::EventKind::Key || evt->Kind == UI::EventKind::Action) &&
-                                  evt->KeyPhase == ::Input::KeyPhase::Press && evt->Key == ::Input::Keys::Escape;
+            const bool isEscKey =
+                evt->Kind == UI::EventKind::Key && evt->KeyPhase == ::Input::KeyPhase::Press && evt->Key == ::Input::Keys::Escape;
             if (isEscKey)
             {
                 if (state->SettingsOpen || state->ChartView.Draft.Active || state->WatchAddOpen || state->ChartView.ChartMaximized)
@@ -84,8 +84,7 @@ namespace Trade::Panels
 
             if (state->SettingsOpen) continue;
 
-            const bool isSpaceKeyOrAction = (evt->Kind == UI::EventKind::Key || evt->Kind == UI::EventKind::Action) &&
-                                            evt->KeyPhase == ::Input::KeyPhase::Press &&
+            const bool isSpaceKeyOrAction = evt->Kind == UI::EventKind::Key && evt->KeyPhase == ::Input::KeyPhase::Press &&
                                             (evt->Key == ::Input::Keys::Space || evt->Key == ::Input::Keys::Character(u' '));
             const bool isSpaceText = (evt->Kind == UI::EventKind::Text && evt->CodePoint == u' ');
             if (isSpaceKeyOrAction || isSpaceText)
@@ -178,24 +177,24 @@ namespace Trade::Panels
             textCol = overlayAccent ? Endfield::CyanInk() : Endfield::TitleText();
         }
 
-        UI::BeginButton(id, UI::ButtonOptions{}
-                                .FlexShrink(0)
-                                .Height(UI::SizePixels(heightPx))
-                                .Padding(UI::Padding(0, padX))
-                                .Border(UI::Border(0))
-                                .BackgroundColor(Color(0, 0, 0, 0))
-                                .JustifyContent(UI::JustifyContent::Center)
-                                .AlignItems(UI::AlignItems::Center)
-                                .KeyboardFocusable(false)
-                                .PixelSnapping(false)
-                                .SuppressInteractionOverlays()
-                                .RenderBackground(bgFn));
+        UI::Button::Begin(id, UI::Button::Options{}
+                                  .FlexShrink(0)
+                                  .Height(UI::SizePixels(heightPx))
+                                  .Padding(UI::Padding(0, padX))
+                                  .Border(UI::Border(0))
+                                  .BackgroundColor(Color(0, 0, 0, 0))
+                                  .JustifyContent(UI::JustifyContent::Center)
+                                  .AlignItems(UI::AlignItems::Center)
+                                  .KeyboardFocusable(false)
+                                  .PixelSnapping(false)
+                                  .SuppressInteractionOverlays()
+                                  .RenderBackground(bgFn));
         {
             UI::TextOptions txtOpts{};
             txtOpts.FontSize(fontSize).FontFamily(Endfield::FontForText(label, false)).FontColor(textCol).TextWrap(UI::TextWrap::NoWrap);
             if (active) txtOpts.Bold();
             UI::Text(S("lbl"), Trade::FrameText(label), txtOpts);
         }
-        return UI::EndButton().Activated();
+        return UI::Button::End().Activated();
     }
 } // namespace Trade::Panels

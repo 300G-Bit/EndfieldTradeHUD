@@ -10,10 +10,10 @@ namespace Endfield
         bool g_hasNotoSc = false;
         bool g_chineseTypographyActive = true;
 
-        SChar g_uiFont[MAX_FONT_FAMILY_NAME] = LOOPUI_S("Segoe UI");
-        SChar g_displayFont[MAX_FONT_FAMILY_NAME] = LOOPUI_S("Segoe UI");
-        SChar g_cjkFont[MAX_FONT_FAMILY_NAME] = LOOPUI_S("Microsoft YaHei UI");
-        SChar g_monoFont[MAX_FONT_FAMILY_NAME] = LOOPUI_S("Consolas");
+        Font::Family g_uiFont = Font::SystemUI;
+        Font::Family g_displayFont = Font::SystemUI;
+        Font::Family g_cjkFont = Font::SystemUI;
+        Font::Family g_monoFont = Font::Monospace;
 
         bool LoadAndRegisterFontFile(SArena* permanentArena, const SChar* path)
         {
@@ -134,8 +134,8 @@ namespace Endfield
             SStr_Copy(d.Name, S("Endfield Ink Terminal"));
             d.Appearance = UI::Theme::Appearance::Dark;
             d.FontSize = 13;
-            SStr_Copy(d.FontFamily, S("system-ui"));
-            SStr_Copy(d.MonoFontFamily, S("Consolas"));
+            d.FontFamily = Font::SystemUI;
+            d.MonoFontFamily = Font::FamilyOf(S("Consolas"));
             d.Radii = {0, 0, 0};
             d.FollowsAccent = false;
 
@@ -197,8 +197,8 @@ namespace Endfield
             SStr_Copy(d.Name, S("Endfield Mineral Paper"));
             d.Appearance = UI::Theme::Appearance::Light;
             d.FontSize = 13;
-            SStr_Copy(d.FontFamily, S("system-ui"));
-            SStr_Copy(d.MonoFontFamily, S("Consolas"));
+            d.FontFamily = Font::SystemUI;
+            d.MonoFontFamily = Font::FamilyOf(S("Consolas"));
             d.Radii = {0, 0, 0};
             d.FollowsAccent = false;
 
@@ -267,26 +267,25 @@ namespace Endfield
         g_hasHarmony = hReg;
         g_hasNotoSc = nReg;
 
-        if (hReg)
-        {
-            SStr_Copy(g_displayFont, S("HarmonyOS Sans"));
-        }
-        if (nReg)
-        {
-            SStr_Copy(g_cjkFont, S("Noto Sans SC"));
-        }
+        g_displayFont = Font::FamilyOf(hReg ? S("HarmonyOS Sans") : S("Segoe UI"));
+        g_cjkFont = Font::FamilyOf(nReg ? S("Noto Sans SC") : S("Microsoft YaHei UI"));
+        g_monoFont = Font::FamilyOf(S("Consolas"));
 
         // Default boot language is Simplified Chinese (ZhCN): Noto Sans SC provides authored SC glyphs + tabular digits + generous CJK line boxes
         g_chineseTypographyActive = true;
         if (nReg)
         {
-            SStr_Copy(g_uiFont, S("Noto Sans SC"));
-            UI::Settings::SetTypography(S("Noto Sans SC"), 13);
+            g_uiFont = g_cjkFont;
+            UI::Settings::SetTypography(g_uiFont, 13);
         }
         else if (hReg)
         {
-            SStr_Copy(g_uiFont, S("HarmonyOS Sans"));
-            UI::Settings::SetTypography(S("HarmonyOS Sans"), 13);
+            g_uiFont = g_displayFont;
+            UI::Settings::SetTypography(g_uiFont, 13);
+        }
+        else
+        {
+            g_uiFont = g_cjkFont;
         }
 
         UI::Settings::SetRoundedCornersEnabled(false);
@@ -301,15 +300,13 @@ namespace Endfield
 
         if (useChinese)
         {
-            const SChar* target = g_hasNotoSc ? S("Noto Sans SC") : (g_hasHarmony ? S("HarmonyOS Sans") : S("Microsoft YaHei UI"));
-            SStr_Copy(g_uiFont, target);
-            UI::Settings::SetTypography(target, 13);
+            g_uiFont = g_hasNotoSc ? g_cjkFont : (g_hasHarmony ? g_displayFont : g_cjkFont);
+            UI::Settings::SetTypography(g_uiFont, 13);
         }
         else
         {
-            const SChar* target = g_hasHarmony ? S("HarmonyOS Sans") : (g_hasNotoSc ? S("Noto Sans SC") : S("Segoe UI"));
-            SStr_Copy(g_uiFont, target);
-            UI::Settings::SetTypography(target, 13);
+            g_uiFont = g_hasHarmony ? g_displayFont : (g_hasNotoSc ? g_cjkFont : g_displayFont);
+            UI::Settings::SetTypography(g_uiFont, 13);
         }
     }
 
@@ -327,27 +324,32 @@ namespace Endfield
         return false;
     }
 
-    const SChar* UiFontFamily()
+    const SChar* UiFontFamilyName()
+    {
+        return g_uiFont.Name();
+    }
+
+    Font::Family UiFontFamily()
     {
         return g_uiFont;
     }
 
-    const SChar* DisplayFontFamily()
+    Font::Family DisplayFontFamily()
     {
         return g_displayFont;
     }
 
-    const SChar* CjkFontFamily()
+    Font::Family CjkFontFamily()
     {
         return g_cjkFont;
     }
 
-    const SChar* MonoFontFamily()
+    Font::Family MonoFontFamily()
     {
         return g_monoFont;
     }
 
-    const SChar* FontForText(const SChar* text, bool preferMono)
+    Font::Family FontForText(const SChar* text, bool preferMono)
     {
         if (HasCjk(text)) return g_cjkFont;
         return preferMono ? g_monoFont : g_displayFont;

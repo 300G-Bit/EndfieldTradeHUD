@@ -34,15 +34,15 @@ namespace Trade::Panels
                 UI::BeginContainer(S("side_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(6));
                 {
                     const bool isBuy = state->TicketSide == Trade::OrderSide::Buy;
-                    if (UI::Button(S("btn_side_buy"), FrameText(I18n::TicketBuyBtn(lang, spec.Type)),
-                                   isBuy ? UI::ButtonOptions{}.Small().FlexGrow(1).Primary().KeyboardFocusable(false)
-                                         : UI::ButtonOptions{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false))
+                    if (UI::Button::Build(S("btn_side_buy"), FrameText(I18n::TicketBuyBtn(lang, spec.Type)),
+                                          isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Primary().KeyboardFocusable(false)
+                                                : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false))
                             .Activated())
                         state->TicketSide = Trade::OrderSide::Buy;
 
-                    if (UI::Button(S("btn_side_sell"), FrameText(I18n::TicketSellBtn(lang, spec.Type)),
-                                   !isBuy ? UI::ButtonOptions{}.Small().FlexGrow(1).Danger().KeyboardFocusable(false)
-                                          : UI::ButtonOptions{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false))
+                    if (UI::Button::Build(S("btn_side_sell"), FrameText(I18n::TicketSellBtn(lang, spec.Type)),
+                                          !isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Danger().KeyboardFocusable(false)
+                                                 : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false))
                             .Activated())
                         state->TicketSide = Trade::OrderSide::Sell;
                 }
@@ -125,20 +125,20 @@ namespace Trade::Panels
                 // Quick % sizing strip
                 UI::BeginContainer(S("pct_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(4));
                 {
-                    if (UI::Button(S("qty_25"), FrameText(S("25%")),
-                                   UI::ButtonOptions{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
+                    if (UI::Button::Build(S("qty_25"), FrameText(S("25%")),
+                                          UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
                             .Activated())
                         ApplyQuickPercentSize(state, 0.25);
-                    if (UI::Button(S("qty_50"), FrameText(S("50%")),
-                                   UI::ButtonOptions{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
+                    if (UI::Button::Build(S("qty_50"), FrameText(S("50%")),
+                                          UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
                             .Activated())
                         ApplyQuickPercentSize(state, 0.50);
-                    if (UI::Button(S("qty_75"), FrameText(S("75%")),
-                                   UI::ButtonOptions{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
+                    if (UI::Button::Build(S("qty_75"), FrameText(S("75%")),
+                                          UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
                             .Activated())
                         ApplyQuickPercentSize(state, 0.75);
-                    if (UI::Button(S("qty_100"), FrameText(I18n::TicketMaxBtn(lang)),
-                                   UI::ButtonOptions{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
+                    if (UI::Button::Build(S("qty_100"), FrameText(I18n::TicketMaxBtn(lang)),
+                                          UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
                             .Activated())
                         ApplyQuickPercentSize(state, 0.98);
                 }
@@ -198,8 +198,8 @@ namespace Trade::Panels
                                                      .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                      .Gap(6));
                 {
-                    if (UI::Checkbox(S("chk_confirm_band"), state->Engine.Prefs.UseConfirmBand, FrameText(I18n::TicketConfirmBandChk(lang)),
-                                     UI::CheckboxOptions{}.KeyboardFocusable(false))
+                    if (UI::Checkbox::Build(S("chk_confirm_band"), state->Engine.Prefs.UseConfirmBand,
+                                            FrameText(I18n::TicketConfirmBandChk(lang)), UI::Checkbox::Options{}.KeyboardFocusable(false))
                             .Toggled)
                     {
                         state->Engine.Prefs.UseConfirmBand = !state->Engine.Prefs.UseConfirmBand;
@@ -218,16 +218,16 @@ namespace Trade::Panels
                 SChar submitLbl[64];
                 I18n::FormatSubmitOrderBtn(submitLbl, 64, lang, state->TicketSide, state->TicketType, state->Engine.Mode);
 
-                UI::BeginButton(S("btn_submit_order"), UI::ButtonOptions{}
-                                                           .Width(UI::SizeFill())
-                                                           .Height(UI::SizePixels(34))
-                                                           .Border(UI::Border(0))
-                                                           .JustifyContent(UI::JustifyContent::Center)
-                                                           .AlignItems(UI::AlignItems::Center)
-                                                           .KeyboardFocusable(false)
-                                                           .PixelSnapping(false)
-                                                           .SuppressInteractionOverlays()
-                                                           .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
+                UI::Button::Begin(S("btn_submit_order"), UI::Button::Options{}
+                                                             .Width(UI::SizeFill())
+                                                             .Height(UI::SizePixels(34))
+                                                             .Border(UI::Border(0))
+                                                             .JustifyContent(UI::JustifyContent::Center)
+                                                             .AlignItems(UI::AlignItems::Center)
+                                                             .KeyboardFocusable(false)
+                                                             .PixelSnapping(false)
+                                                             .SuppressInteractionOverlays()
+                                                             .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
                 {
                     UI::Text(S("lbl"), FrameText(submitLbl),
                              UI::TextOptions{}
@@ -236,7 +236,7 @@ namespace Trade::Panels
                                  .FontFamily(Endfield::FontForText(submitLbl, false))
                                  .FontColor(Endfield::Tokens::NearBlack));
                 }
-                if (UI::EndButton().Activated())
+                if (UI::Button::End().Activated())
                 {
                     Trade::StageOrSubmitOrder(&state->Engine, state->Engine.SelectedInstrument, state->TicketSide, state->TicketType,
                                               state->TicketPrice, state->TicketQty, state->TicketLeverage, state->TicketTp, state->TicketSl,

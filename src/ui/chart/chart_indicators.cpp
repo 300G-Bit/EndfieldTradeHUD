@@ -315,7 +315,7 @@ namespace Trade::Charts::Internal
         if (f.HistoryLoading)
         {
             const SChar* loadTxt = f.Vs->UseChinese ? S(" ◄ 加载历史K线... ") : S(" ◄ LOADING HISTORY... ");
-            const SChar* lFont = f.Vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+            const Font::Family lFont = f.Vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
             const SString sLoad = FrameText(loadTxt);
             const Renderer::FontSpec loadFontSpec = {lFont, 9, Renderer::FontStyle_Bold};
             const Size16 lsz = Renderer::MeasureString(sLoad, loadFontSpec);

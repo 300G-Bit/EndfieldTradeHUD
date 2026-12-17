@@ -72,7 +72,7 @@ namespace Trade::Charts::Internal
                 const Color dirCol = hBull ? f.BullCol : f.BearCol;
                 Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, dirCol);
 
-                const SChar* hudFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+                const Font::Family hudFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
                 const f64 chgPct = hb.Open > 1e-12 ? ((hb.Close - hb.Open) / hb.Open) * 100.0 : 0.0;
 
                 SChar tsStr[24], chgStr[24], oS[24], hS[24], lS[24], cS[24], vS[24];
@@ -273,7 +273,7 @@ namespace Trade::Charts::Internal
                     SStr_Format(winBadge, S("%u/%uB // LIVE"), vs->VisibleBars, f.TotalBars);
             }
 
-            const SChar* stripFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+            const Font::Family stripFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
             Renderer::DrawString(FrameText(strip), {f.Box.Left + 10, f.Box.Top + 3, f.Box.Right - 118, f.Box.Top + f.TopInfoH - 1},
                                  dispC >= dispO ? Endfield::PositiveInk() : Endfield::NegativeInk(), {stripFont, 10},
                                  Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);

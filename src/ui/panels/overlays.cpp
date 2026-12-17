@@ -92,12 +92,13 @@ namespace Trade::Panels
 
                 UI::BeginContainer(S("cb_btns"), UI::ElementOptions{}.FlexShrink(0).Row().Gap(10));
                 {
-                    if (UI::Button(S("btn_confirm_cancel"), FrameText(I18n::ConfirmCancelBtn(lang)), UI::ButtonOptions{}.Secondary())
+                    if (UI::Button::Build(S("btn_confirm_cancel"), FrameText(I18n::ConfirmCancelBtn(lang)),
+                                          UI::Button::Options{}.Secondary())
                             .Activated())
                     {
                         state->Engine.Confirm.Active = false;
                     }
-                    if (UI::Button(S("btn_confirm_accept"), FrameText(I18n::ConfirmAcceptBtn(lang)), UI::ButtonOptions{}.Primary())
+                    if (UI::Button::Build(S("btn_confirm_accept"), FrameText(I18n::ConfirmAcceptBtn(lang)), UI::Button::Options{}.Primary())
                             .Activated())
                     {
                         state->Engine.Confirm.Active = false;

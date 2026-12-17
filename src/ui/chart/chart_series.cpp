@@ -471,7 +471,7 @@ namespace Trade::Charts::Internal
                     SStr_Format(bTag, S(" 基准 %s "), bPx);
                 else
                     SStr_Format(bTag, S(" BASE %s "), bPx);
-                const SChar* tagFont = ctx.UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+                const Font::Family tagFont = ctx.UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
                 const SString sTag = FrameText(bTag);
                 const Renderer::FontSpec tagFontSpec = {tagFont, 9, Renderer::FontStyle_Bold};
                 const Size16 tsz = Renderer::MeasureString(sTag, tagFontSpec);

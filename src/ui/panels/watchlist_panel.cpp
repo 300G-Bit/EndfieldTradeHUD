@@ -385,16 +385,16 @@ namespace Trade::Panels
                                                              .AlignItems(UI::AlignItems::Center)
                                                              .Gap(4));
                             {
-                                UI::BeginButton(UI::CopyFrameText(starId), UI::ButtonOptions{}
-                                                                               .Width(UI::SizePixels(18))
-                                                                               .Height(UI::SizePixels(18))
-                                                                               .Padding(UI::Padding(0))
-                                                                               .Border(UI::Border(0))
-                                                                               .BackgroundColor(Color(0, 0, 0, 0))
-                                                                               .JustifyContent(UI::JustifyContent::Center)
-                                                                               .AlignItems(UI::AlignItems::Center)
-                                                                               .KeyboardFocusable(false)
-                                                                               .SuppressKeyboardFocusRing());
+                                UI::Button::Begin(UI::CopyFrameText(starId), UI::Button::Options{}
+                                                                                 .Width(UI::SizePixels(18))
+                                                                                 .Height(UI::SizePixels(18))
+                                                                                 .Padding(UI::Padding(0))
+                                                                                 .Border(UI::Border(0))
+                                                                                 .BackgroundColor(Color(0, 0, 0, 0))
+                                                                                 .JustifyContent(UI::JustifyContent::Center)
+                                                                                 .AlignItems(UI::AlignItems::Center)
+                                                                                 .KeyboardFocusable(false)
+                                                                                 .SuppressKeyboardFocusRing());
                                 {
                                     const SChar* starGlyph = I18n::WatchStarGlyph(s.IsFavorite);
                                     UI::Text(S("s"), FrameText(starGlyph),
@@ -403,7 +403,7 @@ namespace Trade::Panels
                                                  .FontFamily(Endfield::CjkFontFamily())
                                                  .FontColor(s.IsFavorite ? Endfield::AccentInk() : Endfield::SteelText()));
                                 }
-                                if (UI::EndButton().Activated()) starClicked = true;
+                                if (UI::Button::End().Activated()) starClicked = true;
 
                                 UI::Text(S("sym"), FrameText(s.InstId),
                                          UI::TextOptions{}
@@ -429,17 +429,17 @@ namespace Trade::Panels
 
                                 if (activeWatchCount > 1)
                                 {
-                                    UI::BeginButton(UI::CopyFrameText(rmId), UI::ButtonOptions{}
-                                                                                 .Width(UI::SizeFit())
-                                                                                 .MinWidth(UI::SizePixels(18))
-                                                                                 .Height(UI::SizePixels(18))
-                                                                                 .Padding(UI::Padding(0, 2))
-                                                                                 .Border(UI::Border(0))
-                                                                                 .BackgroundColor(Color(0, 0, 0, 0))
-                                                                                 .JustifyContent(UI::JustifyContent::Center)
-                                                                                 .AlignItems(UI::AlignItems::Center)
-                                                                                 .KeyboardFocusable(false)
-                                                                                 .SuppressKeyboardFocusRing());
+                                    UI::Button::Begin(UI::CopyFrameText(rmId), UI::Button::Options{}
+                                                                                   .Width(UI::SizeFit())
+                                                                                   .MinWidth(UI::SizePixels(18))
+                                                                                   .Height(UI::SizePixels(18))
+                                                                                   .Padding(UI::Padding(0, 2))
+                                                                                   .Border(UI::Border(0))
+                                                                                   .BackgroundColor(Color(0, 0, 0, 0))
+                                                                                   .JustifyContent(UI::JustifyContent::Center)
+                                                                                   .AlignItems(UI::AlignItems::Center)
+                                                                                   .KeyboardFocusable(false)
+                                                                                   .SuppressKeyboardFocusRing());
                                     {
                                         UI::Text(S("x"), FrameText(S("×")),
                                                  UI::TextOptions{}
@@ -448,7 +448,7 @@ namespace Trade::Panels
                                                      .FontColor(Endfield::SteelText())
                                                      .TextWrap(UI::TextWrap::NoWrap));
                                     }
-                                    if (UI::EndButton().Activated()) rmClicked = true;
+                                    if (UI::Button::End().Activated()) rmClicked = true;
                                 }
                             }
                             UI::EndContainer();

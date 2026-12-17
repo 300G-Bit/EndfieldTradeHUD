@@ -31,10 +31,10 @@ namespace Trade::Panels
         const Trade::UiLang lang = state->Engine.Language;
         const bool isSim = (state->Engine.Mode == Trade::TradingMode::Sim);
 
-        UI::BeginAppBar(S("app_bar"), UI::AppBarOptions{}
-                                          .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                          .PixelSnapping(false)
-                                          .RenderBackground(RenderAppBarAccentEdge));
+        UI::AppBar::Begin(S("app_bar"), UI::AppBar::Options{}
+                                            .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                            .PixelSnapping(false)
+                                            .RenderBackground(RenderAppBarAccentEdge));
         {
             // Left cluster: Brand identity + structural divider + SIM/LIVE mode switcher
             UI::BeginContainer(S("bar_left"),
@@ -104,13 +104,13 @@ namespace Trade::Panels
             {
                 const SChar* setLbl = state->SettingsOpen ? I18n::SettingsBackBtn(lang) : I18n::SettingsBtn(lang);
                 const Icons::Id setIcon = state->SettingsOpen ? Icons::Id::Back : Icons::Id::Settings;
-                UI::ButtonOptions setBtnOpts =
-                    UI::ButtonOptions{}.Small().KeyboardFocusable(false).Leading(UI::ButtonAffix{}.Icon(setIcon));
+                UI::Button::Options setBtnOpts =
+                    UI::Button::Options{}.Small().KeyboardFocusable(false).Leading(UI::Button::Affix{}.Icon(setIcon));
                 if (state->SettingsOpen)
                     setBtnOpts.Secondary();
                 else
                     setBtnOpts.Outline();
-                if (UI::Button(S("btn_open_settings"), FrameText(setLbl), setBtnOpts).Activated())
+                if (UI::Button::Build(S("btn_open_settings"), FrameText(setLbl), setBtnOpts).Activated())
                 {
                     state->SettingsOpen = !state->SettingsOpen;
                     if (state->SettingsOpen)
@@ -122,8 +122,8 @@ namespace Trade::Panels
             }
             UI::EndContainer();
 
-            UI::AppBarPlatformControls();
+            UI::AppBar::PlatformControls();
         }
-        UI::EndAppBar();
+        UI::AppBar::End();
     }
 } // namespace Trade::Panels

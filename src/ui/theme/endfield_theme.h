@@ -113,12 +113,13 @@ namespace Endfield
     // Idempotently aligns default built-in control typography with active language (Noto Sans SC for ZhCN, HarmonyOS Sans for EnUS)
     void SetLanguageTypography(bool useChinese);
     bool HasCjk(const SChar* text);
-    const SChar* UiFontFamily();
-    const SChar* DisplayFontFamily();
-    const SChar* CjkFontFamily();
-    const SChar* MonoFontFamily();
+    const SChar* UiFontFamilyName();
+    Font::Family UiFontFamily();
+    Font::Family DisplayFontFamily();
+    Font::Family CjkFontFamily();
+    Font::Family MonoFontFamily();
     // Picks Noto Sans SC whenever text contains CJK glyphs (preventing cramped line boxes / fallback drift), else Consolas or HarmonyOS Sans
-    const SChar* FontForText(const SChar* text, bool preferMono = false);
+    Font::Family FontForText(const SChar* text, bool preferMono = false);
 
     // Procedural Endfield Geometry & Motifs
     void DrawChamferPlate(Rect32 rect, Color topColor, Color bottomColor, Color borderColor, f32 cutPx = 11.0f, bool topHighlight = false);

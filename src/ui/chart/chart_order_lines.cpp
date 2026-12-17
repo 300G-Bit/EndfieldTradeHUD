@@ -16,7 +16,7 @@ namespace Trade::Charts::Internal
         }
 
         // Renders an interactive pill on a horizontal order/position/draft line + optional inline action chips
-        Rect32 DrawInteractiveLineTag(Rect32 plot, i32 lineY, Color accent, const SChar* label, const SChar* fontFamily,
+        Rect32 DrawInteractiveLineTag(Rect32 plot, i32 lineY, Color accent, const SChar* label, Font::Family fontFamily,
                                       bool isDraggingThis, InlineBtnAction closeAction, u64 closeTargetId, bool addTpChip = false,
                                       bool addSlChip = false)
         {
@@ -84,7 +84,7 @@ namespace Trade::Charts::Internal
         const InstrumentSpec& spec = *f.Spec;
         const ViewState* vs = f.Vs;
         const PaperLedger& ledger = ActiveLedger(f.Eng);
-        const SChar* refFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+        const Font::Family refFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
 
         // Active Simulated Positions (Entry + Draggable TP / SL) & Resting Open Limit Orders (Draggable + [x] Cancel)
         if (vs->ShowPositionLines && f.Eng->Mode == TradingMode::Sim)

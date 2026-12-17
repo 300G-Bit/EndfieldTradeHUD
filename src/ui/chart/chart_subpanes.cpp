@@ -71,7 +71,7 @@ namespace Trade::Charts::Internal
         const i32 bodyBot = pr.Bottom - 2;
         const i32 bodyH = MaxI32(12, bodyBot - bodyTop);
         const u32 dCount = f.DrawEnd - f.DrawStart;
-        const SChar* hdrFont = zh ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+        const Font::Family hdrFont = zh ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
 
         f32* xs = SArena_PushArray<f32>(f.Scratch, dCount);
         for (u32 k = 0; k < dCount; k++)

@@ -152,7 +152,7 @@ namespace Trade::Charts
 
         if (obMoving) UI::RequestNextFrame(UI::FrameReason::Animation);
 
-        const SChar* labelFont = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+        const Font::Family labelFont = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
 
         UI::BeginContainer(id, UI::ElementOptions{}
                                    .Width(UI::SizeFill())

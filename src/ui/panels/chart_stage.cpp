@@ -418,8 +418,8 @@ namespace Trade::Panels
                                     Trade::Bridge::RequestMarketRefresh(&state->Engine, true);
                                 }
                             }
-                            if (UI::IconButton(S("btn_refresh_mkt"), Icons::Id::Refresh,
-                                               UI::ButtonOptions{}.Small().Ghost().KeyboardFocusable(false))
+                            if (UI::Button::BuildIcon(S("btn_refresh_mkt"), Icons::Id::Refresh,
+                                                      UI::Button::Options{}.Small().Ghost().KeyboardFocusable(false))
                                     .Activated())
                             {
                                 Trade::Bridge::RequestMarketRefresh(&state->Engine, true);

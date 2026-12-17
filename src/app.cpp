@@ -93,7 +93,7 @@ namespace App
                                               .Height(UI::SizeFill())
                                               .Column()
                                               .Gap(8)
-                                              .Padding(UI::Padding((u16)(UI::AppBarHeight() + pad), pad, pad, pad))
+                                              .Padding(UI::Padding((u16)(UI::AppBar::Height() + pad), pad, pad, pad))
                                               .Overflow(UI::Overflow::Hidden));
         {
             if (g->SettingsOpen)

@@ -87,14 +87,14 @@ namespace Trade::Panels::SettingsDetail
                 }
                 UI::EndContainer();
 
-                if (UI::Button(S("btn_live_check_okx"), FrameText(I18n::SettingsLiveCheckBtn(lang, syncing)),
-                               UI::ButtonOptions{}
-                                   .FlexShrink(0)
-                                   .Small()
-                                   .Outline()
-                                   .KeyboardFocusable(false)
-                                   .Leading(UI::ButtonAffix{}.Icon(Icons::Id::Sync))
-                                   .Disabled(syncing))
+                if (UI::Button::Build(S("btn_live_check_okx"), FrameText(I18n::SettingsLiveCheckBtn(lang, syncing)),
+                                      UI::Button::Options{}
+                                          .FlexShrink(0)
+                                          .Small()
+                                          .Outline()
+                                          .KeyboardFocusable(false)
+                                          .Leading(UI::Button::Affix{}.Icon(Icons::Id::Sync))
+                                          .Disabled(syncing))
                         .Activated())
                 {
                     Trade::Bridge::RequestOkxAccountSync(&state->Engine);
@@ -188,9 +188,9 @@ namespace Trade::Panels::SettingsDetail
                                      .FontColor(Endfield::PositiveInk())
                                      .TextWrap(UI::TextWrap::Wrap));
 
-                        if (UI::Button(S("btn_api_clear"), FrameText(Trade::Tr(lang, S("清除本地凭证"), S("Clear Saved Key"))),
-                                       UI::ButtonOptions{}.FlexShrink(0).Small().Ghost().KeyboardFocusable(false).Leading(
-                                           UI::ButtonAffix{}.Icon(Icons::Id::Delete)))
+                        if (UI::Button::Build(S("btn_api_clear"), FrameText(Trade::Tr(lang, S("清除本地凭证"), S("Clear Saved Key"))),
+                                              UI::Button::Options{}.FlexShrink(0).Small().Ghost().KeyboardFocusable(false).Leading(
+                                                  UI::Button::Affix{}.Icon(Icons::Id::Delete)))
                                 .Activated())
                         {
                             Trade::Bridge::ClearOkxApiCredentials(&state->Engine);
@@ -232,16 +232,16 @@ namespace Trade::Panels::SettingsDetail
                 UI::BeginContainer(S("api_actions"),
                                    UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(8));
                 {
-                    UI::BeginButton(S("btn_api_save_sync"), UI::ButtonOptions{}
-                                                                .Height(UI::SizePixels(32))
-                                                                .Padding(UI::Padding(0, 16))
-                                                                .Border(UI::Border(0))
-                                                                .JustifyContent(UI::JustifyContent::Center)
-                                                                .AlignItems(UI::AlignItems::Center)
-                                                                .KeyboardFocusable(false)
-                                                                .PixelSnapping(false)
-                                                                .SuppressInteractionOverlays()
-                                                                .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
+                    UI::Button::Begin(S("btn_api_save_sync"), UI::Button::Options{}
+                                                                  .Height(UI::SizePixels(32))
+                                                                  .Padding(UI::Padding(0, 16))
+                                                                  .Border(UI::Border(0))
+                                                                  .JustifyContent(UI::JustifyContent::Center)
+                                                                  .AlignItems(UI::AlignItems::Center)
+                                                                  .KeyboardFocusable(false)
+                                                                  .PixelSnapping(false)
+                                                                  .SuppressInteractionOverlays()
+                                                                  .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
                     {
                         const SChar* saveTxt = Trade::Tr(lang, S("加密保存并连接测试"), S("Save Encrypted & Connect"));
                         UI::Text(S("lbl"), FrameText(saveTxt),
@@ -251,7 +251,7 @@ namespace Trade::Panels::SettingsDetail
                                      .FontFamily(Endfield::FontForText(saveTxt, false))
                                      .FontColor(Endfield::Tokens::NearBlack));
                     }
-                    if (UI::EndButton().Activated())
+                    if (UI::Button::End().Activated())
                     {
                         const SString k = UI::TextInput::Text(state->ApiKeyInput);
                         const SString sec = UI::TextInput::Text(state->ApiSecretInput);
@@ -268,10 +268,10 @@ namespace Trade::Panels::SettingsDetail
                         }
                     }
 
-                    if (UI::Button(S("btn_open_okx_api_portal"),
-                                   FrameText(Trade::Tr(lang, S("打开 OKX API 管理页"), S("Open OKX API Portal"))),
-                                   UI::ButtonOptions{}.Small().Outline().KeyboardFocusable(false).Leading(
-                                       UI::ButtonAffix{}.Icon(Icons::Id::OpenInNewWindow)))
+                    if (UI::Button::Build(S("btn_open_okx_api_portal"),
+                                          FrameText(Trade::Tr(lang, S("打开 OKX API 管理页"), S("Open OKX API Portal"))),
+                                          UI::Button::Options{}.Small().Outline().KeyboardFocusable(false).Leading(
+                                              UI::Button::Affix{}.Icon(Icons::Id::OpenInNewWindow)))
                             .Activated())
                     {
                         Trade::Bridge::OpenUrlInBrowser(S("https://www.okx.com/account/my-api"));
@@ -292,17 +292,17 @@ namespace Trade::Panels::SettingsDetail
                     S("oauth_actions"),
                     UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(8));
                 {
-                    UI::BeginButton(S("btn_oauth_login"), UI::ButtonOptions{}
-                                                              .Height(UI::SizePixels(32))
-                                                              .Padding(UI::Padding(0, 16))
-                                                              .Border(UI::Border(0))
-                                                              .JustifyContent(UI::JustifyContent::Center)
-                                                              .AlignItems(UI::AlignItems::Center)
-                                                              .KeyboardFocusable(false)
-                                                              .PixelSnapping(false)
-                                                              .Disabled(oauthBusy)
-                                                              .SuppressInteractionOverlays()
-                                                              .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
+                    UI::Button::Begin(S("btn_oauth_login"), UI::Button::Options{}
+                                                                .Height(UI::SizePixels(32))
+                                                                .Padding(UI::Padding(0, 16))
+                                                                .Border(UI::Border(0))
+                                                                .JustifyContent(UI::JustifyContent::Center)
+                                                                .AlignItems(UI::AlignItems::Center)
+                                                                .KeyboardFocusable(false)
+                                                                .PixelSnapping(false)
+                                                                .Disabled(oauthBusy)
+                                                                .SuppressInteractionOverlays()
+                                                                .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
                     {
                         const SChar* loginTxt = oauthBusy ? Trade::Tr(lang, S("正在请求设备码..."), S("Requesting Code..."))
                                                           : Trade::Tr(lang, S("发起浏览器一键登录"), S("Start Browser Login"));
@@ -313,19 +313,19 @@ namespace Trade::Panels::SettingsDetail
                                      .FontFamily(Endfield::FontForText(loginTxt, false))
                                      .FontColor(Endfield::Tokens::NearBlack));
                     }
-                    if (UI::EndButton().Activated())
+                    if (UI::Button::End().Activated())
                     {
                         Trade::Bridge::StartOkxOAuthLogin(&state->Engine, state->Engine.Prefs.Site);
                     }
 
-                    if (UI::Button(S("btn_oauth_verify"),
-                                   FrameText(Trade::Tr(lang, S("我已完成浏览器授权，验证并同步"), S("Verify & Sync"))),
-                                   UI::ButtonOptions{}
-                                       .Small()
-                                       .Outline()
-                                       .KeyboardFocusable(false)
-                                       .Leading(UI::ButtonAffix{}.Icon(Icons::Id::Checkmark))
-                                       .Disabled(syncing))
+                    if (UI::Button::Build(S("btn_oauth_verify"),
+                                          FrameText(Trade::Tr(lang, S("我已完成浏览器授权，验证并同步"), S("Verify & Sync"))),
+                                          UI::Button::Options{}
+                                              .Small()
+                                              .Outline()
+                                              .KeyboardFocusable(false)
+                                              .Leading(UI::Button::Affix{}.Icon(Icons::Id::Checkmark))
+                                              .Disabled(syncing))
                             .Activated())
                     {
                         Trade::Bridge::RequestOkxCliReadOnlySync(&state->Engine);
@@ -372,16 +372,16 @@ namespace Trade::Panels::SettingsDetail
 
                         UI::BeginContainer(S("rhs"), UI::ElementOptions{}.FlexShrink(0).Row().Gap(6));
                         {
-                            if (UI::Button(S("btn_oauth_copy_code"), FrameText(Trade::Tr(lang, S("复制码"), S("Copy"))),
-                                           UI::ButtonOptions{}.Small().Outline().KeyboardFocusable(false).Leading(
-                                               UI::ButtonAffix{}.Icon(Icons::Id::Copy)))
+                            if (UI::Button::Build(S("btn_oauth_copy_code"), FrameText(Trade::Tr(lang, S("复制码"), S("Copy"))),
+                                                  UI::Button::Options{}.Small().Outline().KeyboardFocusable(false).Leading(
+                                                      UI::Button::Affix{}.Icon(Icons::Id::Copy)))
                                     .Activated())
                             {
-                                UI::Clipboard::SetText(live.OAuthCode, SStr_Length(live.OAuthCode));
+                                Clipboard::SetText(live.OAuthCode, SStr_Length(live.OAuthCode));
                             }
-                            if (UI::Button(S("btn_oauth_open_url"), FrameText(Trade::Tr(lang, S("打开页面"), S("Open"))),
-                                           UI::ButtonOptions{}.Small().Outline().KeyboardFocusable(false).Leading(
-                                               UI::ButtonAffix{}.Icon(Icons::Id::OpenInNewWindow)))
+                            if (UI::Button::Build(S("btn_oauth_open_url"), FrameText(Trade::Tr(lang, S("打开页面"), S("Open"))),
+                                                  UI::Button::Options{}.Small().Outline().KeyboardFocusable(false).Leading(
+                                                      UI::Button::Affix{}.Icon(Icons::Id::OpenInNewWindow)))
                                     .Activated())
                             {
                                 Trade::Bridge::OpenUrlInBrowser(live.OAuthUrl);

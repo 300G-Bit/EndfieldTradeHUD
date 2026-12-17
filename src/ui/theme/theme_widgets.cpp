@@ -51,7 +51,7 @@ namespace Endfield
             i32 ladderRight = r.Right - 4;
             if (counter && counter[0] != u'\0')
             {
-                const SChar* counterFont = FontForText(counter, true);
+                const Font::Family counterFont = FontForText(counter, true);
                 const SString sCounter = SString_FromCStr(UI::GetArena(), counter);
                 const Renderer::FontSpec counterSpec = {counterFont, 10, Renderer::FontStyle_Bold};
                 const Size16 sz = Renderer::MeasureString(sCounter, counterSpec);

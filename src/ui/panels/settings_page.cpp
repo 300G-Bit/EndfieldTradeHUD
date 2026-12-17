@@ -52,20 +52,20 @@ namespace Trade::Panels
 
         bool BuildSettingsNavItem(const SChar* id, Icons::Id icon, const SChar* label, bool active)
         {
-            UI::BeginButton(id, UI::ButtonOptions{}
-                                    .Width(UI::SizeFill())
-                                    .Height(UI::SizePixels(38))
-                                    .Padding(UI::Padding(0, 14, 0, 14))
-                                    .Border(UI::Border(0))
-                                    .BackgroundColor(Color(0, 0, 0, 0))
-                                    .Row()
-                                    .Gap(10)
-                                    .JustifyContent(UI::JustifyContent::Start)
-                                    .AlignItems(UI::AlignItems::Center)
-                                    .KeyboardFocusable(false)
-                                    .PixelSnapping(false)
-                                    .SuppressInteractionOverlays()
-                                    .RenderBackground(active ? RenderNavActiveBg : RenderNavIdleBg));
+            UI::Button::Begin(id, UI::Button::Options{}
+                                      .Width(UI::SizeFill())
+                                      .Height(UI::SizePixels(38))
+                                      .Padding(UI::Padding(0, 14, 0, 14))
+                                      .Border(UI::Border(0))
+                                      .BackgroundColor(Color(0, 0, 0, 0))
+                                      .Row()
+                                      .Gap(10)
+                                      .JustifyContent(UI::JustifyContent::Start)
+                                      .AlignItems(UI::AlignItems::Center)
+                                      .KeyboardFocusable(false)
+                                      .PixelSnapping(false)
+                                      .SuppressInteractionOverlays()
+                                      .RenderBackground(active ? RenderNavActiveBg : RenderNavIdleBg));
             {
                 UI::Icon(S("ico"), icon, UI::IconOptions{}.FontSize(14).FontColor(active ? Endfield::AccentInk() : Endfield::SteelText()));
 
@@ -80,7 +80,7 @@ namespace Trade::Panels
                 if (active) opts.Bold();
                 UI::Text(S("lbl"), FrameText(label), opts);
             }
-            return UI::EndButton().Activated();
+            return UI::Button::End().Activated();
         }
 
         void BuildCardIconBadge(Icons::Id icon, bool accent = false)
@@ -155,8 +155,8 @@ namespace Trade::Panels
             SettingsDetail::BeginSettingRowCard(S("card_right_rail"), Icons::Id::Grid, I18n::SettingsShowRightRailChk(lang),
                                                 I18n::SettingsShowRightRailDesc(lang));
             {
-                if (UI::Toggle(S("chk_show_right_rail"), state->Engine.Prefs.ShowRightOrderRail,
-                               UI::ToggleOptions{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                if (UI::Toggle::Build(S("chk_show_right_rail"), state->Engine.Prefs.ShowRightOrderRail,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
                         .Toggled)
                 {
                     state->Engine.Prefs.ShowRightOrderRail = !state->Engine.Prefs.ShowRightOrderRail;
@@ -169,8 +169,8 @@ namespace Trade::Panels
             SettingsDetail::BeginSettingRowCard(S("card_confirm"), Icons::Id::Shield, I18n::SettingsConfirmBandChk(lang),
                                                 I18n::SettingsConfirmBandDesc(lang));
             {
-                if (UI::Toggle(S("chk_set_confirm_band"), state->Engine.Prefs.UseConfirmBand,
-                               UI::ToggleOptions{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                if (UI::Toggle::Build(S("chk_set_confirm_band"), state->Engine.Prefs.UseConfirmBand,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
                         .Toggled)
                 {
                     state->Engine.Prefs.UseConfirmBand = !state->Engine.Prefs.UseConfirmBand;
@@ -248,17 +248,17 @@ namespace Trade::Panels
                                                UI::NumberField::Options{}.Min(1.0).Max(1000000000.0).Step(1000.0).Decimals(2).FlexGrow(1));
                     if (capRes.Changed) state->SimCapitalDraft = capRes.Value;
 
-                    UI::BeginButton(S("btn_apply_sim_capital"), UI::ButtonOptions{}
-                                                                    .FlexShrink(0)
-                                                                    .Width(UI::SizePixels(186))
-                                                                    .Height(UI::SizePixels(32))
-                                                                    .Border(UI::Border(0))
-                                                                    .JustifyContent(UI::JustifyContent::Center)
-                                                                    .AlignItems(UI::AlignItems::Center)
-                                                                    .KeyboardFocusable(false)
-                                                                    .PixelSnapping(false)
-                                                                    .SuppressInteractionOverlays()
-                                                                    .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
+                    UI::Button::Begin(S("btn_apply_sim_capital"), UI::Button::Options{}
+                                                                      .FlexShrink(0)
+                                                                      .Width(UI::SizePixels(186))
+                                                                      .Height(UI::SizePixels(32))
+                                                                      .Border(UI::Border(0))
+                                                                      .JustifyContent(UI::JustifyContent::Center)
+                                                                      .AlignItems(UI::AlignItems::Center)
+                                                                      .KeyboardFocusable(false)
+                                                                      .PixelSnapping(false)
+                                                                      .SuppressInteractionOverlays()
+                                                                      .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
                     {
                         const SChar* applyTxt = I18n::SettingsSimApplyBtn(lang);
                         UI::Text(S("lbl"), FrameText(applyTxt),
@@ -268,7 +268,7 @@ namespace Trade::Panels
                                      .FontFamily(Endfield::FontForText(applyTxt, false))
                                      .FontColor(Endfield::Tokens::NearBlack));
                     }
-                    if (UI::EndButton().Activated())
+                    if (UI::Button::End().Activated())
                     {
                         state->Engine.Mode = Trade::TradingMode::Sim;
                         Trade::ResetSimLedger(&state->Engine, state->SimCapitalDraft, NowSeconds());
@@ -315,8 +315,8 @@ namespace Trade::Panels
             SettingsDetail::BeginSettingRowCard(S("card_extremes"), Icons::Id::Ruler, I18n::SettingsChartExtremesChk(lang),
                                                 I18n::SettingsChartExtremesDesc(lang));
             {
-                if (UI::Toggle(S("chk_chart_extremes"), state->ChartView.ShowExtremes,
-                               UI::ToggleOptions{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                if (UI::Toggle::Build(S("chk_chart_extremes"), state->ChartView.ShowExtremes,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
                         .Toggled)
                 {
                     state->ChartView.ShowExtremes = !state->ChartView.ShowExtremes;
@@ -329,8 +329,8 @@ namespace Trade::Panels
             SettingsDetail::BeginSettingRowCard(S("card_pos_lines"), Icons::Id::Chart, I18n::SettingsChartPosLinesChk(lang),
                                                 I18n::SettingsChartPosLinesDesc(lang));
             {
-                if (UI::Toggle(S("chk_chart_pos_lines"), state->ChartView.ShowPositionLines,
-                               UI::ToggleOptions{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                if (UI::Toggle::Build(S("chk_chart_pos_lines"), state->ChartView.ShowPositionLines,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
                         .Toggled)
                 {
                     state->ChartView.ShowPositionLines = !state->ChartView.ShowPositionLines;
@@ -341,8 +341,8 @@ namespace Trade::Panels
             SettingsDetail::BeginSettingRowCard(S("card_crosshair"), Icons::Id::View, I18n::SettingsChartCrosshairChk(lang),
                                                 I18n::SettingsChartCrosshairDesc(lang));
             {
-                if (UI::Toggle(S("chk_chart_crosshair"), state->ChartView.ShowCrosshair,
-                               UI::ToggleOptions{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                if (UI::Toggle::Build(S("chk_chart_crosshair"), state->ChartView.ShowCrosshair,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
                         .Toggled)
                 {
                     state->ChartView.ShowCrosshair = !state->ChartView.ShowCrosshair;

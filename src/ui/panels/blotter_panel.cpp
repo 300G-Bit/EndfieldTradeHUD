@@ -104,10 +104,10 @@ namespace Trade::Panels
                                          .FontFamily(Endfield::FontForText(hintTxt, true))
                                          .FontColor(Endfield::CyanInk())
                                          .TextWrap(UI::TextWrap::Wrap));
-                            if (UI::Button(S("btn_blotter_open_live_settings"),
-                                           FrameText(Trade::Tr(lang, S("前往配置 OKX"), S("Configure OKX"))),
-                                           UI::ButtonOptions{}.FlexShrink(0).Small().Outline().KeyboardFocusable(false).Leading(
-                                               UI::ButtonAffix{}.Icon(Icons::Id::Settings)))
+                            if (UI::Button::Build(S("btn_blotter_open_live_settings"),
+                                                  FrameText(Trade::Tr(lang, S("前往配置 OKX"), S("Configure OKX"))),
+                                                  UI::Button::Options{}.FlexShrink(0).Small().Outline().KeyboardFocusable(false).Leading(
+                                                      UI::Button::Affix{}.Icon(Icons::Id::Settings)))
                                     .Activated())
                             {
                                 state->SettingsTab = 2;
@@ -274,8 +274,8 @@ namespace Trade::Panels
                                              .Bold()
                                              .FontFamily(Endfield::MonoFontFamily())
                                              .FontColor(p.UnrealizedPnl >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk()));
-                                if (UI::Button(UI::CopyFrameText(closeId), FrameText(I18n::MktCloseBtn(lang)),
-                                               UI::ButtonOptions{}.Small().Danger().KeyboardFocusable(false))
+                                if (UI::Button::Build(UI::CopyFrameText(closeId), FrameText(I18n::MktCloseBtn(lang)),
+                                                      UI::Button::Options{}.Small().Danger().KeyboardFocusable(false))
                                         .Activated())
                                 {
                                     pendingClosePosId = p.Id;
@@ -329,8 +329,8 @@ namespace Trade::Panels
                                          .FontColor(Endfield::BodyText())
                                          .TextWrap(UI::TextWrap::NoWrap)
                                          .TextOverflow(Renderer::TextOverflow::Ellipsis));
-                            if (UI::Button(UI::CopyFrameText(canId), FrameText(I18n::CancelOrderBtn(lang)),
-                                           UI::ButtonOptions{}.Small().Secondary().KeyboardFocusable(false))
+                            if (UI::Button::Build(UI::CopyFrameText(canId), FrameText(I18n::CancelOrderBtn(lang)),
+                                                  UI::Button::Options{}.Small().Secondary().KeyboardFocusable(false))
                                     .Activated())
                             {
                                 pendingCancelOrdId = o.OrderId;

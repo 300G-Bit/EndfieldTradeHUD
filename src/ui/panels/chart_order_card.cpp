@@ -93,17 +93,17 @@ namespace Trade::Panels
             UI::BeginContainer(S("co_side"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(4));
             {
                 const bool isBuy = (draft.Side == Trade::OrderSide::Buy);
-                if (UI::Button(S("chart_ord_buy"), FrameText(I18n::ChartOrderBuyLong(lang, spec.Type)),
-                               isBuy ? UI::ButtonOptions{}.Small().FlexGrow(1).Primary().KeyboardFocusable(false)
-                                     : UI::ButtonOptions{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false))
+                if (UI::Button::Build(S("chart_ord_buy"), FrameText(I18n::ChartOrderBuyLong(lang, spec.Type)),
+                                      isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Primary().KeyboardFocusable(false)
+                                            : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false))
                         .Activated())
                 {
                     draft.Side = Trade::OrderSide::Buy;
                     state->SyncedDraftRevision = ++draft.Revision;
                 }
-                if (UI::Button(S("chart_ord_sell"), FrameText(I18n::ChartOrderSellShort(lang, spec.Type)),
-                               !isBuy ? UI::ButtonOptions{}.Small().FlexGrow(1).Danger().KeyboardFocusable(false)
-                                      : UI::ButtonOptions{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false))
+                if (UI::Button::Build(S("chart_ord_sell"), FrameText(I18n::ChartOrderSellShort(lang, spec.Type)),
+                                      !isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Danger().KeyboardFocusable(false)
+                                             : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false))
                         .Activated())
                 {
                     draft.Side = Trade::OrderSide::Sell;
@@ -306,23 +306,23 @@ namespace Trade::Panels
             // Cancel & Signal-Yellow Submit buttons
             UI::BeginContainer(S("co_acts"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(6));
             {
-                if (UI::Button(S("chart_ord_cancel"), FrameText(I18n::ChartOrderCancel(lang)),
-                               UI::ButtonOptions{}.Small().Secondary().KeyboardFocusable(false))
+                if (UI::Button::Build(S("chart_ord_cancel"), FrameText(I18n::ChartOrderCancel(lang)),
+                                      UI::Button::Options{}.Small().Secondary().KeyboardFocusable(false))
                         .Activated())
                 {
                     Trade::Charts::DismissChartOrder(&state->ChartView);
                 }
 
-                UI::BeginButton(S("chart_ord_submit"), UI::ButtonOptions{}
-                                                           .FlexGrow(1)
-                                                           .Height(UI::SizePixels(28))
-                                                           .Border(UI::Border(0))
-                                                           .JustifyContent(UI::JustifyContent::Center)
-                                                           .AlignItems(UI::AlignItems::Center)
-                                                           .KeyboardFocusable(false)
-                                                           .PixelSnapping(false)
-                                                           .SuppressInteractionOverlays()
-                                                           .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
+                UI::Button::Begin(S("chart_ord_submit"), UI::Button::Options{}
+                                                             .FlexGrow(1)
+                                                             .Height(UI::SizePixels(28))
+                                                             .Border(UI::Border(0))
+                                                             .JustifyContent(UI::JustifyContent::Center)
+                                                             .AlignItems(UI::AlignItems::Center)
+                                                             .KeyboardFocusable(false)
+                                                             .PixelSnapping(false)
+                                                             .SuppressInteractionOverlays()
+                                                             .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
                 {
                     const SChar* subTxt = I18n::ChartOrderSubmit(lang);
                     UI::Text(S("lbl"), FrameText(subTxt),
@@ -332,7 +332,7 @@ namespace Trade::Panels
                                  .FontFamily(Endfield::FontForText(subTxt, false))
                                  .FontColor(Endfield::Tokens::NearBlack));
                 }
-                if (UI::EndButton().Activated())
+                if (UI::Button::End().Activated())
                 {
                     const f64 lev = spec.Type == Trade::InstType::Spot ? 1.0 : draft.Leverage;
                     const bool ok = Trade::ExecuteOrderNow(&state->Engine, state->Engine.SelectedInstrument, draft.Side, draft.Type,
