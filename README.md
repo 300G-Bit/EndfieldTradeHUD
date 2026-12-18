@@ -2,7 +2,7 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A native Windows C++20 (`Direct3D 11` + `DirectWrite`, built on **LoopUI**) OKX paper-trading and market telemetry terminal with runtime Chinese / English (`中 / EN`) and Ink (`墨黑`) / Paper (`纸白`) switching.
+A native Windows C++20 (`Direct3D 11` + `DirectWrite`, built on [**LoopUI**](https://github.com/rodrigonso/loopui)) OKX paper-trading and market telemetry terminal with runtime Chinese / English (`中 / EN`) and Ink (`墨黑`) / Paper (`纸白`) switching.
 
 ## Quickstart
 
@@ -18,7 +18,7 @@ A native Windows C++20 (`Direct3D 11` + `DirectWrite`, built on **LoopUI**) OKX 
 
 ## Build from Source
 
-Requires a local **LoopUI** SDK (`loopui.json`), LLVM/Clang + MSVC toolchain, CMake `>= 3.25`, and Ninja:
+Requires a local [**LoopUI**](https://github.com/rodrigonso/loopui) SDK (`loopui.json`), LLVM/Clang + MSVC toolchain, CMake `>= 3.25`, and Ninja:
 
 ```powershell
 .\run.ps1                                                       # Build (if needed) and launch Release app
