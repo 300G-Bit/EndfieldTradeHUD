@@ -300,6 +300,7 @@ namespace Trade::Charts::Internal
             const f32 dotR = ClampF32(f.StepX * 0.16f, 1.3f, 2.7f);
             for (u32 k = 0; k < dCount; k++)
             {
+                if (!IsBarGlyphIntact(dxs[k], dotR + 0.5f, f.PricePlot.Left, f.PricePlot.Right)) continue;
                 const u32 idx = f.DrawStart + k;
                 const f32 sy = PriceToY(f, f.Ind->SarVal[idx]);
                 const Color sCol = f.Ind->SarBull[idx] != 0 ? f.BullCol : f.BearCol;

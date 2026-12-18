@@ -105,8 +105,11 @@ namespace Trade::Charts::Internal
         for (u32 k = 0; k < dCount; k++)
         {
             const u32 idx = f.DrawStart + k;
-            xs[k] = (f32)pr.Left + (((f32)idx + 0.5f) - f.StartF) * f.StepX;
+            xs[k] = f.BarOriginX + (((f32)idx + 0.5f) - f.StartF) * f.StepX;
         }
+
+        const u32 sStart = f.WholeEnd > f.WholeStart ? f.WholeStart : f.VisStart;
+        const u32 sEnd = f.WholeEnd > f.WholeStart ? f.WholeEnd : f.VisEnd;
 
         f64 paneMin = 0.0;
         f64 paneMax = 1.0;
@@ -116,7 +119,7 @@ namespace Trade::Charts::Internal
         if (pane.Kind == SubPaneKind::Vol)
         {
             f64 maxVol = 1.0;
-            for (u32 i = f.VisStart; i < f.VisEnd; i++)
+            for (u32 i = sStart; i < sEnd; i++)
             {
                 if (bars[i].Volume > maxVol) maxVol = bars[i].Volume;
                 if (ind.VolMa5[i] > maxVol) maxVol = ind.VolMa5[i];
@@ -136,14 +139,17 @@ namespace Trade::Charts::Internal
             {
                 const u32 idx = f.DrawStart + k;
                 const f32 cx = f.SubpixelHoriz ? xs[k] : (floorf(xs[k]) + 0.5f);
-                const bool bull = bars[idx].Close >= bars[idx].Open;
-                const f32 vh = MaxF32(1.5f, (f32)((bars[idx].Volume / paneMax) * (f64)bodyH));
-                Renderer::PathBuilder& pb = bull ? bullVol : bearVol;
-                pb.MoveTo(cx - vHalfW, vBotF - vh)
-                    .LineTo(cx + vHalfW, vBotF - vh)
-                    .LineTo(cx + vHalfW, vBotF)
-                    .LineTo(cx - vHalfW, vBotF)
-                    .Close();
+                if (IsBarGlyphIntact(cx, vHalfW, pr.Left, pr.Right))
+                {
+                    const bool bull = bars[idx].Close >= bars[idx].Open;
+                    const f32 vh = MaxF32(1.5f, (f32)((bars[idx].Volume / paneMax) * (f64)bodyH));
+                    Renderer::PathBuilder& pb = bull ? bullVol : bearVol;
+                    pb.MoveTo(cx - vHalfW, vBotF - vh)
+                        .LineTo(cx + vHalfW, vBotF - vh)
+                        .LineTo(cx + vHalfW, vBotF)
+                        .LineTo(cx - vHalfW, vBotF)
+                        .Close();
+                }
 
                 yMa5[k] = vBotF - (f32)((ind.VolMa5[idx] / paneMax) * (f64)bodyH);
                 yMa20[k] = vBotF - (f32)((ind.VolMa20[idx] / paneMax) * (f64)bodyH);
@@ -174,7 +180,7 @@ namespace Trade::Charts::Internal
         else if (pane.Kind == SubPaneKind::Macd)
         {
             f64 maxAbs = 1e-8;
-            for (u32 i = f.VisStart; i < f.VisEnd; i++)
+            for (u32 i = sStart; i < sEnd; i++)
             {
                 maxAbs = MaxF(maxAbs, fabs(ind.MacdDif[i]));
                 maxAbs = MaxF(maxAbs, fabs(ind.MacdDea[i]));
@@ -201,24 +207,27 @@ namespace Trade::Charts::Internal
             {
                 const u32 idx = f.DrawStart + k;
                 const f32 cx = f.SubpixelHoriz ? xs[k] : (floorf(xs[k]) + 0.5f);
-                const f64 hv = ind.MacdHist[idx];
-                const f64 prevHv = idx > 0 ? ind.MacdHist[idx - 1] : 0.0;
-                const f32 yh = mapM(hv);
-                const f32 y0 = MinF32(yZeroF, yh);
-                const f32 y1 = MaxF32(yZeroF, yh);
-                const f32 yBotClamp = (y1 - y0 < 1.2f) ? (y0 + 1.2f) : y1;
+                if (IsBarGlyphIntact(cx, hHalfW, pr.Left, pr.Right))
+                {
+                    const f64 hv = ind.MacdHist[idx];
+                    const f64 prevHv = idx > 0 ? ind.MacdHist[idx - 1] : 0.0;
+                    const f32 yh = mapM(hv);
+                    const f32 y0 = MinF32(yZeroF, yh);
+                    const f32 y1 = MaxF32(yZeroF, yh);
+                    const f32 yBotClamp = (y1 - y0 < 1.2f) ? (y0 + 1.2f) : y1;
 
-                Renderer::PathBuilder* targetPb = nullptr;
-                if (hv >= 0.0)
-                    targetPb = (hv >= prevHv) ? &posStrong : &posWeak;
-                else
-                    targetPb = (hv <= prevHv) ? &negStrong : &negWeak;
+                    Renderer::PathBuilder* targetPb = nullptr;
+                    if (hv >= 0.0)
+                        targetPb = (hv >= prevHv) ? &posStrong : &posWeak;
+                    else
+                        targetPb = (hv <= prevHv) ? &negStrong : &negWeak;
 
-                targetPb->MoveTo(cx - hHalfW, y0)
-                    .LineTo(cx + hHalfW, y0)
-                    .LineTo(cx + hHalfW, yBotClamp)
-                    .LineTo(cx - hHalfW, yBotClamp)
-                    .Close();
+                    targetPb->MoveTo(cx - hHalfW, y0)
+                        .LineTo(cx + hHalfW, y0)
+                        .LineTo(cx + hHalfW, yBotClamp)
+                        .LineTo(cx - hHalfW, yBotClamp)
+                        .Close();
+                }
 
                 yDif[k] = mapM(ind.MacdDif[idx]);
                 yDea[k] = mapM(ind.MacdDea[idx]);

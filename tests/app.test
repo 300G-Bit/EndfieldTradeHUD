@@ -105,8 +105,12 @@ click btn_sub_atr --wait
 click btn_sub_kdj --wait
 click btn_sub_atr --wait
 
-click btn_zoom_out --wait
-click btn_zoom_in --wait
+assert btn_zoom_out missing
+assert btn_zoom_in missing
+wait btn_zoom_reset
+assert --id lbl --in btn_zoom_reset .text == "重置"
+scroll kline_canvas up 4 --unit line --wait
+scroll kline_canvas down 2 --unit line --wait
 click btn_zoom_reset --wait
 
 # Keyboard timeframe hotkeys (1..6), Tactical Fill-Markers pill & Price/Time Ruler (button, drag, Esc, R hotkey & Shift+Drag)
@@ -133,6 +137,32 @@ wait ask_9
 wait bid_9
 click btn_chart_expand --wait
 wait blotter_panel
+
+# 3B. Right-Click Chart Order Direct Price-Line Drag + Mouse-Wheel Price Stepping (on kline_canvas & unfocused co_px_row)
+click kline_canvas --button right --offset 240,160 --wait
+wait chart_ord_card
+assert chart_ord_px.value < 97300
+drag kline_canvas --offset 240,160 --by 0,-60 --wait
+assert chart_ord_px.value > 97600
+
+click chart_ord_px --wait
+key Primary+a --wait
+type 95000 --wait
+click chart_ord_buy --wait
+assert chart_ord_px.value == 95000
+scroll kline_canvas up 5 --unit line --wait
+assert chart_ord_px.value == 95000.5
+scroll co_px_row down 3 --unit line --wait
+assert chart_ord_px.value == 95000.2
+
+click chart_ord_mkt --wait
+wait chart_ord_mkt_px
+assert chart_ord_px missing
+scroll co_px_row up 2 --unit line --wait
+wait chart_ord_px
+assert chart_ord_px.value == 96840.2
+click chart_ord_close --wait
+assert chart_ord_card missing
 
 # 4. [盘口 | 深度 | 逐笔] Cumulative Depth Curve & Trades Tape click-to-seed + Post-Only + [USDT] sizing + Blotter [Amend] & [Cancel All]
 click tab_ob_depth --wait

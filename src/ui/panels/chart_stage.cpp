@@ -278,7 +278,6 @@ namespace Trade::Panels
         const Trade::UiLang lang = state->Engine.Language;
         const u32 instIdx = state->Engine.SelectedInstrument < state->Engine.InstrumentCount ? state->Engine.SelectedInstrument : 0;
         const Trade::InstrumentSpec& spec = state->Engine.Instruments[instIdx];
-        const u32 totalBars = state->Engine.CandleCounts[instIdx];
 
         s_streamMode = state->Engine.MarketStreamMode;
 
@@ -549,7 +548,8 @@ namespace Trade::Panels
                                 if (!state->Engine.Prefs.ShowRightOrderRail && state->Engine.Mode == Trade::TradingMode::Sim &&
                                     UI::GetWindowSize().Width >= 1460)
                                 {
-                                    const SChar* ordHint = I18n::ChartOrderHintTag(lang);
+                                    const SChar* ordHint =
+                                        Trade::Tr(lang, S("滚轮缩放 · 右键/空格 图上开单"), S("WHEEL ZOOM · R-CLICK / SPACE ORDER"));
                                     UI::Text(S("ord_hint"), FrameText(ordHint),
                                              UI::TextOptions{}
                                                  .FlexShrink(0)
@@ -565,16 +565,12 @@ namespace Trade::Panels
                             UI::BeginContainer(S("zoom_rhs"),
                                                UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(3));
                             {
-                                if (BuildToolbarPill(S("btn_zoom_out"), I18n::ZoomOutBtn(), false, false, 20, 6, 11))
-                                    Trade::Charts::ZoomChart(&state->ChartView, 1.35f, totalBars);
-
-                                SChar zoomCnt[20];
-                                I18n::FormatZoomBarCount(zoomCnt, 20, lang, state->ChartView.VisibleBars);
-                                if (BuildToolbarPill(S("btn_zoom_reset"), zoomCnt, false, false, 20, 6, 9))
+                                const bool viewModified = (state->ChartView.VisibleBars != 64 || state->ChartView.PanBars > 0);
+                                if (BuildToolbarPill(S("btn_zoom_reset"), Trade::Tr(lang, S("重置"), S("RESET")), viewModified, true, 20, 7,
+                                                     10))
+                                {
                                     Trade::Charts::ResetChartViewport(&state->ChartView);
-
-                                if (BuildToolbarPill(S("btn_zoom_in"), I18n::ZoomInBtn(), false, false, 20, 6, 11))
-                                    Trade::Charts::ZoomChart(&state->ChartView, 0.74f, totalBars);
+                                }
 
                                 UI::MakeElement(S("tb_sep_2"), UI::ElementOptions{}
                                                                    .Width(UI::SizePixels(1))

@@ -94,8 +94,12 @@ namespace Trade::Charts::Internal
                                          mouse.X < knownPlotLeft + knownPlotW && mouse.Y >= knownPlotTop &&
                                          mouse.Y <= knownPlotTop + knownPriceH;
 
+        const bool pointerInKnownPriceBand = rt.CanvasMouseOver && knownPlotW > 40 && knownPriceH > 40 && mouse.X >= knownPlotLeft - 8 &&
+                                             mouse.X < knownPlotLeft + knownPlotW + 72 && mouse.Y >= knownPlotTop - 12 &&
+                                             mouse.Y <= knownPlotTop + knownPriceH + 12;
+
         const bool hoverDraggableLine =
-            !hoverInlineBtn && hoverSplitter < 0 && !vs->RulerModeActive && pointerInKnownPrice &&
+            !hoverInlineBtn && hoverSplitter < 0 && !vs->RulerModeActive && pointerInKnownPriceBand &&
             FindNearestDraggablePriceLine(eng, vs, instIdx, knownPlotTop, knownPriceH, mouse, nullptr, nullptr, nullptr);
 
         UI::Cursor desiredCursor = UI::Cursor::Arrow;
@@ -113,6 +117,88 @@ namespace Trade::Charts::Internal
         return desiredCursor;
     }
 
+    bool HandleCanvasDraftWheelEvent(const EngineState* eng, ViewState* vs, u32 instIdx, const InstrumentSpec& spec, i32 plotTop,
+                                     i32 priceH, const UI::Event& evt, UI::WheelDelta delta)
+    {
+        if (!eng || !vs || !vs->Draft.Active || eng->Mode != TradingMode::Sim) return false;
+
+        ChartRuntimeState& rt = RuntimeState();
+        const bool shiftHeld = (evt.Modifiers & ::Input::Modifier::Shift) != 0;
+        i32 ticks = 0;
+        if (evt.ScrollUnit == ::Input::ScrollUnit::Line)
+        {
+            const f32 lineScroll = (fabsf(evt.ScrollDeltaY) > 1e-4f) ? evt.ScrollDeltaY : (shiftHeld ? evt.ScrollDeltaX : 0.0f);
+            ticks = (i32)roundf(-lineScroll);
+            if (ticks == 0 && fabsf(lineScroll) > 1e-4f) ticks = lineScroll < 0.0f ? 1 : -1;
+            if (ticks == 0)
+            {
+                const f32 dScroll = (fabsf(delta.Y) > 1e-4f) ? delta.Y : (shiftHeld ? delta.X : 0.0f);
+                if (fabsf(dScroll) > 1e-4f)
+                {
+                    ticks = (i32)roundf(-dScroll / 40.0f);
+                    if (ticks == 0) ticks = dScroll < 0.0f ? 1 : -1;
+                }
+            }
+        }
+        else
+        {
+            const f32 pixScroll = (fabsf(delta.Y) > 1e-4f) ? delta.Y : (shiftHeld ? delta.X : 0.0f);
+            rt.DraftWheelResiduePx += -pixScroll;
+            ticks = (i32)(rt.DraftWheelResiduePx / 28.0f);
+            rt.DraftWheelResiduePx -= (f32)ticks * 28.0f;
+        }
+        ticks = ClampI32(ticks, -40, 40);
+        if (ticks == 0) return false;
+
+        const f64 tick = spec.TickSize > 0.0 ? spec.TickSize : 0.01;
+        const f64 step = (shiftHeld ? 10.0 : 1.0) * tick;
+        const f64 deltaPx = (f64)ticks * step;
+        const bool isBuy = (vs->Draft.Side == OrderSide::Buy);
+        const bool allowDraftTpSl = !(spec.Type == InstType::Spot && !isBuy);
+
+        LineDragKind nearKind = LineDragKind::None;
+        if (allowDraftTpSl && (vs->Draft.TpPrice > 0.0 || vs->Draft.SlPrice > 0.0))
+        {
+            FindNearestDraggablePriceLine(eng, vs, instIdx, plotTop, priceH, evt.Position, &nearKind, nullptr, nullptr);
+        }
+
+        const f64 curEntry = (vs->Draft.Type == OrderType::Market || vs->Draft.Price <= 0.0)
+                                 ? (spec.LastPrice > 0.0 ? spec.LastPrice : (vs->Draft.Price > 0.0 ? vs->Draft.Price : 100.0))
+                                 : vs->Draft.Price;
+
+        if (allowDraftTpSl && nearKind == LineDragKind::DraftTp && vs->Draft.TpPrice > 0.0)
+        {
+            const f64 nextTp = ClampDirectionalTpSlPrice(vs->Draft.TpPrice + deltaPx, curEntry, tick, isBuy, true);
+            if (fabs(nextTp - vs->Draft.TpPrice) <= tick * 0.25) return false;
+            vs->Draft.TpPrice = nextTp;
+            vs->Draft.Revision++;
+            return true;
+        }
+
+        if (allowDraftTpSl && nearKind == LineDragKind::DraftSl && vs->Draft.SlPrice > 0.0)
+        {
+            const f64 nextSl = ClampDirectionalTpSlPrice(vs->Draft.SlPrice + deltaPx, curEntry, tick, isBuy, false);
+            if (fabs(nextSl - vs->Draft.SlPrice) <= tick * 0.25) return false;
+            vs->Draft.SlPrice = nextSl;
+            vs->Draft.Revision++;
+            return true;
+        }
+
+        const bool wasMarket = (vs->Draft.Type == OrderType::Market);
+        const f64 nextEntry = MaxF(tick, SnapPriceToTick(curEntry + deltaPx, tick));
+        if (!wasMarket && fabs(nextEntry - vs->Draft.Price) <= tick * 0.25) return false;
+
+        vs->Draft.Type = OrderType::Limit;
+        vs->Draft.Price = nextEntry;
+        if (allowDraftTpSl)
+        {
+            if (vs->Draft.TpPrice > 0.0) vs->Draft.TpPrice = ClampDirectionalTpSlPrice(vs->Draft.TpPrice, nextEntry, tick, isBuy, true);
+            if (vs->Draft.SlPrice > 0.0) vs->Draft.SlPrice = ClampDirectionalTpSlPrice(vs->Draft.SlPrice, nextEntry, tick, isBuy, false);
+        }
+        vs->Draft.Revision++;
+        return true;
+    }
+
     void HandleCanvasOrderLineInput(EngineState* eng, ViewState* vs, u32 instIdx, const InstrumentSpec& spec, const UI::Element& canvas,
                                     const UI::ElementResult& canvasRes, Point32 mouse, i32 plotLeft, i32 plotTop, i32 plotW, i32 priceH)
     {
@@ -122,6 +208,8 @@ namespace Trade::Charts::Internal
         // Live pointer price tracking inside Main Price Plot (for Right-Click & Space key)
         const bool inPricePlot = rt.CanvasMouseOver && mouse.X >= plotLeft && mouse.X < plotLeft + plotW && mouse.Y >= plotTop &&
                                  mouse.Y <= plotTop + priceH && vs->ScaleInitialized;
+        const bool inPriceBand = rt.CanvasMouseOver && mouse.X >= plotLeft - 8 && mouse.X < plotLeft + plotW + 72 &&
+                                 mouse.Y >= plotTop - 12 && mouse.Y <= plotTop + priceH + 12 && vs->ScaleInitialized;
         vs->IsMouseInPricePlot = inPricePlot;
 
         auto mouseYToSnappedPrice = [&](i32 my) -> f64
@@ -142,7 +230,9 @@ namespace Trade::Charts::Internal
             const f32 panF = ClampF32(vs->PanBarsF, 0.0f, maxPanF);
             const f32 endF = (f32)totalBars - panF;
             const f32 startF = MaxF32(0.0f, endF - visF);
-            const f32 relFrac = ClampF32((f32)(mx - plotLeft) / (f32)MaxI32(1, plotW), 0.0f, 0.9999f);
+            const f32 barOriginX = PlotBarOriginX(plotLeft);
+            const f32 innerW = PlotInnerWidth(plotW);
+            const f32 relFrac = ClampF32(((f32)mx - barOriginX) / innerW, 0.0f, 0.9999f);
             const i32 rawBar = (i32)floorf(startF + relFrac * visF);
             return ClampI32(rawBar, 0, (i32)totalBars - 1);
         };
@@ -317,7 +407,7 @@ namespace Trade::Charts::Internal
                 {
                     if (rt.Ruler.HasBox) rt.Ruler = {};
 
-                    if (inPricePlot)
+                    if (inPriceBand)
                     {
                         LineDragKind pickKind = LineDragKind::None;
                         u64 pickId = 0;
@@ -404,19 +494,24 @@ namespace Trade::Charts::Internal
 
                 if (rt.LineDrag.Kind == LineDragKind::DraftEntry && vs->Draft.Active)
                 {
-                    if (fabs(newPx - vs->Draft.Price) > tickEps)
+                    const f64 curDraftPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
+                    if (vs->Draft.Type == OrderType::Market || fabs(newPx - curDraftPx) > tickEps)
                     {
-                        vs->Draft.Price = newPx;
-                        const bool isSpotSellDraft = (spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
-                        if (!isSpotSellDraft)
+                        if (vs->Draft.Type != OrderType::Market || fabs(newPx - curDraftPx) > tickEps)
                         {
-                            const bool isBuy = (vs->Draft.Side == OrderSide::Buy);
-                            if (vs->Draft.TpPrice > 0.0)
-                                vs->Draft.TpPrice = ClampDirectionalTpSlPrice(vs->Draft.TpPrice, newPx, spec.TickSize, isBuy, true);
-                            if (vs->Draft.SlPrice > 0.0)
-                                vs->Draft.SlPrice = ClampDirectionalTpSlPrice(vs->Draft.SlPrice, newPx, spec.TickSize, isBuy, false);
+                            vs->Draft.Type = OrderType::Limit;
+                            vs->Draft.Price = newPx;
+                            const bool isSpotSellDraft = (spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
+                            if (!isSpotSellDraft)
+                            {
+                                const bool isBuy = (vs->Draft.Side == OrderSide::Buy);
+                                if (vs->Draft.TpPrice > 0.0)
+                                    vs->Draft.TpPrice = ClampDirectionalTpSlPrice(vs->Draft.TpPrice, newPx, spec.TickSize, isBuy, true);
+                                if (vs->Draft.SlPrice > 0.0)
+                                    vs->Draft.SlPrice = ClampDirectionalTpSlPrice(vs->Draft.SlPrice, newPx, spec.TickSize, isBuy, false);
+                            }
+                            vs->Draft.Revision++;
                         }
-                        vs->Draft.Revision++;
                     }
                 }
                 else if (rt.LineDrag.Kind == LineDragKind::DraftTp && vs->Draft.Active)

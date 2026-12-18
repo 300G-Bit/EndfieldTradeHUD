@@ -138,6 +138,7 @@ namespace Trade::Charts
             rt.Ruler = {};
         }
         rt.PrevRulerModeActive = vs->RulerModeActive;
+        if (!vs->Draft.Active) rt.DraftWheelResiduePx = 0.0f;
 
         // Bidirectional sync & instant snap on instrument switch or atomic initial live candle snapshot
         if (vs->BoundInstIdx != instIdx)
@@ -145,6 +146,7 @@ namespace Trade::Charts
             vs->BoundInstIdx = instIdx;
             vs->BoundBarIdx = eng->SelectedBarIndex;
             rt.SyncedCandleResetRev = eng->CandleResetRevision[instIdx];
+            rt.DraftWheelResiduePx = 0.0f;
             vs->ScaleInitialized = false;
             vs->HoverInitialized = false;
             vs->CrosshairAlpha = 0.0f;
@@ -219,6 +221,8 @@ namespace Trade::Charts
         rt.RenderEng = eng;
         rt.RenderVs = vs;
 
+        bool needAnim = false;
+
         UI::Element& canvas = UI::MakeElement(id, UI::ElementOptions{}
                                                       .Width(UI::SizeFill())
                                                       .FlexGrow(1)
@@ -235,9 +239,6 @@ namespace Trade::Charts
                                                       .RenderBackground(Internal::RenderCandlestickCanvasBg));
         UI::ReportScrollEnds(&canvas, false, false, false, false);
 
-        const UI::ElementResult canvasRes = UI::ResultFromElement(&canvas);
-        rt.CanvasMouseOver = canvasRes.MouseOver();
-
         const i32 fallbackLeft = canvas.Geometry.BorderRect.Left + 8;
         const i32 fallbackTop = canvas.Geometry.BorderRect.Top + 24;
         const i32 fallbackW = Internal::MaxI32(120, (canvas.Geometry.BorderRect.Right - canvas.Geometry.BorderRect.Left) - 80);
@@ -247,60 +248,29 @@ namespace Trade::Charts
         const i32 plotTop = vs->LastKnownPriceH > 40 ? vs->LastKnownPlotTop : fallbackTop;
         const i32 plotW = vs->LastKnownPlotWidth > 40 ? vs->LastKnownPlotWidth : fallbackW;
         const i32 priceH = vs->LastKnownPriceH > 40 ? vs->LastKnownPriceH : fallbackPriceH;
-
-        Internal::HandleCanvasOrderLineInput(eng, vs, instIdx, spec, canvas, canvasRes, mouse, plotLeft, plotTop, plotW, priceH);
-
-        if (!awaitingLiveCandles && !rt.SuppressPanUntilRelease && rt.LineDrag.Kind == Internal::LineDragKind::None &&
-            !vs->RulerModeActive && !rt.Ruler.Dragging && rt.Splitters.DragIdx < 0 &&
-            canvasRes.MouseDoubleClicked(::Input::PointerButton::Left))
-        {
-            vs->TargetPanBarsF = 0.0f;
-            vs->PanVelocityF = 0.0f;
-        }
+        const f32 innerW = Internal::PlotInnerWidth(plotW);
+        const f32 barOriginX = Internal::PlotBarOriginX(plotLeft);
 
         auto applyAnchoredZoom = [&](f32 zoomFactor, i32 anchorMouseX)
         {
             const f32 u = (anchorMouseX >= plotLeft && anchorMouseX <= plotLeft + plotW)
-                              ? Internal::ClampF32((f32)(anchorMouseX - plotLeft) / (f32)Internal::MaxI32(1, plotW), 0.0f, 1.0f)
+                              ? Internal::ClampF32(((f32)anchorMouseX - barOriginX) / innerW, 0.0f, 1.0f)
                               : 0.75f;
             const f32 oldVis = Internal::ClampF32(vs->TargetVisibleBarsF, minVisF, maxVisF);
             const f32 newVis = Internal::ClampF32(oldVis * zoomFactor, minVisF, maxVisF);
             const f32 maxPanNew = Internal::MaxF32(0.0f, (f32)totalBars - newVis);
             const f32 newPan = Internal::ClampF32(vs->TargetPanBarsF + (1.0f - u) * (oldVis - newVis), 0.0f, maxPanNew);
+            if (fabsf(newVis - vs->VisibleBarsF) > 0.002f || fabsf(newPan - vs->PanBarsF) > 0.002f) needAnim = true;
             vs->TargetVisibleBarsF = newVis;
             vs->TargetPanBarsF = newPan;
             vs->PanVelocityF = 0.0f;
         };
 
-        // Wheel zoom & precision horizontal trackpad scroll
-        UI::ConsumeScrollEvents(canvas.ID, UI::ScrollAxes::Both,
-                                [&](const UI::Event& evt, UI::WheelDelta delta)
-                                {
-                                    if (awaitingLiveCandles) return;
-                                    if (evt.ScrollUnit == ::Input::ScrollUnit::Pixel && fabsf(delta.X) > fabsf(delta.Y) * 1.15f)
-                                    {
-                                        const f32 stepX = (f32)Internal::MaxI32(1, plotW) / Internal::MaxF32(1.0f, vs->VisibleBarsF);
-                                        const f32 maxPan = Internal::MaxF32(0.0f, (f32)totalBars - vs->TargetVisibleBarsF);
-                                        vs->TargetPanBarsF =
-                                            Internal::ClampF32(vs->TargetPanBarsF + delta.X / Internal::MaxF32(1.0f, stepX), 0.0f, maxPan);
-                                        vs->PanVelocityF = 0.0f;
-                                        return;
-                                    }
-
-                                    f32 steps = 0.0f;
-                                    if (evt.ScrollUnit == ::Input::ScrollUnit::Line && fabsf(evt.ScrollDeltaY) > 1e-4f)
-                                        steps = Internal::ClampF32(evt.ScrollDeltaY, -8.0f, 8.0f);
-                                    else
-                                        steps = Internal::ClampF32(delta.Y / 45.0f, -8.0f, 8.0f);
-
-                                    if (fabsf(steps) > 1e-4f) applyAnchoredZoom(expf(-steps * 0.095f), evt.Position.X);
-                                });
-
-        // Trackpad pinch zoom (EventKind::Magnify) anchored at cursor
+        // IMPORTANT: Consume Magnify & Scroll events BEFORE ResultFromElement(&canvas) (which consumes EventKind::Scroll on Overflow::Scroll)
         for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
         {
             if (evt->Kind != UI::EventKind::Magnify || evt->TargetID != canvas.ID) continue;
-            if (!awaitingLiveCandles)
+            if (!awaitingLiveCandles && !vs->Draft.Active)
             {
                 const f32 mag = Internal::ClampF32(evt->MagnifyDelta, -1.2f, 1.2f);
                 if (fabsf(mag) > 1e-4f) applyAnchoredZoom(expf(-mag * 1.35f), evt->Position.X);
@@ -308,9 +278,55 @@ namespace Trade::Charts
             UI::ConsumeEvent(evt);
         }
 
+        UI::ConsumeScrollEvents(canvas.ID, UI::ScrollAxes::Both,
+                                [&](const UI::Event& evt, UI::WheelDelta delta)
+                                {
+                                    if (awaitingLiveCandles) return;
+                                    if (vs->Draft.Active)
+                                    {
+                                        if (eng->Mode == TradingMode::Sim &&
+                                            Internal::HandleCanvasDraftWheelEvent(eng, vs, instIdx, spec, plotTop, priceH, evt, delta))
+                                        {
+                                            needAnim = true;
+                                        }
+                                        return;
+                                    }
+                                    if (evt.ScrollUnit == ::Input::ScrollUnit::Pixel && fabsf(delta.X) > fabsf(delta.Y) * 1.15f)
+                                    {
+                                        const f32 stepX = innerW / Internal::MaxF32(1.0f, vs->VisibleBarsF);
+                                        const f32 maxPan = Internal::MaxF32(0.0f, (f32)totalBars - vs->TargetVisibleBarsF);
+                                        const f32 nextPan =
+                                            Internal::ClampF32(vs->TargetPanBarsF + delta.X / Internal::MaxF32(1.0f, stepX), 0.0f, maxPan);
+                                        if (fabsf(nextPan - vs->PanBarsF) > 0.002f) needAnim = true;
+                                        vs->TargetPanBarsF = nextPan;
+                                        vs->PanVelocityF = 0.0f;
+                                        return;
+                                    }
+
+                                    if (fabsf(delta.Y) > 1e-4f)
+                                    {
+                                        const f32 clampedDeltaY = Internal::ClampF32(delta.Y, -480.0f, 480.0f);
+                                        applyAnchoredZoom(powf(2.0f, clampedDeltaY / 240.0f), evt.Position.X);
+                                    }
+                                });
+
+        const UI::ElementResult canvasRes = UI::ResultFromElement(&canvas);
+        rt.CanvasMouseOver = canvasRes.MouseOver();
+
+        Internal::HandleCanvasOrderLineInput(eng, vs, instIdx, spec, canvas, canvasRes, mouse, plotLeft, plotTop, plotW, priceH);
+
+        if (!awaitingLiveCandles && !rt.SuppressPanUntilRelease && rt.LineDrag.Kind == Internal::LineDragKind::None &&
+            !vs->RulerModeActive && !rt.Ruler.Dragging && rt.Splitters.DragIdx < 0 &&
+            canvasRes.MouseDoubleClicked(::Input::PointerButton::Left))
+        {
+            if (vs->PanBarsF > 0.002f) needAnim = true;
+            vs->TargetPanBarsF = 0.0f;
+            vs->PanVelocityF = 0.0f;
+        }
+
         const f32 dt = Internal::SampleFrameDt();
         const bool reduced = Internal::IsMotionReduced();
-        const f32 stepXForDrag = (f32)Internal::MaxI32(1, plotW) / Internal::MaxF32(1.0f, vs->VisibleBarsF);
+        const f32 stepXForDrag = innerW / Internal::MaxF32(1.0f, vs->VisibleBarsF);
 
         // 1:1 Drag panning across historical bars (suppressed while dragging price line, ruler, or subpane splitter)
         const UI::DragState drag = UI::GetDragState(canvas.ID);
@@ -344,8 +360,6 @@ namespace Trade::Charts
             vs->WasDragging = false;
             if (!allowHorizDrag || reduced || fabsf(vs->PanVelocityF) < 7.0f) vs->PanVelocityF = 0.0f;
         }
-
-        bool needAnim = false;
 
         vs->TargetVisibleBarsF = Internal::ClampF32(vs->TargetVisibleBarsF, minVisF, maxVisF);
         const f32 maxPanTarget = Internal::MaxF32(0.0f, (f32)totalBars - vs->TargetVisibleBarsF);
@@ -382,8 +396,8 @@ namespace Trade::Charts
         }
 
         bool zoomPanGliding = false;
-        Internal::DampF32(vs->VisibleBarsF, vs->TargetVisibleBarsF, 20.0f, dt, 0.004f, reduced, zoomPanGliding);
-        Internal::DampF32(vs->PanBarsF, vs->TargetPanBarsF, 20.0f, dt, 0.004f, reduced, zoomPanGliding);
+        Internal::DampF32(vs->VisibleBarsF, vs->TargetVisibleBarsF, 26.0f, dt, 0.002f, reduced, zoomPanGliding);
+        Internal::DampF32(vs->PanBarsF, vs->TargetPanBarsF, 26.0f, dt, 0.002f, reduced, zoomPanGliding);
         if (zoomPanGliding) needAnim = true;
         rt.HorizMoving = activeDrag || zoomPanGliding || (fabsf(vs->PanVelocityF) > 0.0f);
 

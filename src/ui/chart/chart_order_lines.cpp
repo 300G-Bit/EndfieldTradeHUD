@@ -432,7 +432,7 @@ namespace Trade::Charts::Internal
                 const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, dY, Endfield::Tokens::Yellow, yellowLine, dLbl, refFont,
                                                            lineDrag.Kind == LineDragKind::DraftEntry, tracker,
                                                            InlineBtnAction::DismissDraft, 0, draftTpChip, draftSlChip);
-                if (isLimit) RegisterDraggableLineHit(LineDragKind::DraftEntry, 0, entryPx, dY, tagR);
+                RegisterDraggableLineHit(LineDragKind::DraftEntry, 0, entryPx, dY, tagR);
             }
         }
 
@@ -475,12 +475,13 @@ namespace Trade::Charts::Internal
         if (vs->Draft.Active)
         {
             const bool allowDraftTpSl = !(spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
-            auto drawDraftAxisPill = [&](f64 px, Color bgCol, Color fgCol, Color ringCol)
+            auto drawDraftAxisPill = [&](LineDragKind dragKind, f64 px, Color bgCol, Color fgCol, Color ringCol)
             {
                 if (px <= 0.0 || px < f.MinPx || px > f.MaxPx) return;
                 const i32 py = ClampI32((i32)roundf(PriceToY(f, px)), f.PricePlot.Top + 9, f.PricePlot.Bottom - 9);
-                if (f.HasHoverPriceBadge && vs->CrosshairAlpha > 0.6f && abs(f.HoverBadgeY - py) < 18) return;
                 const Rect32 pR = {f.PricePlot.Right + 2, py - 8, f.Box.Right - 3, py + 8};
+                RegisterDraggableLineHit(dragKind, 0, px, py, pR);
+                if (f.HasHoverPriceBadge && vs->CrosshairAlpha > 0.6f && abs(f.HoverBadgeY - py) < 18) return;
                 Renderer::FillRect(pR, bgCol);
                 if (ringCol.A > 0) Renderer::DrawRect(pR, ringCol, 1);
                 SChar pTxt[32];
@@ -491,13 +492,13 @@ namespace Trade::Charts::Internal
 
             if (allowDraftTpSl)
             {
-                drawDraftAxisPill(vs->Draft.TpPrice, f.Dark ? Color(0x2EEA8B) : Endfield::Tokens::GreenInkLight,
+                drawDraftAxisPill(LineDragKind::DraftTp, vs->Draft.TpPrice, f.Dark ? Color(0x2EEA8B) : Endfield::Tokens::GreenInkLight,
                                   f.Dark ? Endfield::Tokens::NearBlack : Color(0xFFFFFF), Color(0, 0, 0, 0));
-                drawDraftAxisPill(vs->Draft.SlPrice, f.Dark ? Color(0xFF4D4F) : Endfield::Tokens::RedInkLight, Color(0xFFFFFF),
-                                  Color(0, 0, 0, 0));
+                drawDraftAxisPill(LineDragKind::DraftSl, vs->Draft.SlPrice, f.Dark ? Color(0xFF4D4F) : Endfield::Tokens::RedInkLight,
+                                  Color(0xFFFFFF), Color(0, 0, 0, 0));
             }
             const f64 draftAxisPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
-            drawDraftAxisPill(draftAxisPx, Endfield::Tokens::CounterBg, Endfield::Tokens::Yellow,
+            drawDraftAxisPill(LineDragKind::DraftEntry, draftAxisPx, Endfield::Tokens::CounterBg, Endfield::Tokens::Yellow,
                               f.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack);
         }
     }
@@ -523,8 +524,8 @@ namespace Trade::Charts::Internal
                 }
             }
 
-            // 2. Horizontal price-rule +-7px hit test in reverse painter order (topmost drawn rule wins ties)
-            i32 bestDist = 8;
+            // 2. Horizontal price-rule +-11px hit test in reverse painter order (topmost drawn rule wins ties)
+            i32 bestDist = 12;
             i32 bestIdx = -1;
             for (i32 i = (i32)lineHits.Count - 1; i >= 0; i--)
             {
@@ -557,7 +558,7 @@ namespace Trade::Charts::Internal
             return (i32)roundf((f32)plotTop + (f32)priceH * (1.0f - (f32)norm));
         };
 
-        i32 bestDist = 8;
+        i32 bestDist = 12;
         LineDragKind bestKind = LineDragKind::None;
         u64 bestId = 0;
         f64 bestPx = 0.0;
@@ -579,7 +580,8 @@ namespace Trade::Charts::Internal
         if (vs->Draft.Active)
         {
             const bool allowDraftTpSl = !(spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
-            if (vs->Draft.Type == OrderType::Limit) consider(LineDragKind::DraftEntry, 0, vs->Draft.Price);
+            const f64 draftEntryPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
+            consider(LineDragKind::DraftEntry, 0, draftEntryPx);
             if (allowDraftTpSl)
             {
                 consider(LineDragKind::DraftSl, 0, vs->Draft.SlPrice);

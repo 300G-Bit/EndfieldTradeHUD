@@ -9,6 +9,8 @@ namespace Trade::Charts::Internal
 {
     inline constexpr f32 kMinVisibleBarsF = 16.0f;
     inline constexpr f32 kMaxVisibleBarsF = 640.0f;
+    inline constexpr f32 kPlotInnerPadLeft = 6.0f;
+    inline constexpr f32 kPlotInnerPadRight = 8.0f;
     inline constexpr u32 kMaxInlineButtons = 64;
     inline constexpr u32 kMaxDraggableLines = 64;
 
@@ -149,8 +151,12 @@ namespace Trade::Charts::Internal
         i32 PlotW;
         i32 PriceH;
 
+        f32 BarOriginX;
+        f32 InnerW;
         f32 StartF;
         f32 StepX;
+        u32 WholeStart;
+        u32 WholeEnd;
         u32 VisStart;
         u32 VisEnd;
         u32 DrawStart;
@@ -243,6 +249,7 @@ namespace Trade::Charts::Internal
         EngineState* RenderEng = nullptr;
         ViewState* RenderVs = nullptr;
         u32 SyncedCandleResetRev = 0;
+        f32 DraftWheelResiduePx = 0.0f;
         bool CanvasMouseOver = false;
         bool HorizMoving = false;
         bool SuppressPanUntilRelease = false;
@@ -325,6 +332,27 @@ namespace Trade::Charts::Internal
     inline bool IsMotionReduced()
     {
         return UI::GetEnvironment().ReducedMotion || UI::Settings::IsMotionReduced();
+    }
+
+    inline f32 PlotInnerWidth(i32 plotW)
+    {
+        return MaxF32(32.0f, (f32)plotW - kPlotInnerPadLeft - kPlotInnerPadRight);
+    }
+
+    inline f32 PlotBarOriginX(i32 plotLeft)
+    {
+        return (f32)plotLeft + kPlotInnerPadLeft;
+    }
+
+    inline f32 BarIndexToCenterX(f32 barOriginX, f32 startF, f32 stepX, u32 barIdx, bool subpixel)
+    {
+        const f32 rawX = barOriginX + (((f32)barIdx + 0.5f) - startF) * stepX;
+        return subpixel ? rawX : (floorf(rawX) + 0.5f);
+    }
+
+    inline bool IsBarGlyphIntact(f32 cx, f32 halfW, i32 plotLeft, i32 plotRight)
+    {
+        return (cx - halfW >= (f32)plotLeft + 1.0f) && (cx + halfW <= (f32)plotRight - 1.0f);
     }
 
     inline f32 PriceToY(const ChartPlotFrame& f, f64 px)
@@ -421,8 +449,10 @@ namespace Trade::Charts::Internal
     void DrawTacticalPriceRuler(const ChartPlotFrame& f);
     f64 BuildOrderBookDepthView(const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook, bool useChinese);
 
-    // Order-line & inline-chip pointer input handling (chart_interaction.cpp)
+    // Order-line, draft-wheel & inline-chip pointer input handling (chart_interaction.cpp)
     UI::Cursor ResolveCanvasCursor(const EngineState* eng, const ViewState* vs, u32 instIdx, Point32 mouse);
+    bool HandleCanvasDraftWheelEvent(const EngineState* eng, ViewState* vs, u32 instIdx, const InstrumentSpec& spec, i32 plotTop,
+                                     i32 priceH, const UI::Event& evt, UI::WheelDelta delta);
     void HandleCanvasOrderLineInput(EngineState* eng, ViewState* vs, u32 instIdx, const InstrumentSpec& spec, const UI::Element& canvas,
                                     const UI::ElementResult& canvasRes, Point32 mouse, i32 plotLeft, i32 plotTop, i32 plotW, i32 priceH);
 

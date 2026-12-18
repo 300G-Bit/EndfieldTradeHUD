@@ -260,6 +260,7 @@ namespace Trade::Charts::Internal
             SArena* Scratch;
             Rect32 Plot;
             i32 PriceH;
+            f32 BarOriginX;
             f32 StartF;
             f32 StepX;
             f64 MinPx;
@@ -289,8 +290,7 @@ namespace Trade::Charts::Internal
 
         inline f32 MapBarCenterX(const SeriesRenderCtx& ctx, u32 barIdx)
         {
-            const f32 rawX = (f32)ctx.Plot.Left + (((f32)barIdx + 0.5f) - ctx.StartF) * ctx.StepX;
-            return ctx.SubpixelGlide ? rawX : (floorf(rawX) + 0.5f);
+            return BarIndexToCenterX(ctx.BarOriginX, ctx.StartF, ctx.StepX, barIdx, ctx.SubpixelGlide);
         }
 
         void DrawPriceSeriesForMode(ChartMode mode, const SeriesRenderCtx& ctx)
@@ -311,6 +311,7 @@ namespace Trade::Charts::Internal
                 for (u32 i = ctx.DrawStart; i < ctx.DrawEnd; i++)
                 {
                     const f32 cx = MapBarCenterX(ctx, i);
+                    if (!IsBarGlyphIntact(cx, bodyHalfW, ctx.Plot.Left, ctx.Plot.Right)) continue;
                     const f64 o = useHa ? ctx.HaOpen[i] : ctx.Bars[i].Open;
                     const f64 h = useHa ? ctx.HaHigh[i] : ctx.Bars[i].High;
                     const f64 l = useHa ? ctx.HaLow[i] : ctx.Bars[i].Low;
@@ -354,6 +355,7 @@ namespace Trade::Charts::Internal
                 for (u32 i = ctx.DrawStart; i < ctx.DrawEnd; i++)
                 {
                     const f32 cx = MapBarCenterX(ctx, i);
+                    if (!IsBarGlyphIntact(cx, bodyHalfW + 0.65f, ctx.Plot.Left, ctx.Plot.Right)) continue;
                     const CandleBar& b = ctx.Bars[i];
                     const bool bull = (b.Close >= b.Open);
 
@@ -403,6 +405,7 @@ namespace Trade::Charts::Internal
                 for (u32 i = ctx.DrawStart; i < ctx.DrawEnd; i++)
                 {
                     const f32 cx = MapBarCenterX(ctx, i);
+                    if (!IsBarGlyphIntact(cx, tickW + 0.75f, ctx.Plot.Left, ctx.Plot.Right)) continue;
                     const CandleBar& b = ctx.Bars[i];
                     const bool bull = (b.Close >= b.Open);
                     const f32 yHigh = MapPriceToY(ctx, b.High);
@@ -430,7 +433,7 @@ namespace Trade::Charts::Internal
             for (u32 k = 0; k < count; k++)
             {
                 const u32 idx = ctx.DrawStart + k;
-                xs[k] = (f32)ctx.Plot.Left + (((f32)idx + 0.5f) - ctx.StartF) * ctx.StepX;
+                xs[k] = ctx.BarOriginX + (((f32)idx + 0.5f) - ctx.StartF) * ctx.StepX;
                 ys[k] = MapPriceToY(ctx, ctx.Bars[idx].Close);
                 if (ys[k] < minCurveY) minCurveY = ys[k];
                 if (ys[k] > maxCurveY) maxCurveY = ys[k];
@@ -521,6 +524,7 @@ namespace Trade::Charts::Internal
             .Scratch = f.Scratch,
             .Plot = f.PricePlot,
             .PriceH = f.PriceH,
+            .BarOriginX = f.BarOriginX,
             .StartF = f.StartF,
             .StepX = f.StepX,
             .MinPx = f.MinPx,

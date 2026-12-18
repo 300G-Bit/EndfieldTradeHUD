@@ -351,12 +351,12 @@ namespace Trade::Charts::Internal
 
         const Renderer::FontSpec tsSpec = TabularFont(Endfield::MonoFontFamily(), 9);
         const u32 barIntervalIdx = f.Eng->SelectedBarIndex;
-        const u32 firstTickBar = (f.VisStart / stride) * stride;
+        const u32 firstTickBar = (f.DrawStart / stride) * stride;
         i32 lastLabelRight = f.TimeGutter.Left - 20;
 
-        for (u32 b = firstTickBar; b < f.VisEnd; b += stride)
+        for (u32 b = firstTickBar; b < f.DrawEnd; b += stride)
         {
-            const f32 rawX = (f32)f.FullPlot.Left + (((f32)b + 0.5f) - f.StartF) * f.StepX;
+            const f32 rawX = f.BarOriginX + (((f32)b + 0.5f) - f.StartF) * f.StepX;
             const i32 gx = (i32)roundf(rawX);
             if (gx <= f.FullPlot.Left + 1 || gx >= f.FullPlot.Right - 1) continue;
 
@@ -500,8 +500,10 @@ namespace Trade::Charts::Internal
             u8& stk = isBuy ? buyStack[localIdx] : sellStack[localIdx];
             if (stk >= 4u) continue;
 
-            const f32 rawX = (f32)f.PricePlot.Left + (((f32)barIdx + 0.5f) - f.StartF) * f.StepX;
-            const f32 cx = f.SubpixelHoriz ? rawX : (floorf(rawX) + 0.5f);
+            const f32 hw = 4.4f;
+            const f32 hh = 5.8f;
+            const f32 cx = BarIndexToCenterX(f.BarOriginX, f.StartF, f.StepX, barIdx, f.SubpixelHoriz);
+            if (!IsBarGlyphIntact(cx, hw + 0.5f, f.PricePlot.Left, f.PricePlot.Right)) continue;
             const f64 fillPx = ord.FilledPrice > 0.0 ? ord.FilledPrice : ord.Price;
             const f32 yFill = ClampF32(PriceToY(f, fillPx), (f32)f.PricePlot.Top + 4.0f, (f32)f.PricePlot.Bottom - 4.0f);
             const Color col = isBuy ? f.BullCol : f.BearCol;
@@ -509,8 +511,6 @@ namespace Trade::Charts::Internal
             // Exact fill price execution pip
             Renderer::FillEllipse(cx, yFill, 1.8f, 1.8f, col);
 
-            const f32 hw = 4.4f;
-            const f32 hh = 5.8f;
             Renderer::PathBuilder tri(UI::GetArena(), 5);
             if (isBuy)
             {
@@ -583,8 +583,8 @@ namespace Trade::Charts::Internal
         const RulerState& rul = RuntimeState().Ruler;
         if (!rul.HasBox || rul.InstIdx != f.InstIdx || rul.BarIdx != f.Eng->SelectedBarIndex) return;
 
-        const f32 xA = (f32)f.PricePlot.Left + (((f32)rul.StartBar + 0.5f) - f.StartF) * f.StepX;
-        const f32 xB = (f32)f.PricePlot.Left + (((f32)rul.EndBar + 0.5f) - f.StartF) * f.StepX;
+        const f32 xA = f.BarOriginX + (((f32)rul.StartBar + 0.5f) - f.StartF) * f.StepX;
+        const f32 xB = f.BarOriginX + (((f32)rul.EndBar + 0.5f) - f.StartF) * f.StepX;
         const f32 yA = PriceToY(f, rul.StartPx);
         const f32 yB = PriceToY(f, rul.EndPx);
 
