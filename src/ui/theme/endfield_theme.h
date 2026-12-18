@@ -108,8 +108,8 @@ namespace Endfield
     const UI::Theme::Definition& DarkThemeDefinition();
     const UI::Theme::Definition& LightThemeDefinition();
 
-    // Registers HarmonyOS Sans & Noto Sans SC from D:\github\EndfieldHUD\Resources\Fonts if available
-    void RegisterFonts(SArena* permanentArena);
+    // Registers HarmonyOS Sans & Noto Sans SC from <exeDir>/assets/fonts or CWD assets/fonts if available
+    void RegisterFonts(SArena* permanentArena, const SChar* exeDir = nullptr);
     // Idempotently aligns default built-in control typography with active language (Noto Sans SC for ZhCN, HarmonyOS Sans for EnUS)
     void SetLanguageTypography(bool useChinese);
     bool HasCjk(const SChar* text);

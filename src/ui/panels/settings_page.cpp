@@ -629,10 +629,21 @@ namespace Trade::Panels
 
                 UI::MakeElement(S("nav_sp"), UI::ElementOptions{}.FlexGrow(1).MinHeight(UI::SizePixels(8)));
 
+                SChar verTag[64];
+                SStr_Format(verTag, Trade::IsZh(lang) ? S("版本 %s · 本地模拟只读") : S("VER %s · SIM-ONLY"), AppVersionTag);
+                UI::Text(S("settings_ver_tag"), FrameText(verTag),
+                         UI::TextOptions{}
+                             .Width(UI::SizeFill())
+                             .Margin(UI::Margin(6, 0, 0, 10))
+                             .FontSize(9)
+                             .FontFamily(Endfield::FontForText(verTag, true))
+                             .FontColor(Endfield::SteelText())
+                             .TextWrap(UI::TextWrap::Wrap));
+
                 const SChar* safetyTag = S("SIM-ONLY // READ-ONLY OKX");
                 UI::Text(S("safety_tag"), FrameText(safetyTag),
                          UI::TextOptions{}
-                             .Margin(UI::Margin(6, 0, 0, 10))
+                             .Margin(UI::Margin(2, 0, 0, 10))
                              .FontSize(9)
                              .FontFamily(Endfield::MonoFontFamily())
                              .FontColor(Endfield::SteelText())

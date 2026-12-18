@@ -1,6 +1,8 @@
-# Build outputs
+# Build & release packaging outputs
 build/
 out/
+dist/
+release/
 *.obj
 *.o
 *.ilk
@@ -9,6 +11,10 @@ out/
 *.exp
 *.dll
 *.exe
+
+# Bundled font binaries (shipped in GitHub Release .zip archives, excluded from Git)
+assets/fonts/*.ttf
+assets/fonts/*.otf
 
 # IDE & local editor state
 .vs/

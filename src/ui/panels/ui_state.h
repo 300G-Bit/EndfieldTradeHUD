@@ -6,6 +6,8 @@
 
 namespace Trade::Panels
 {
+    inline constexpr const SChar* AppVersionTag = S("v0.1.0");
+
     struct AppState
     {
         Trade::EngineState Engine;

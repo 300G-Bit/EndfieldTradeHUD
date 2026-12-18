@@ -23,7 +23,9 @@ namespace App
     void Initialize(SArena* permanentArena, SArena* frameArena, const SChar* appDataDirectory)
     {
         (void)frameArena;
-        Endfield::RegisterFonts(permanentArena);
+        SChar exeDir[FileSystem::MaxPathLength] = {};
+        Trade::Bridge::GetExecutableDirectory(exeDir, FileSystem::MaxPathLength);
+        Endfield::RegisterFonts(permanentArena, exeDir);
 
         g = SArena_Push<Trade::Panels::AppState>(permanentArena);
         Trade::InitializeEngine(&g->Engine, appDataDirectory);

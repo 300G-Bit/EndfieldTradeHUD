@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(EndfieldTradeHUD LANGUAGES CXX)
+project(EndfieldTradeHUD VERSION 0.1.0 LANGUAGES CXX)
 
 find_package(LoopUI REQUIRED)
 
@@ -71,5 +71,6 @@ loopui_add_app(EndfieldTradeHUD
 target_include_directories(EndfieldTradeHUD PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 if(WIN32)
+    target_sources(EndfieldTradeHUD PRIVATE src/version.rc)
     target_link_libraries(EndfieldTradeHUD PRIVATE bcrypt crypt32 shell32 winhttp)
 endif()

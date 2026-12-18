@@ -12,6 +12,7 @@
 #include <shellapi.h>
 #endif
 
+#include <stdint.h>
 #include <string.h>
 
 namespace Trade::Bridge::Detail
@@ -431,3 +432,47 @@ namespace Trade::Bridge::Detail
 #endif
     }
 } // namespace Trade::Bridge::Detail
+
+namespace Trade::Bridge
+{
+    bool GetExecutableDirectory(SChar* outDir, u32 cap)
+    {
+        if (!outDir || cap < 2)
+        {
+            if (outDir && cap > 0) outDir[0] = u'\0';
+            return false;
+        }
+        outDir[0] = u'\0';
+#if defined(_WIN32)
+        const DWORD len = ::GetModuleFileNameW(nullptr, (wchar_t*)outDir, (DWORD)cap);
+        if (len == 0 || len >= (DWORD)cap)
+        {
+            outDir[0] = u'\0';
+            return false;
+        }
+        outDir[len] = u'\0';
+
+        u32 slashPos = UINT32_MAX;
+        for (u32 i = (u32)len; i > 0; i--)
+        {
+            const SChar ch = outDir[i - 1];
+            if (ch == u'\\' || ch == u'/')
+            {
+                slashPos = i - 1;
+                break;
+            }
+        }
+        if (slashPos == UINT32_MAX)
+        {
+            outDir[0] = u'\0';
+            return false;
+        }
+
+        const u32 dirLen = (slashPos == 2 && outDir[1] == u':') ? 3u : (slashPos == 0 ? 1u : slashPos);
+        outDir[dirLen] = u'\0';
+        return outDir[0] != u'\0';
+#else
+        return false;
+#endif
+    }
+} // namespace Trade::Bridge

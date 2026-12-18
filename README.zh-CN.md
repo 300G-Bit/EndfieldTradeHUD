@@ -6,6 +6,16 @@
 
 ---
 
+## 下载与便携版快速上手（`v0.1.0`）
+
+- **方式一：下载免安装便携版（推荐）**
+  1. 前往 [GitHub Releases (`v0.1.0`)](https://github.com/300G-Bit/EndfieldTradeHUD/releases/tag/v0.1.0) 下载 **`EndfieldTradeHUD-v0.1.0-windows-x64.zip`**（可配合 `SHA256SUMS.txt` 校验完整性）。
+  2. 解压至任意目录（保持 `assets/fonts/` 与 `EndfieldTradeHUD.exe` 同级即可获得完整的 `HarmonyOS Sans` + `Noto Sans SC` 工业排版字体），双击运行 **`EndfieldTradeHUD.exe`**。
+  3. **运行环境要求**：Windows 10 / 11（`x64`）、支持 `Direct3D 11` + `DirectWrite` 的显卡驱动，以及 [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)。
+- **方式二：从源码构建**：需本地配置 **LoopUI** SDK（参见 `loopui.json`）、LLVM/Clang + MSVC 工具链、CMake `>= 3.25` 与 Ninja（详见下方[构建与运行](#构建与运行)）。
+
+---
+
 ## 功能说明
 
 ### 1. 本地模拟与只读隔离（`SIM-ONLY // ZERO LIVE WRITE`）
@@ -50,13 +60,16 @@
 | 路径 | 职责说明 |
 | :--- | :--- |
 | `src/app.cpp` | 应用生命周期编排器（`Configure` / `Initialize` / `Begin` / `Build` / `End` / `Shutdown`） |
+| `src/version.rc` | Windows 可执行文件 `VS_VERSION_INFO` 版本资源（`v0.1.0`） |
 | `src/core/` | 核心 POD 类型与格式化工具（`trade_types.h`）及中英双语词典（`i18n.{h,cpp}`、`i18n_zh.cpp`、`i18n_en.cpp`、`i18n_format.cpp`） |
 | `src/engine/` | 本地双轨模拟引擎：账本估值与资金费率结算（`paper_ledger.cpp`）、盘口撮合与 TP/SL（`paper_matching.cpp`）、合约规格与风控校验（`paper_risk.cpp`）、技术指标与种子数据（`paper_technicals.cpp`）、JSON 持久化（`paper_storage.cpp`）与主入口（`paper_engine.{h,cpp}`） |
 | `src/services/okx/` | OKX 只读桥接：Win32 DPAPI + BCrypt 只读 API Key 客户端（`okx_api_win32.cpp`）、Win32 Job Object CLI / OAuth 执行器（`okx_cli_proc_win32.cpp`、`okx_cli_win32.cpp`）、WinHTTP WebSocket 行情（`okx_ws_win32.cpp`）、公开 REST 行情与历史分页（`okx_rest_market.cpp`、`okx_rest_candles.cpp`）、行情与账户费率 JSON 解析（`okx_parser.cpp`、`okx_parser_account.cpp`）与协调层（`okx_bridge.{h,cpp}`） |
-| `src/ui/theme/` | 墨黑/纸白主题定义（`theme_definitions.cpp`）、切角与卡片几何绘制（`theme_geometry.cpp`）与自定义控件（`theme_widgets.cpp`） |
+| `src/ui/theme/` | 墨黑/纸白主题定义与便携相对路径字体加载（`theme_definitions.cpp`）、切角与卡片几何绘制（`theme_geometry.cpp`）与自定义控件（`theme_widgets.cpp`） |
 | `src/ui/chart/` | K 线画布与战术图层（`chart_canvas.{h,cpp}`、`chart_series.cpp`、`chart_indicators.cpp`、`chart_subpanes.cpp`、`chart_order_lines.cpp`、`chart_render.cpp`、`chart_tactical.cpp`、`chart_interaction.cpp`）、净值迷你图（`equity_sparkline.cpp`）与 `[盘口 \| 深度 \| 逐笔]` 三态面板（`orderbook_panel.cpp`） |
 | `src/ui/panels/` | 各工作区面板、全局命令面板、Blotter v2 盈亏分析与全页设置视图（`ui_state.h`、`app_bar.cpp`、`command_palette.cpp`、`kpi_strip.cpp`、`watchlist_panel.cpp`、`chart_stage.cpp`、`chart_order_card.cpp`、`blotter_panel.cpp`、`blotter_analytics.cpp`、`order_ticket.cpp`、`settings_page.cpp`、`settings_okx.cpp`、`overlays.cpp`、`panel_helpers.cpp`） |
+| `scripts/package_release.ps1` | Release 独立构建、`VersionInfo` 与无测试桩校验、完整字体便携版 `.zip` 打包及 `SHA256SUMS.txt` 生成脚本 |
 | `tests/app.test` | LoopUI 自动化回归测试脚本 |
+| `CHANGELOG.md` / `LICENSE` | 版本更新日志（`v0.1.0`）与 MIT 开源许可证及模拟盘只读/非官方致敬免责声明 |
 
 ---
 
@@ -75,9 +88,19 @@ loopui test
 # 手动构建独立 Release 可执行文件（构建前先停止运行中的测试实例）：
 loopui stop
 loopui build --config Release
+
+# 一键构建并打包便携版 Release .zip 与 SHA256SUMS.txt 至 dist/：
+powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1
 ```
 
 ### 可选配置（OKX 只读账户连接）
 
 - **方式一（推荐，永不过期）**：打开应用内「设置 → OKX 账户」，选择「只读 API Key」，填入仅勾选「读取」权限的 OKX API Key、Secret Key 与 Passphrase 并加密保存。
 - **方式二（CLI 浏览器登录）**：在「设置 → OKX 账户」切换至「CLI 浏览器登录」，点击「发起浏览器一键登录」并在浏览器中确认设备码后验证同步。
+
+---
+
+## 开源许可与免责声明
+
+- 本项目基于 **[MIT License](./LICENSE)**（`Copyright (c) 2026 300G-Bit`）开源；便携发行包 `assets/fonts/` 中随附的 `HarmonyOS Sans` 与 `Noto Sans SC` 字体适用各自随包附带的字体许可证。
+- **仅限本地模拟与非官方声明**：本软件严格为本地模拟交易（`SIM-ONLY // ZERO LIVE WRITE`）与只读行情可视化终端，不含任何实盘交易或资金划转功能，不构成任何投资或交易建议；界面视觉为受《明日方舟：终末地》启发的独立非官方工程致敬设计，与鹰角网络（Hypergryph）、Gryphline 及 OKX 无任何官方关联。

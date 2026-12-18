@@ -30,6 +30,7 @@ namespace Trade::Bridge
     // In-app OKX CLI OAuth browser device-flow initiation (`okx auth login --manual --site <site>`)
     void StartOkxOAuthLogin(EngineState* eng, OkxSite site);
     void OpenUrlInBrowser(const SChar* url);
+    bool GetExecutableDirectory(SChar* outDir, u32 cap);
 
     bool IsWebSocketConnected();
     bool IsOkxSyncInFlight();

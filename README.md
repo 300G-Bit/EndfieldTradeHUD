@@ -4,6 +4,14 @@
 
 A Windows desktop paper-trading terminal for OKX market data built with C++20 and **LoopUI** (`Direct3D 11` + `DirectWrite`). It runs in Simplified Chinese (`简体中文`) by default, with runtime switching between Chinese / English (`中 / EN`) and Ink (`墨黑`) / Paper (`纸白`) themes.
 
+## Download & Portable Quickstart (`v0.1.0`)
+
+- **Option 1 — Prebuilt Portable Archive (Recommended)**:
+  1. Download **`EndfieldTradeHUD-v0.1.0-windows-x64.zip`** (and verify against `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/300G-Bit/EndfieldTradeHUD/releases/tag/v0.1.0).
+  2. Extract the archive to any folder (keeping `assets/fonts/` next to `EndfieldTradeHUD.exe` for full authored `HarmonyOS Sans` + `Noto Sans SC` typography) and launch **`EndfieldTradeHUD.exe`**.
+  3. **System Requirements**: Windows 10 / 11 (`x64`), Direct3D 11 + DirectWrite GPU support, and [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
+- **Option 2 — Build From Source**: Requires a local **LoopUI** SDK installation (configured via `loopui.json`), LLVM/Clang + MSVC toolchain, CMake `>= 3.25`, and Ninja (see [Build & Run](#build--run)).
+
 ## Features
 
 - **Local-Only Simulation (`SIM-ONLY // ZERO LIVE WRITE`)**
@@ -33,13 +41,16 @@ Source files follow a four-layer downward dependency order (`app.cpp -> ui/ -> s
 | Path | Responsibility |
 | :--- | :--- |
 | `src/app.cpp` | LoopUI lifecycle entrypoints (`Configure` / `Initialize` / `Begin` / `Build` / `End` / `Shutdown`) |
+| `src/version.rc` | Win32 `VS_VERSION_INFO` executable version metadata (`v0.1.0`) |
 | `src/core/` | POD types & formatters (`trade_types.h`) and bilingual string tables (`i18n.{h,cpp}`, `i18n_en.cpp`, `i18n_zh.cpp`, `i18n_format.cpp`) |
 | `src/engine/` | Local paper-trading engine (`paper_engine.{h,cpp}`, `paper_ledger.cpp`, `paper_matching.cpp`, `paper_risk.cpp`, `paper_technicals.cpp`, `paper_storage.cpp`) |
 | `src/services/okx/` | Read-only OKX bridge: Win32 DPAPI + BCrypt API Key client (`okx_api_win32.cpp`), Win32 Job Object CLI/OAuth runner (`okx_cli_proc_win32.cpp`, `okx_cli_win32.cpp`), WinHTTP WebSocket client (`okx_ws_win32.cpp`), public REST clients (`okx_rest_market.cpp`, `okx_rest_candles.cpp`), JSON market & account parsers (`okx_parser.cpp`, `okx_parser_account.cpp`), and coordinator (`okx_bridge.{h,cpp}`) |
-| `src/ui/theme/` | Ink/Paper theme definitions (`theme_definitions.cpp`), chamfer/card geometry (`theme_geometry.cpp`), and custom widgets (`theme_widgets.cpp`) |
+| `src/ui/theme/` | Ink/Paper theme definitions & portable font loader (`theme_definitions.cpp`), chamfer/card geometry (`theme_geometry.cpp`), and custom widgets (`theme_widgets.cpp`) |
 | `src/ui/chart/` | K-line canvas & tactical overlays (`chart_canvas.{h,cpp}`, `chart_series.cpp`, `chart_indicators.cpp`, `chart_subpanes.cpp`, `chart_order_lines.cpp`, `chart_render.cpp`, `chart_tactical.cpp`, `chart_interaction.cpp`), equity sparkline (`equity_sparkline.cpp`), and tri-mode `[BOOK | DEPTH | TRADES]` panel (`orderbook_panel.cpp`) |
 | `src/ui/panels/` | UI panels, Command Palette, Blotter v2 analytics & full-page Settings (`ui_state.h`, `app_bar.cpp`, `command_palette.cpp`, `kpi_strip.cpp`, `watchlist_panel.cpp`, `chart_stage.cpp`, `chart_order_card.cpp`, `blotter_panel.cpp`, `blotter_analytics.cpp`, `order_ticket.cpp`, `settings_page.cpp`, `settings_okx.cpp`, `overlays.cpp`, `panel_helpers.cpp`) |
+| `scripts/package_release.ps1` | Standalone Release builder, `VersionInfo` & no-harness verifier, full-typography `.zip` packager, and `SHA256SUMS.txt` generator |
 | `tests/app.test` | LoopUI automated regression test script |
+| `CHANGELOG.md` / `LICENSE` | Release history (`v0.1.0`) and MIT License + `SIM-ONLY` / unofficial tribute disclaimers |
 
 ## Build & Run
 
@@ -56,4 +67,12 @@ loopui test
 # Manually rebuild standalone Release executable:
 loopui stop
 loopui build --config Release
+
+# Build & package portable Release .zip + SHA256SUMS.txt into dist/:
+powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1
 ```
+
+## License & Disclaimer
+
+- Released under the **[MIT License](./LICENSE)** (`Copyright (c) 2026 300G-Bit`). Bundled fonts in release archives (`HarmonyOS Sans`, `Noto Sans SC`) are governed by their respective licenses inside `assets/fonts/`.
+- **Simulation-Only & Non-Affiliation**: This software is strictly a local paper-trading simulator and read-only market visualization terminal (`SIM-ONLY // ZERO LIVE WRITE`), does not constitute financial or investment advice, and is an independent unofficial visual tribute not affiliated with Hypergryph, Gryphline, or OKX.
