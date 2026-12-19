@@ -5,6 +5,11 @@ All notable changes to **EndfieldTradeHUD** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Native Window Placement Persistence (`src/services/window_placement_win32.cpp`, `src/engine/paper_storage.cpp`)**: Automatically persists and restores desktop window position (`x`, `y`), dimensions (`width`, `height`), and maximized state (`maximized` + normal restore bounds) across launches, with multi-monitor / unplugged-display clamping and custom `AppBar` reachability guards at 0% idle CPU.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

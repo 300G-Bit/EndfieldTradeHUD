@@ -306,12 +306,24 @@ namespace Trade
         SArenaTemp scratch = SArena_BeginScratch();
         SArena* a = scratch.Arena;
 
-        Json::Value root = Json::MakeObject(a, 10);
+        Json::Value root = Json::MakeObject(a, 11);
         Json::ObjectSet(a, &root, S("mode"), Json::MakeNumber((f64)(u8)eng->Mode));
         Json::ObjectSet(a, &root, S("selectedInstrument"), Json::MakeNumber((f64)eng->SelectedInstrument));
         Json::ObjectSet(a, &root, S("selectedInstId"), Json::MakeString(a, ActiveInstrument(eng).InstId));
         Json::ObjectSet(a, &root, S("selectedBarIndex"), Json::MakeNumber((f64)(eng->SelectedBarIndex < 6 ? eng->SelectedBarIndex : 2)));
         Json::ObjectSet(a, &root, S("lang"), Json::MakeNumber((f64)(u8)eng->Language));
+
+        const WindowPlacementState& wp = eng->Prefs.Window;
+        if (wp.HasSaved && wp.Width >= 640 && wp.Height >= 480 && wp.X > -30000 && wp.Y > -30000)
+        {
+            Json::Value jwin = Json::MakeObject(a, 5);
+            Json::ObjectSet(a, &jwin, S("x"), Json::MakeNumber((f64)wp.X));
+            Json::ObjectSet(a, &jwin, S("y"), Json::MakeNumber((f64)wp.Y));
+            Json::ObjectSet(a, &jwin, S("width"), Json::MakeNumber((f64)wp.Width));
+            Json::ObjectSet(a, &jwin, S("height"), Json::MakeNumber((f64)wp.Height));
+            Json::ObjectSet(a, &jwin, S("maximized"), Json::MakeBool(wp.Maximized));
+            Json::ObjectSet(a, &root, S("window"), jwin);
+        }
 
         Json::Value prefs = Json::MakeObject(a, 11);
         Json::ObjectSet(a, &prefs, S("showRightOrderRail"), Json::MakeBool(eng->Prefs.ShowRightOrderRail));
@@ -414,6 +426,33 @@ namespace Trade
             eng->Prefs.AuthMode = (authVal == 1) ? OkxAuthMode::CliOAuth : OkxAuthMode::ApiKey;
             const u32 siteVal = Json::AsUInt(Json::Get(prefs, S("okxSite")), (u32)eng->Prefs.Site);
             eng->Prefs.Site = siteVal <= 3 ? (OkxSite)siteVal : OkxSite::Global;
+        }
+
+        if (const Json::Value* win = Json::Get(&root, S("window")); Json::IsObject(win))
+        {
+            const Json::Value* jx = Json::Get(win, S("x"));
+            const Json::Value* jy = Json::Get(win, S("y"));
+            const Json::Value* jw = Json::Get(win, S("width"));
+            const Json::Value* jh = Json::Get(win, S("height"));
+            if (Json::IsNumber(jx) && Json::IsNumber(jy) && Json::IsNumber(jw) && Json::IsNumber(jh))
+            {
+                const f64 x = Json::AsNumber(jx, 0.0);
+                const f64 y = Json::AsNumber(jy, 0.0);
+                const f64 w = Json::AsNumber(jw, 0.0);
+                const f64 h = Json::AsNumber(jh, 0.0);
+                if (std::isfinite(x) && std::isfinite(y) && std::isfinite(w) && std::isfinite(h) && w >= 640.0 && w <= 32768.0 &&
+                    h >= 480.0 && h <= 32768.0 && x > -30000.0 && x <= 32768.0 && y > -30000.0 && y <= 32768.0)
+                {
+                    const i32 ix = (i32)std::llround(x);
+                    const i32 iy = (i32)std::llround(y);
+                    const i32 iw = (i32)std::llround(w);
+                    const i32 ih = (i32)std::llround(h);
+                    if (iw >= 640 && iw <= 32768 && ih >= 480 && ih <= 32768 && ix > -30000 && ix <= 32768 && iy > -30000 && iy <= 32768)
+                    {
+                        eng->Prefs.Window = {true, Json::AsBool(Json::Get(win, S("maximized")), false), ix, iy, iw, ih};
+                    }
+                }
+            }
         }
 
         // Restore watchlist & custom instruments BEFORE selectedInstrument resolution

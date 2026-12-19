@@ -371,6 +371,16 @@ namespace Trade
         u32 SymbolCount;
     };
 
+    struct WindowPlacementState
+    {
+        bool HasSaved;
+        bool Maximized;
+        i32 X;
+        i32 Y;
+        i32 Width;
+        i32 Height;
+    };
+
     struct UiPreferences
     {
         bool ShowRightOrderRail;   // Default false: right order panel hidden, chart-direct order entry active
@@ -384,6 +394,7 @@ namespace Trade
         f64 SimInitialUsdt;        // Default 100000.0; user-configurable arbitrary simulation capital
         OkxAuthMode AuthMode;      // ApiKey (non-expiring read-only) or CliOAuth
         OkxSite Site;              // OKX regional endpoint (global / eea / us / tr)
+        WindowPlacementState Window;
     };
 
     static_assert(__is_trivially_destructible(InstrumentSpec), "InstrumentSpec must stay trivially destructible");
@@ -399,6 +410,7 @@ namespace Trade
     static_assert(__is_trivially_destructible(PendingConfirmOrder), "PendingConfirmOrder must stay trivially destructible");
     static_assert(__is_trivially_destructible(SymbolPnlStat), "SymbolPnlStat must stay trivially destructible");
     static_assert(__is_trivially_destructible(LedgerAnalytics), "LedgerAnalytics must stay trivially destructible");
+    static_assert(__is_trivially_destructible(WindowPlacementState), "WindowPlacementState must stay trivially destructible");
     static_assert(__is_trivially_destructible(UiPreferences), "UiPreferences must stay trivially destructible");
 
     // Price formatting helper tailored to tick precision (including micro-priced tokens like PEPE)

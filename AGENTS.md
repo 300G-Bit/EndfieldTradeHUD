@@ -35,7 +35,7 @@ Follow LoopUI's strict downward layering (`app.cpp` -> `ui/` -> `services/` -> `
 src/
 ├── core/        # Pure POD types, math/formatters, i18n (.h + .cpp); zero UI/network/OS deps
 ├── engine/      # Pure paper-trading ledger, matching, risk, technicals, persistence; zero UI/network deps
-├── services/    # External I/O & platform backends (okx/); OS headers isolated to *_win32.cpp
+├── services/    # External I/O & platform backends (okx/, window_placement*); OS headers isolated to *_win32.cpp
 ├── ui/          # Endfield theme (theme/), charts/orderbook (chart/), UI panels (panels/)
 └── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~250-350 lines)
 ```

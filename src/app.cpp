@@ -2,6 +2,7 @@
 #include "core/i18n.h"
 #include "engine/paper_engine.h"
 #include "services/okx/okx_bridge.h"
+#include "services/window_placement.h"
 #include "ui/theme/endfield_theme.h"
 #include "ui/chart/chart_canvas.h"
 #include "ui/panels/ui_state.h"
@@ -29,6 +30,7 @@ namespace App
 
         g = SArena_Push<Trade::Panels::AppState>(permanentArena);
         Trade::InitializeEngine(&g->Engine, appDataDirectory);
+        Trade::WindowPlacement::ApplySaved(g->Engine.Prefs.Window);
         Trade::Charts::InitViewState(&g->ChartView);
         g->ChartView.UseChinese = Trade::IsZh(g->Engine.Language);
         g->ChartView.ShowExtremes = g->Engine.Prefs.ShowExtremes;
@@ -109,6 +111,7 @@ namespace App
 
     void Begin()
     {
+        Trade::WindowPlacement::TrackLive(&g->Engine.Prefs.Window);
         Trade::Panels::HandleGlobalChartShortcuts(g);
         Trade::Bridge::Tick(&g->Engine, UI::GetFrameTimeUs());
         if (Trade::Charts::NeedsMoreHistory(&g->Engine, &g->ChartView))
@@ -173,6 +176,7 @@ namespace App
 
         if (!g) return;
 
+        Trade::WindowPlacement::CaptureOnShutdown(&g->Engine.Prefs.Window);
         Trade::SaveEngineState(&g->Engine);
 
         UI::NumberField::ReleaseState(g->PriceField);

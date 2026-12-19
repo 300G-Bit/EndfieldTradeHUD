@@ -25,7 +25,7 @@ loopui_add_app(EndfieldTradeHUD
         src/engine/paper_storage.cpp
         src/engine/paper_technicals.cpp
 
-        # Services layer — OKX
+        # Services layer
         src/services/okx/okx_api_win32.cpp
         src/services/okx/okx_bridge.cpp
         src/services/okx/okx_cli_proc_win32.cpp
@@ -35,6 +35,7 @@ loopui_add_app(EndfieldTradeHUD
         src/services/okx/okx_rest_candles.cpp
         src/services/okx/okx_rest_market.cpp
         src/services/okx/okx_ws_win32.cpp
+        src/services/window_placement_win32.cpp
 
         # UI layer — Theme
         src/ui/theme/theme_definitions.cpp
