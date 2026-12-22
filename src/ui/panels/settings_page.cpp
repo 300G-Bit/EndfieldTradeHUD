@@ -23,9 +23,10 @@ namespace Trade::Panels
             const f32 act = Clamp01(el->State.SampleActiveT());
             if (hot <= 0.01f && act <= 0.01f) return;
 
-            const Color hoverFill = dark ? Color(255, 255, 255, 13) : Color(18, 18, 18, 11);
-            const Color pressFill = dark ? Color(255, 255, 255, 20) : Color(18, 18, 18, 18);
-            Color fill = Color(hoverFill.R, hoverFill.G, hoverFill.B, (u8)roundf((f32)hoverFill.A * hot));
+            const Color baseTone = dark ? Endfield::Tokens::DarkTitle : Endfield::Tokens::NearBlack;
+            const Color hoverFill = baseTone.WithOpacity(dark ? 0.05f : 0.045f);
+            const Color pressFill = baseTone.WithOpacity(dark ? 0.08f : 0.07f);
+            Color fill = baseTone.WithOpacity((f32)hoverFill.A / 255.0f * hot);
             if (act > 0.01f) fill = Color::Lerp(fill, pressFill, act);
             Renderer::FillRect(r, fill);
         }
@@ -36,17 +37,14 @@ namespace Trade::Panels
             const bool dark = Endfield::IsDark();
             const f32 hot = Clamp01(el->State.SampleHotT());
 
-            const Color bg = dark ? Color::Lerp(Color(0x1E2128), Color(0x242830), hot * 0.6f)
-                                  : Color::Lerp(Color(0xF8F8F4), Color(0xFFFFFF), hot * 0.6f);
-            const Color border = dark ? Color(0x323640) : Color(0xBEBEB5);
+            const Color bg = Color::Lerp(Endfield::PanelBg(), Endfield::ElevatedBg(), dark ? (0.45f + hot * 0.45f) : (0.55f + hot * 0.45f));
             Renderer::FillRect(r, bg);
-            Renderer::DrawRect(r, border, 1);
+            Renderer::DrawRect(r, Endfield::StrongRingColor(), 1);
 
-            // Argus-inspired clean left spine rendered in Endfield Signal Yellow
+            // Argus-inspired clean left spine rendered in Endfield Signal Yellow / Amber border
             if (r.Bottom - r.Top > 10)
             {
-                const Color spine = dark ? Endfield::Tokens::Yellow : Endfield::Tokens::YellowLow;
-                Renderer::FillRect({r.Left, r.Top + 5, r.Left + 3, r.Bottom - 5}, spine);
+                Renderer::FillRect({r.Left, r.Top + 5, r.Left + 3, r.Bottom - 5}, Endfield::AccentBorder());
             }
         }
 
@@ -67,7 +65,7 @@ namespace Trade::Panels
                                       .SuppressInteractionOverlays()
                                       .RenderBackground(active ? RenderNavActiveBg : RenderNavIdleBg));
             {
-                UI::Icon(S("ico"), icon, UI::IconOptions{}.FontSize(14).FontColor(active ? Endfield::AccentInk() : Endfield::SteelText()));
+                UI::Icon(S("ico"), icon, UI::IconOptions{}.FontSize(14).FontColor(active ? Endfield::AccentText() : Endfield::SteelText()));
 
                 UI::TextOptions opts{};
                 opts.FlexShrink(1)
@@ -92,7 +90,7 @@ namespace Trade::Panels
                                                  .JustifyContent(UI::JustifyContent::Center)
                                                  .AlignItems(UI::AlignItems::Center));
             {
-                UI::Icon(S("ico"), icon, UI::IconOptions{}.FontSize(16).FontColor(accent ? Endfield::AccentInk() : Endfield::SteelText()));
+                UI::Icon(S("ico"), icon, UI::IconOptions{}.FontSize(16).FontColor(accent ? Endfield::AccentText() : Endfield::SteelText()));
             }
             UI::EndContainer();
         }
@@ -213,7 +211,7 @@ namespace Trade::Panels
                                                      .Gap(12)
                                                      .BackgroundColor(Endfield::WellBg())
                                                      .Border(UI::Border(1, 1, 1, 3))
-                                                     .BorderColor(Endfield::AccentInk()));
+                                                     .BorderColor(Endfield::AccentBorder()));
             {
                 UI::BeginContainer(S("lhs"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(4));
                 {
@@ -428,6 +426,84 @@ namespace Trade::Panels
                 UI::EndContainer();
             }
             SettingsDetail::EndSettingBlockCard();
+
+            SettingsDetail::BeginSettingBlockCard(
+                S("card_chart_indicators"), Icons::Id::Chart,
+                Trade::Tr(lang, S("默认技术指标与副图面板"), S("Default Technical Overlays & Sub-Charts")),
+                Trade::Tr(lang, S("选择启动时默认激活的主图技术指标与副图指标（与主图工具栏实时同步持久化）"),
+                          S("Toggle default main-chart overlays and synchronized sub-chart panes (persisted across sessions)")));
+            {
+                UI::BeginContainer(S("set_ov_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).Gap(6));
+                {
+                    if (BuildToolbarPill(S("set_ov_ema"), I18n::ChartOverlayEma(lang), state->ChartView.ShowEma, true, 26, 10, 11))
+                    {
+                        state->ChartView.ShowEma = !state->ChartView.ShowEma;
+                        state->Engine.Prefs.ShowEma = state->ChartView.ShowEma;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                    if (BuildToolbarPill(S("set_ov_ma"), I18n::ChartOverlayMa(lang), state->ChartView.ShowMa, true, 26, 10, 11))
+                    {
+                        state->ChartView.ShowMa = !state->ChartView.ShowMa;
+                        state->Engine.Prefs.ShowMa = state->ChartView.ShowMa;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                    if (BuildToolbarPill(S("set_ov_boll"), I18n::ChartOverlayBoll(lang), state->ChartView.ShowBollinger, true, 26, 10, 11))
+                    {
+                        state->ChartView.ShowBollinger = !state->ChartView.ShowBollinger;
+                        state->Engine.Prefs.ShowBoll = state->ChartView.ShowBollinger;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                    if (BuildToolbarPill(S("set_ov_vwap"), I18n::ChartOverlayVwap(lang), state->ChartView.ShowVwap, true, 26, 10, 11))
+                    {
+                        state->ChartView.ShowVwap = !state->ChartView.ShowVwap;
+                        state->Engine.Prefs.ShowVwap = state->ChartView.ShowVwap;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                    if (BuildToolbarPill(S("set_ov_sar"), I18n::ChartOverlaySar(lang), state->ChartView.ShowSar, true, 26, 10, 11))
+                    {
+                        state->ChartView.ShowSar = !state->ChartView.ShowSar;
+                        state->Engine.Prefs.ShowSar = state->ChartView.ShowSar;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                }
+                UI::EndContainer();
+
+                UI::BeginContainer(S("set_sub_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).Gap(6));
+                {
+                    if (BuildToolbarPill(S("set_sub_vol"), I18n::SubChartVol(lang), state->ChartView.SubVol, true, 26, 10, 11))
+                    {
+                        state->ChartView.SubVol = !state->ChartView.SubVol;
+                        state->Engine.Prefs.ShowSubVol = state->ChartView.SubVol;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                    if (BuildToolbarPill(S("set_sub_macd"), I18n::SubChartMacd(lang), state->ChartView.SubMacd, true, 26, 10, 11))
+                    {
+                        state->ChartView.SubMacd = !state->ChartView.SubMacd;
+                        state->Engine.Prefs.ShowSubMacd = state->ChartView.SubMacd;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                    if (BuildToolbarPill(S("set_sub_rsi"), I18n::SubChartRsi(lang), state->ChartView.SubRsi, true, 26, 10, 11))
+                    {
+                        state->ChartView.SubRsi = !state->ChartView.SubRsi;
+                        state->Engine.Prefs.ShowSubRsi = state->ChartView.SubRsi;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                    if (BuildToolbarPill(S("set_sub_kdj"), I18n::SubChartKdj(lang), state->ChartView.SubKdj, true, 26, 10, 11))
+                    {
+                        state->ChartView.SubKdj = !state->ChartView.SubKdj;
+                        state->Engine.Prefs.ShowSubKdj = state->ChartView.SubKdj;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                    if (BuildToolbarPill(S("set_sub_atr"), I18n::SubChartAtr(lang), state->ChartView.SubAtr, true, 26, 10, 11))
+                    {
+                        state->ChartView.SubAtr = !state->ChartView.SubAtr;
+                        state->Engine.Prefs.ShowSubAtr = state->ChartView.SubAtr;
+                        Trade::SaveEngineState(&state->Engine);
+                    }
+                }
+                UI::EndContainer();
+            }
+            SettingsDetail::EndSettingBlockCard();
         }
     } // namespace
 
@@ -436,16 +512,14 @@ namespace Trade::Panels
         void RenderSettingCardBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const bool dark = Endfield::IsDark();
             const f32 hot = Clamp01(el->State.SampleHotT());
 
-            const Color bg = dark ? Color::Lerp(Color(0x181A1F), Color(0x1D2026), hot) : Color::Lerp(Color(0xF6F6F2), Color(0xFFFFFF), hot);
+            const Color bg = Color::Lerp(Endfield::PanelBg(), Endfield::ElevatedBg(), hot * 0.65f);
             const Color ring = Color::Lerp(Endfield::RingColor(), Endfield::StrongRingColor(), hot * 0.7f);
             Renderer::FillRect(r, bg);
             if (r.Right - r.Left > 2)
             {
-                const Color spec = dark ? Color(255, 255, 255, (u8)(12.0f + hot * 10.0f)) : Color(255, 255, 255, 215);
-                Renderer::FillRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Top + 2}, spec);
+                Renderer::FillRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Top + 2}, Endfield::SpecularHairline());
             }
             Renderer::DrawRect(r, ring, 1);
         }
@@ -639,15 +713,6 @@ namespace Trade::Panels
                              .FontFamily(Endfield::FontForText(verTag, true))
                              .FontColor(Endfield::SteelText())
                              .TextWrap(UI::TextWrap::Wrap));
-
-                const SChar* safetyTag = S("SIM-ONLY // READ-ONLY OKX");
-                UI::Text(S("safety_tag"), FrameText(safetyTag),
-                         UI::TextOptions{}
-                             .Margin(UI::Margin(2, 0, 0, 10))
-                             .FontSize(9)
-                             .FontFamily(Endfield::MonoFontFamily())
-                             .FontColor(Endfield::SteelText())
-                             .TextWrap(UI::TextWrap::NoWrap));
             }
             UI::EndContainer();
 

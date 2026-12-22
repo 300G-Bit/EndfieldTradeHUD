@@ -56,7 +56,27 @@ namespace Endfield
         return IsDark() ? Tokens::Yellow : Tokens::LightPlateInk;
     }
 
+    Color AccentText()
+    {
+        return IsDark() ? Tokens::Yellow : Tokens::AmberInkLight;
+    }
+
+    Color AccentBorder()
+    {
+        return IsDark() ? Tokens::Yellow : Tokens::AmberBorderLight;
+    }
+
     Color PositiveInk()
+    {
+        return IsDark() ? Tokens::Green : Tokens::GreenInkLight;
+    }
+
+    Color PositiveText()
+    {
+        return IsDark() ? Tokens::Green : Tokens::PositiveTextLight;
+    }
+
+    Color PositiveBorder()
     {
         return IsDark() ? Tokens::Green : Tokens::GreenInkLight;
     }
@@ -66,7 +86,32 @@ namespace Endfield
         return IsDark() ? Tokens::Red : Tokens::RedInkLight;
     }
 
+    Color NegativeText()
+    {
+        return IsDark() ? Tokens::NegativeTextDark : Tokens::NegativeTextLight;
+    }
+
+    Color NegativeBorder()
+    {
+        return IsDark() ? Tokens::Red : Tokens::RedInkLight;
+    }
+
     Color CyanInk()
+    {
+        return IsDark() ? Tokens::Cyan : Tokens::CyanInkLight;
+    }
+
+    Color CyanText()
+    {
+        return IsDark() ? Tokens::Cyan : Tokens::TealInkLight;
+    }
+
+    Color InfoText()
+    {
+        return IsDark() ? Tokens::Cyan : Tokens::TealInkLight;
+    }
+
+    Color CyanBorder()
     {
         return IsDark() ? Tokens::Cyan : Tokens::CyanInkLight;
     }
@@ -74,6 +119,36 @@ namespace Endfield
     Color WarningInk()
     {
         return IsDark() ? Tokens::Orange : Tokens::OrangeInkLight;
+    }
+
+    Color WarningText()
+    {
+        return IsDark() ? Tokens::Orange : Tokens::WarningTextLight;
+    }
+
+    Color MintText()
+    {
+        return IsDark() ? Tokens::TriMint : Tokens::MintInkLight;
+    }
+
+    Color ModalScrim()
+    {
+        return IsDark() ? Color(0, 0, 0, 155) : Color(16, 18, 22, 115);
+    }
+
+    Color ChartBg()
+    {
+        return IsDark() ? Color(0x131416) : Color(0xEDEDEA);
+    }
+
+    Color ChartBadgeBg()
+    {
+        return IsDark() ? Tokens::CounterBg : Color(0xF6F6F2);
+    }
+
+    Color ChartBadgeText()
+    {
+        return IsDark() ? Tokens::MicroTagText : Tokens::LightTitle;
     }
 
     Color AppBarBg()

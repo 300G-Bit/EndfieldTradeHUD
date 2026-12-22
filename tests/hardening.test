@@ -1,0 +1,187 @@
+test "Ink (Dark) theme hardening: ConfirmBand Esc FocusScope symmetry, SWAP same-side leverage add, ReduceOnly % sizing, TP/SL & Limit Amend/Cancel" --size 1480x920 --theme dark --reduced-motion
+wait kline_canvas
+
+# 0. Zero-drawdown fresh-account Analytics tab regression guard (MaxDrawdownPct == 0.0)
+click tab_analytics --wait
+wait analytics_summary
+assert --id val --in an_max_dd .text == "0.00%"
+click tab_positions --wait
+
+# 1. Enable Right Order Rail for full ticket + ConfirmBand testing
+click btn_open_settings --wait
+wait settings_page
+click chk_show_right_rail --wait
+click btn_open_settings --wait
+wait workspace
+wait right_rail
+
+# 2. ConfirmBand open -> Esc cancel (FocusScope balance verification) -> re-open -> accept
+click lev_0 --wait
+click ticket_qty --wait
+key Primary+a --wait
+type 0.200 --wait
+click btn_submit_order --wait
+wait confirm_band
+key escape --wait
+assert confirm_band missing
+assert pos_row_0 missing
+
+# Verify FocusScope stayed balanced after Esc dismissal by opening & dismissing Command Palette via keyboard
+key Primary+k --wait
+wait cmd_palette_box
+key escape --wait
+assert cmd_palette_box missing
+
+# Re-open ConfirmBand and submit SWAP 1x Long 0.200 BTC
+click btn_submit_order --wait
+wait confirm_band
+click btn_confirm_accept --wait
+assert confirm_band missing
+wait pos_row_0
+assert --id info --in pos_row_0 .text contains "1x"
+assert --id info --in pos_row_0 .text contains "0.20000"
+
+# 3. Same-side SWAP leverage switch (1x -> 20x) + incremental add (0.200 BTC): preserves isolated margin (blended 2x, NOT 20x)
+click chk_confirm_band --wait
+click lev_4 --wait
+click ticket_qty --wait
+key Primary+a --wait
+type 0.200 --wait
+click btn_submit_order --wait
+assert --id info --in pos_row_0 .text contains "0.40000"
+assert --id info --in pos_row_0 .text contains "2x"
+
+# 4. SWAP Reduce-Only % sizing: sizes against open opposite position (0.400 BTC), and 0 when same-side
+click btn_side_sell --wait
+click chk_reduce_only --wait
+click qty_50 --wait
+assert ticket_qty.value == 0.2
+click qty_100 --wait
+assert ticket_qty.value == 0.4
+click btn_side_buy --wait
+click qty_50 --wait
+assert ticket_qty.value == 0
+click chk_reduce_only --wait
+
+# 5. Blotter inline TP/SL editor, 50% partial close, full market close, and Analytics tab
+click pos_tpsl_0 --wait
+wait pos_tpsl_editor
+click btn_blotter_tp_preset --wait
+click btn_blotter_sl_preset --wait
+click btn_blotter_tpsl_save --wait
+assert pos_tpsl_editor missing
+assert --id info --in pos_row_0 .text contains "TP "
+
+click close_half_0 --wait
+assert --id info --in pos_row_0 .text contains "0.20000"
+click close_pos_0 --wait
+assert pos_row_0 missing
+
+click tab_analytics --wait
+wait analytics_summary
+wait analytics_sym_0
+
+# 6. Resting Limit order placement, inline Amend, and individual Cancel
+click btn_side_buy --wait
+click btn_type_limit --wait
+click ticket_price --wait
+key Primary+a --wait
+type 92000 --wait
+click ticket_qty --wait
+key Primary+a --wait
+type 0.050 --wait
+click btn_submit_order --wait
+
+click tab_orders --wait
+wait ord_row_0
+click amend_ord_0 --wait
+wait ord_amend_editor
+click blotter_amend_px_field --wait
+key Primary+a --wait
+type 92500 --wait
+click btn_blotter_amend_save --wait
+assert ord_amend_editor missing
+assert --id txt --in ord_row_0 .text contains "92500.0"
+
+click cancel_ord_0 --wait
+wait empty_ord
+assert ord_row_0 missing
+query --diagnostics
+
+test "Paper (Light) theme hardening: indicators, subpanes, chart modes, ruler, Command Palette, Watchlist existing-symbol jump & Live read-only mode" --size 1480x920 --theme light --reduced-motion
+wait kline_canvas
+
+# 1. Indicator & subpane toggles, chart modes, tactical ruler toggle, and synchronized Settings indicators in Paper theme
+click btn_toggle_boll --wait
+click btn_sub_rsi --wait
+click btn_sub_kdj --wait
+click btn_sub_atr --wait
+click mode_1 --wait
+click mode_3 --wait
+click mode_5 --wait
+click mode_0 --wait
+
+click btn_chart_ruler --wait
+drag kline_canvas --offset 160,160 --by 160,-50 --wait
+key escape --wait
+
+click btn_open_settings --wait
+wait settings_page
+click btn_set_theme_light --wait
+click btn_set_tab_chart --wait
+wait card_chart_indicators
+wait set_ov_boll
+wait set_sub_rsi
+wait set_sub_kdj
+wait set_sub_atr
+query --diagnostics
+click btn_open_settings --wait
+wait workspace
+query --diagnostics
+
+# 2. Command Palette search, keyboard cursor navigation, dismiss & symbol jump
+click btn_open_cmd_palette --wait
+wait cmd_palette_box
+type cmd_palette_input ETH --wait
+key arrow-down --wait
+key escape --wait
+assert cmd_palette_box missing
+
+click btn_open_cmd_palette --wait
+wait cmd_palette_box
+type cmd_palette_input ETH-USDT-SWAP --wait
+key enter --wait
+assert cmd_palette_box missing
+assert --id sym_name .text == "ETH-USDT-SWAP"
+
+# 3. Watchlist `+` drawer selecting an existing symbol across an incompatible WatchFilter (wf_spot -> BTC-USDT-SWAP)
+click wf_spot --wait
+assert inst_0 missing
+click btn_watch_add --wait
+wait watch_add_drawer
+type watch_search_input BTC-USDT-SWAP --wait
+wait cat_row_0
+assert --id added --in cat_row_0 .text == "已添加"
+click cat_row_0 --wait
+assert watch_add_drawer missing
+assert --id sym_name .text == "BTC-USDT-SWAP"
+wait inst_0
+
+# 4. Live mode tab_live_assets, read-only chart_ord_card ("实盘只读"), and clean return to Sim mode
+click btn_mode_live --wait
+wait tab_live_positions
+click tab_live_assets --wait
+wait live_empty_row
+query --diagnostics
+
+click kline_canvas --button right --offset 240,150 --wait
+wait chart_ord_card
+assert --id lbl --in chart_ord_submit .text == "实盘只读"
+assert chart_ord_submit.behavior.disabled == true
+query --diagnostics
+key escape --wait
+assert chart_ord_card missing
+
+click btn_mode_sim --wait
+wait tab_positions
+query --diagnostics

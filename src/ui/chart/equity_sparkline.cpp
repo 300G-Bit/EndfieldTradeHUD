@@ -1,3 +1,4 @@
+#include "core/i18n.h"
 #include "ui/chart/chart_internal.h"
 
 namespace Trade::Charts
@@ -7,6 +8,7 @@ namespace Trade::Charts
         struct SparklineFrameSnapshot
         {
             bool Valid = false;
+            bool FallbackZh = true;
             f64 InitialEquityUsdt = 0.0;
             f64 TotalEquityUsdt = 0.0;
             u32 Count = 0;
@@ -50,9 +52,13 @@ namespace Trade::Charts
             }
             Renderer::FillRect({r.Left + 1, r.Top + h / 2 + 4, r.Right - 1, r.Top + h / 2 + 5}, gridCol);
 
-            // Crisp chamfered StatPlate-matched header label ("05 // EQUITY")
-            Renderer::DrawString(FrameText(S("05 // EQUITY")), {r.Left + 10, r.Top + 3, r.Right - 16, r.Top + 15}, Endfield::SteelText(),
-                                 Internal::TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+            // Crisp chamfered StatPlate-matched header label ("05 // 权益曲线" / "05 // EQUITY")
+            const Internal::ChartRuntimeState& rt = Internal::RuntimeState();
+            const bool isZh =
+                rt.RenderEng ? Trade::IsZh(rt.RenderEng->Language) : (rt.RenderVs ? rt.RenderVs->UseChinese : g_sparkSnap.FallbackZh);
+            const SChar* hdrLbl = isZh ? S("05 // 权益曲线") : S("05 // EQUITY");
+            Renderer::DrawString(FrameText(hdrLbl), {r.Left + 10, r.Top + 2, r.Right - 16, r.Top + 16}, Endfield::SteelText(),
+                                 Internal::TabularFont(Endfield::FontForText(hdrLbl, true), 9), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Hidden);
 
             const u32 n = g_sparkSnap.Count;
@@ -154,6 +160,7 @@ namespace Trade::Charts
         SArena* frameArena = UI::GetArena();
 
         g_sparkSnap.Valid = true;
+        g_sparkSnap.FallbackZh = Endfield::HasCjk(ledger.Name);
         g_sparkSnap.InitialEquityUsdt = ledger.InitialEquityUsdt;
         g_sparkSnap.TotalEquityUsdt = ledger.TotalEquityUsdt;
         g_sparkSnap.Count = n;

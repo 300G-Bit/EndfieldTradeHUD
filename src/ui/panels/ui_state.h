@@ -8,12 +8,22 @@ namespace Trade::Panels
 {
     inline constexpr const SChar* AppVersionTag = S("v0.1.0");
 
+    struct CmdPaletteEntry
+    {
+        u8 Kind;
+        u8 Rank;
+        u16 Index;
+    };
+    static_assert(__is_trivially_destructible(CmdPaletteEntry), "CmdPaletteEntry must remain trivially destructible");
+
+    inline constexpr u32 MaxCmdPaletteEntries = Trade::MaxCatalogItems + 64;
+
     struct AppState
     {
         Trade::EngineState Engine;
         Trade::Charts::ViewState ChartView;
 
-        // Watchlist, Blotter, Command Palette & Settings UI state
+        // Watchlist, Blotter, Command Palette, ConfirmBand & Settings UI state
         i32 WatchFilter;   // 0=ALL, 1=FAV, 2=US STOCK, 3=SWAP, 4=SPOT
         i32 WatchSortMode; // 0=DEFAULT, 1=24H% DESC, 2=24H% ASC, 3=VOL$ DESC, 4=PRICE DESC
         i32 CatalogFilter; // 0=ALL, 1=US STOCK, 2=SWAP, 3=SPOT
@@ -22,6 +32,8 @@ namespace Trade::Panels
         i32 CmdPaletteSelected;
         u64 CmdPaletteQueryRev;
         UI::ElementID CmdPaletteScopeId;
+        bool ConfirmFocusPushed;
+        UI::ElementID ConfirmFocusScopeId;
         bool SettingsOpen; // Full-page Argus-style settings view toggle
         i32 BlotterTab;    // Sim: 0=POSITIONS, 1=OPEN ORDERS, 2=SIM FILLS, 3=ANALYTICS | Live: 0=LIVE POSITIONS, 1=LIVE ASSETS
         i32 SettingsTab;   // 0=GENERAL, 1=SIMULATION, 2=OKX ACCOUNT, 3=CHART & TRADE
@@ -40,12 +52,14 @@ namespace Trade::Panels
         bool TicketReduceOnly;
         bool TicketPostOnly;
         bool TicketQtyInUsdt;
+        bool TicketNeedsInitialPrice;
         f64 TicketUsdtDraft;
         u32 TicketBoundInst;
 
         // Chart-direct floating order card sync revision & v2 sizing state
         u32 SyncedDraftRevision;
         bool ChartPostOnly;
+        bool ChartDraftWasActive;
         bool ChartQtyInUsdt;
         f64 ChartUsdtDraft;
 
@@ -56,8 +70,12 @@ namespace Trade::Panels
         u64 EditingAmendOrderId;
         f64 BlotterAmendPxDraft;
 
-        // Intraday 24h range normalized position [0..1] for telemetry gauge callback
+        // Intraday 24h range normalized position [0..1], stream badge & funding countdown clock state
         f32 ActiveRangeFrac;
+        Trade::StreamMode ActiveStreamMode;
+        u64 LastFundingNowMs;
+        i64 ClockOffsetMs;
+        bool ClockOffsetLatched;
 
         // Cached filtered catalog indices for 2048-instrument virtualized ListView drawer
         u16 FilteredCatalogIndices[Trade::MaxCatalogItems];
@@ -68,6 +86,19 @@ namespace Trade::Panels
         u32 CachedCatalogCount;
         u64 CachedWatchMaskHash;
         bool CatalogCacheValid;
+
+        // Cached Command Palette entries keyed on query & workspace catalog/watchlist state
+        CmdPaletteEntry CachedCmdPaletteEntries[MaxCmdPaletteEntries];
+        u32 CachedCmdPaletteCount;
+        SChar CachedCmdPaletteQuery[128];
+        SChar CachedCmdPaletteCleanQuery[128];
+        bool CachedCmdPaletteActionOnly;
+        u32 CachedCmdPaletteCatalogCount;
+        u32 CachedCmdPaletteInstCount;
+        Trade::TradingMode CachedCmdPaletteMode;
+        u32 CachedCmdPaletteSelectedInst;
+        u64 CachedCmdPaletteWatchHash;
+        bool CmdPaletteCacheValid;
 
         // Stateful LoopUI controls (pooled via MakeState / ReleaseState)
         UI::NumberField::State* PriceField;
@@ -115,6 +146,7 @@ namespace Trade::Panels
 
     void OpenCommandPalette(AppState* state);
     void CloseCommandPalette(AppState* state);
+    void DismissConfirmBand(AppState* state);
 
     void ResetNumberFieldState(UI::NumberField::State*& fieldState);
     void ResetTicketFields(AppState* state);
@@ -129,8 +161,9 @@ namespace Trade::Panels
     void HandleGlobalChartShortcuts(AppState* state);
     void SelectInstrumentByIndex(AppState* state, u32 instIdx);
     void SyncTicketToInstrument(AppState* state, u32 instIdx);
+    void RefreshTicketInitialPrice(AppState* state);
     f64 ComputePercentOrderQty(const AppState* state, const Trade::InstrumentSpec& spec, Trade::OrderSide side, Trade::OrderType ordType,
-                               f64 refPrice, f64 leverage, f64 fraction);
+                               f64 refPrice, f64 leverage, f64 fraction, bool reduceOnly = false);
     void ApplyQuickPercentSize(AppState* state, f64 fraction);
 
     bool BuildToolbarPill(const SChar* id, const SChar* label, bool active, bool overlayAccent = false, u16 heightPx = 22, u16 padX = 7,

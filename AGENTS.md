@@ -36,8 +36,12 @@ src/
 ├── core/        # Pure POD types, math/formatters, i18n (.h + .cpp); zero UI/network/OS deps
 ├── engine/      # Pure paper-trading ledger, matching, risk, technicals, persistence; zero UI/network deps
 ├── services/    # External I/O & platform backends (okx/, window_placement*); OS headers isolated to *_win32.cpp
-├── ui/          # Endfield theme (theme/), charts/orderbook (chart/), UI panels (panels/)
-└── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~250-350 lines)
+├── ui/          # Endfield theme (theme/), charts/orderbook (chart/, incl. chart_hud & chart_ruler_fills), UI panels (panels/)
+└── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~220-350 lines)
+tests/
+├── app.test         # End-to-end LoopUI automation suite (boot, palette, chart, depth, blotter, settings, live RO)
+├── hardening.test   # Dual-theme (Ink/Paper) regression suite (ConfirmBand FocusScope, SWAP margin/ReduceOnly, indicators)
+└── engine_tests.cpp # Headless C++20 deterministic unit tests (EndfieldEngineTests via CTest)
 ```
 
 ### Layering & Isolation Rules
@@ -104,7 +108,8 @@ Always drive and verify UI changes via `loopui` CLI (`%LOCALAPPDATA%\loopui\bin\
 
 ```powershell
 loopui stop                                # 1. Stop any active session on Windows before linking
-loopui test                                # 2. Build Debug + run all tests in tests/*.test
+loopui test                                # 2. Build Debug + run all UI tests in tests/*.test
+ctest --test-dir build/cmake/windows-x64 -C Debug -R EndfieldEngineTests --output-on-failure
 loopui start --no-build --size 1480x920    # 3. Spot-check layout diagnostics in both themes
 loopui query --diagnostics                 #    Must return []
 loopui click btn_open_settings --wait

@@ -156,6 +156,7 @@ namespace Trade::Charts
             rt.InlineHits = {};
             rt.LineHits = {};
             rt.Ruler = {};
+            rt.Splitters.HoverIdx = -1;
             rt.Splitters.DragIdx = -1;
 
             vs->TargetVisibleBarsF = Internal::ClampF32((f32)vs->VisibleBars, minVisF, maxVisF);
@@ -270,7 +271,7 @@ namespace Trade::Charts
         for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
         {
             if (evt->Kind != UI::EventKind::Magnify || evt->TargetID != canvas.ID) continue;
-            if (!awaitingLiveCandles && !vs->Draft.Active)
+            if (!awaitingLiveCandles && !(eng->Mode == TradingMode::Sim && vs->Draft.Active))
             {
                 const f32 mag = Internal::ClampF32(evt->MagnifyDelta, -1.2f, 1.2f);
                 if (fabsf(mag) > 1e-4f) applyAnchoredZoom(expf(-mag * 1.35f), evt->Position.X);
@@ -282,10 +283,9 @@ namespace Trade::Charts
                                 [&](const UI::Event& evt, UI::WheelDelta delta)
                                 {
                                     if (awaitingLiveCandles) return;
-                                    if (vs->Draft.Active)
+                                    if (eng->Mode == TradingMode::Sim && vs->Draft.Active)
                                     {
-                                        if (eng->Mode == TradingMode::Sim &&
-                                            Internal::HandleCanvasDraftWheelEvent(eng, vs, instIdx, spec, plotTop, priceH, evt, delta))
+                                        if (Internal::HandleCanvasDraftWheelEvent(eng, vs, instIdx, spec, plotTop, priceH, evt, delta))
                                         {
                                             needAnim = true;
                                         }

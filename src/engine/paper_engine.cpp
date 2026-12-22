@@ -99,16 +99,18 @@ namespace Trade
             const u64 wallMs = (nowSec >= 1700000000ull) ? (nowSec * 1000ull) : 0ull;
             if (!eng || instIdx < 0 || (u32)instIdx >= eng->InstrumentCount)
             {
-                return wallMs > 0 ? wallMs : (nowSec * 1000ull);
+                if (wallMs > 0) return wallMs;
+                if (eng && eng->LiveServerEpochMs > 0) return eng->LiveServerEpochMs;
+                return SeedAnchorEpochMs(eng);
             }
 
             const u32 idx = (u32)instIdx;
             const u32 cc = eng->CandleCounts[idx];
             const u64 tipTs = (cc > 0) ? eng->Candles[idx][cc - 1].TimestampMs : 0ull;
 
-            if (UI::IsAutomated())
+            if (eng->AutomationMode)
             {
-                return tipTs > 0 ? tipTs : (wallMs > 0 ? wallMs : (nowSec * 1000ull));
+                return tipTs > 0 ? tipTs : (wallMs > 0 ? wallMs : SeedAnchorEpochMs(eng));
             }
             if (eng->HasLiveCandles[idx] && eng->LiveServerEpochMs > 0 && (tipTs == 0 || eng->LiveServerEpochMs >= tipTs))
             {
@@ -118,7 +120,7 @@ namespace Trade
             {
                 return wallMs;
             }
-            return tipTs > 0 ? tipTs : (eng->LiveServerEpochMs > 0 ? eng->LiveServerEpochMs : (nowSec * 1000ull));
+            return tipTs > 0 ? tipTs : (eng->LiveServerEpochMs > 0 ? eng->LiveServerEpochMs : SeedAnchorEpochMs(eng));
         }
     } // namespace EngineDetail
 
@@ -269,7 +271,7 @@ namespace Trade
 
         s.InWatchlist = true;
         s.IsFavorite = false;
-        EngineDetail::PopulateSeedTelemetry(s, s.Type == InstType::Swap ? 0.00010 : 0.0);
+        EngineDetail::PopulateSeedTelemetry(eng, s, s.Type == InstType::Swap ? 0.00010 : 0.0);
         EngineDetail::SeedCandlesForInstrument(eng, idx, s.LastPrice);
         return (i32)idx;
     }
@@ -490,13 +492,14 @@ namespace Trade
         return true;
     }
 
-    void InitializeEngine(EngineState* eng, const SChar* appDataDir)
+    void InitializeEngine(EngineState* eng, const SChar* appDataDir, bool automationMode)
     {
         // Zero in-place via memset — NEVER materialize a ~5 MB EngineState{} temporary on the stack!
         memset(eng, 0, sizeof(EngineState));
+        eng->AutomationMode = automationMode;
         eng->Language = UiLang::ZhCN;
         eng->MarketStreamMode = StreamMode::OfflineSim;
-        eng->LastMarketUpdateMs = EngineDetail::SeedAnchorEpochMs();
+        eng->LastMarketUpdateMs = EngineDetail::SeedAnchorEpochMs(eng);
         eng->LiveServerEpochMs = 0;
         for (u32 i = 0; i < MaxInstruments; i++)
         {
@@ -526,6 +529,16 @@ namespace Trade
         eng->Prefs.ShowPositionLines = true;
         eng->Prefs.ShowCrosshair = true;
         eng->Prefs.ShowFillMarkers = true;
+        eng->Prefs.ShowEma = true;
+        eng->Prefs.ShowMa = false;
+        eng->Prefs.ShowBoll = false;
+        eng->Prefs.ShowVwap = false;
+        eng->Prefs.ShowSar = false;
+        eng->Prefs.ShowSubVol = true;
+        eng->Prefs.ShowSubMacd = true;
+        eng->Prefs.ShowSubRsi = false;
+        eng->Prefs.ShowSubKdj = false;
+        eng->Prefs.ShowSubAtr = false;
         eng->Prefs.PrimaryChartMode = 0;
         eng->Prefs.SimInitialUsdt = 100000.0;
         eng->Prefs.AuthMode = OkxAuthMode::ApiKey;
@@ -659,7 +672,7 @@ namespace Trade
             s.VolUsd24h = c_catalogPresets[i].VolM * 1000000.0;
             s.InWatchlist = true;
             s.IsFavorite = (i < 5);
-            EngineDetail::PopulateSeedTelemetry(s, c_catalogPresets[i].Funding);
+            EngineDetail::PopulateSeedTelemetry(eng, s, c_catalogPresets[i].Funding);
             EngineDetail::SeedCandlesForInstrument(eng, i, s.LastPrice);
         }
 

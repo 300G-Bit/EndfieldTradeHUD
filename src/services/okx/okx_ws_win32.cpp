@@ -25,10 +25,9 @@ namespace Trade::Bridge::Detail
         bool IsBusiness;
         SLock HandleLock;
         SLock SendLock;
-        HINTERNET SessionHandle;
-        HINTERNET ConnHandle;
         HINTERNET ReqHandle;
         HINTERNET WsHandle;
+        bool Closing;
         HANDLE ThreadHandle;
         SEvent StopEvent;
         u32 Connected;
@@ -50,28 +49,71 @@ namespace Trade::Bridge::Detail
 
     namespace
     {
-        void CloseEndpointHandles(WsEndpointState* ep)
+        void AbortEndpointHandles(WsEndpointState* ep)
         {
             HINTERNET ws = nullptr;
             HINTERNET req = nullptr;
-            HINTERNET conn = nullptr;
-            HINTERNET sess = nullptr;
 
             SLockAcquire(&ep->HandleLock);
+            ep->Closing = true;
             ws = ep->WsHandle;
             ep->WsHandle = nullptr;
             req = ep->ReqHandle;
             ep->ReqHandle = nullptr;
-            conn = ep->ConnHandle;
-            ep->ConnHandle = nullptr;
-            sess = ep->SessionHandle;
-            ep->SessionHandle = nullptr;
             SLockRelease(&ep->HandleLock);
 
             if (ws) ::WinHttpCloseHandle(ws);
             if (req) ::WinHttpCloseHandle(req);
-            if (conn) ::WinHttpCloseHandle(conn);
-            if (sess) ::WinHttpCloseHandle(sess);
+        }
+
+        bool InstallReqHandleOrClose(WsEndpointState* ep, HINTERNET hReq)
+        {
+            SLockAcquire(&ep->HandleLock);
+            if (SAtomicLoad(&ep->Bridge->StopRequested) != 0)
+            {
+                SLockRelease(&ep->HandleLock);
+                ::WinHttpCloseHandle(hReq);
+                return false;
+            }
+            ep->Closing = false;
+            ep->ReqHandle = hReq;
+            SLockRelease(&ep->HandleLock);
+            return true;
+        }
+
+        bool IsReqHandleActive(WsEndpointState* ep, HINTERNET expected)
+        {
+            SLockAcquire(&ep->HandleLock);
+            const bool active = !ep->Closing && SAtomicLoad(&ep->Bridge->StopRequested) == 0 && ep->ReqHandle == expected;
+            SLockRelease(&ep->HandleLock);
+            return active;
+        }
+
+        bool PromoteReqToWsHandleOrClose(WsEndpointState* ep, HINTERNET expectedReq, HINTERNET hWs)
+        {
+            HINTERNET oldReq = nullptr;
+            SLockAcquire(&ep->HandleLock);
+            if (ep->Closing || SAtomicLoad(&ep->Bridge->StopRequested) != 0 || ep->ReqHandle != expectedReq)
+            {
+                SLockRelease(&ep->HandleLock);
+                ::WinHttpCloseHandle(hWs);
+                return false;
+            }
+            oldReq = ep->ReqHandle;
+            ep->ReqHandle = nullptr;
+            ep->WsHandle = hWs;
+            SLockRelease(&ep->HandleLock);
+
+            if (oldReq) ::WinHttpCloseHandle(oldReq);
+            return true;
+        }
+
+        bool IsWsHandleActive(WsEndpointState* ep, HINTERNET expected)
+        {
+            SLockAcquire(&ep->HandleLock);
+            const bool active = !ep->Closing && SAtomicLoad(&ep->Bridge->StopRequested) == 0 && ep->WsHandle == expected;
+            SLockRelease(&ep->HandleLock);
+            return active;
         }
 
         bool SendWsUtf8Locked(WsEndpointState* ep, const char* data, u32 len)
@@ -79,7 +121,7 @@ namespace Trade::Bridge::Detail
             WsBridgeState* bridge = ep->Bridge;
             HINTERNET ws = nullptr;
             SLockAcquire(&ep->HandleLock);
-            if (SAtomicLoad(&bridge->StopRequested) == 0) ws = ep->WsHandle;
+            if (!ep->Closing && SAtomicLoad(&bridge->StopRequested) == 0) ws = ep->WsHandle;
             SLockRelease(&ep->HandleLock);
 
             if (!ws) return false;
@@ -157,33 +199,68 @@ namespace Trade::Bridge::Detail
             return ok;
         }
 
+        bool ResubscribeActiveBooksIfRequested(WsEndpointState* ep)
+        {
+            if (ep->IsBusiness || SAtomicExchange(&ep->Bridge->BookResyncRequested, 0u) == 0) return true;
+            SLockAcquire(&ep->SendLock);
+            WsSubSet bookSubs = {};
+            for (u32 i = 0; i < ep->ActiveSubs.Count; i++)
+            {
+                if (strcmp(ep->ActiveSubs.Args[i].Channel, "books") == 0) bookSubs.Args[bookSubs.Count++] = ep->ActiveSubs.Args[i];
+            }
+            bool ok = true;
+            if (bookSubs.Count > 0)
+            {
+                ResetWsL2Book(ep->Bridge);
+                ok = SendSubBatchLocked(ep, "unsubscribe", bookSubs.Args, bookSubs.Count) &&
+                     SendSubBatchLocked(ep, "subscribe", bookSubs.Args, bookSubs.Count);
+            }
+            SLockRelease(&ep->SendLock);
+            return ok;
+        }
+
         void MaybeSendPingAndResubscribe(WsEndpointState* ep)
         {
             WsBridgeState* bridge = ep->Bridge;
             if (SAtomicLoad(&ep->Connected) == 0 || SAtomicLoad(&bridge->StopRequested) != 0) return;
 
-            if (!SyncEndpointSubscriptions(ep)) return;
+            if (!SyncEndpointSubscriptions(ep) || !ResubscribeActiveBooksIfRequested(ep))
+            {
+                SLockAcquire(&ep->SendLock);
+                AbortEndpointHandles(ep);
+                SLockRelease(&ep->SendLock);
+                return;
+            }
 
+            // Sample atomic timestamps BEFORE GetTickCount64() and clamp signed modular delta so concurrent WS receives never underflow.
+            const u32 lastRecv = SAtomicLoad(&ep->LastRecvTickMs);
+            const u32 lastPing = SAtomicLoad(&ep->LastPingTickMs);
             const u32 nowTick32 = (u32)::GetTickCount64();
-            const u32 idleRecvMs = nowTick32 - SAtomicLoad(&ep->LastRecvTickMs);
+            const i32 rawIdleMs = (i32)(nowTick32 - lastRecv);
+            const u32 idleRecvMs = rawIdleMs > 0 ? (u32)rawIdleMs : 0u;
             if (idleRecvMs >= 22000u)
             {
                 // Inbound silence persisted 7s past our 15s ping: force reconnect & immediate REST fallback
                 SLockAcquire(&ep->SendLock);
-                CloseEndpointHandles(ep);
+                AbortEndpointHandles(ep);
                 SLockRelease(&ep->SendLock);
                 return;
             }
 
             if (idleRecvMs >= 15000u)
             {
-                const u32 sincePingMs = nowTick32 - SAtomicLoad(&ep->LastPingTickMs);
+                const i32 rawPingMs = (i32)(nowTick32 - lastPing);
+                const u32 sincePingMs = rawPingMs > 0 ? (u32)rawPingMs : 0u;
                 if (sincePingMs >= 7000u)
                 {
                     SLockAcquire(&ep->SendLock);
                     if (SendWsUtf8Locked(ep, "ping", 4))
                     {
                         SAtomicStore(&ep->LastPingTickMs, (u32)::GetTickCount64());
+                    }
+                    else
+                    {
+                        AbortEndpointHandles(ep);
                     }
                     SLockRelease(&ep->SendLock);
                 }
@@ -227,10 +304,15 @@ namespace Trade::Bridge::Detail
                 ep->ActiveSubs = {};
                 ep->AppliedGen = 0;
                 SLockRelease(&ep->SendLock);
-                if (!ep->IsBusiness) ResetWsL2Book(bridge);
+                if (!ep->IsBusiness)
+                {
+                    SAtomicStore(&bridge->BookResyncRequested, 0u);
+                    ResetWsL2Book(bridge);
+                }
 
                 HINTERNET hSession = ::WinHttpOpen(L"EndfieldTradeHUD/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                                    WINHTTP_NO_PROXY_BYPASS, 0);
+                HINTERNET hConn = nullptr;
 
                 if (hSession)
                 {
@@ -238,75 +320,38 @@ namespace Trade::Bridge::Detail
                     BOOL fastIpv6 = TRUE;
                     ::WinHttpSetOption(hSession, WINHTTP_OPTION_IPV6_FAST_FALLBACK, &fastIpv6, sizeof(fastIpv6));
 
-                    SLockAcquire(&ep->HandleLock);
-                    if (SAtomicLoad(&bridge->StopRequested) != 0)
+                    if (SAtomicLoad(&bridge->StopRequested) == 0) hConn = ::WinHttpConnect(hSession, L"ws.okx.com", 8443, 0);
+                    if (hConn && SAtomicLoad(&bridge->StopRequested) == 0)
                     {
-                        SLockRelease(&ep->HandleLock);
-                        ::WinHttpCloseHandle(hSession);
-                        break;
-                    }
-                    ep->SessionHandle = hSession;
-                    SLockRelease(&ep->HandleLock);
-
-                    HINTERNET hConn = ::WinHttpConnect(hSession, L"ws.okx.com", 8443, 0);
-                    if (hConn)
-                    {
-                        SLockAcquire(&ep->HandleLock);
-                        if (SAtomicLoad(&bridge->StopRequested) != 0)
-                        {
-                            SLockRelease(&ep->HandleLock);
-                            ::WinHttpCloseHandle(hConn);
-                            CloseEndpointHandles(ep);
-                            break;
-                        }
-                        ep->ConnHandle = hConn;
-                        SLockRelease(&ep->HandleLock);
-
                         HINTERNET hReq = ::WinHttpOpenRequest(hConn, L"GET", ep->PathWide, nullptr, WINHTTP_NO_REFERER,
                                                               WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-
                         if (hReq)
                         {
                             DWORD autologon = WINHTTP_AUTOLOGON_SECURITY_LEVEL_MEDIUM;
                             ::WinHttpSetOption(hReq, WINHTTP_OPTION_AUTOLOGON_POLICY, &autologon, sizeof(autologon));
-
-                            SLockAcquire(&ep->HandleLock);
-                            if (SAtomicLoad(&bridge->StopRequested) != 0)
-                            {
-                                SLockRelease(&ep->HandleLock);
-                                ::WinHttpCloseHandle(hReq);
-                                CloseEndpointHandles(ep);
-                                break;
-                            }
-                            ep->ReqHandle = hReq;
-                            SLockRelease(&ep->HandleLock);
-
                             BOOL upgraded = ::WinHttpSetOption(hReq, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0);
-                            if (upgraded)
-                                upgraded = ::WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
-                            if (upgraded) upgraded = ::WinHttpReceiveResponse(hReq, nullptr);
-
-                            if (upgraded && SAtomicLoad(&bridge->StopRequested) == 0)
+                            if (!upgraded || !InstallReqHandleOrClose(ep, hReq))
                             {
-                                HINTERNET hWs = ::WinHttpWebSocketCompleteUpgrade(hReq, 0);
-                                if (hWs)
+                                if (!upgraded) ::WinHttpCloseHandle(hReq);
+                            }
+                            else
+                            {
+                                if (IsReqHandleActive(ep, hReq))
+                                    upgraded =
+                                        ::WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
+                                else
+                                    upgraded = FALSE;
+
+                                if (upgraded && IsReqHandleActive(ep, hReq))
+                                    upgraded = ::WinHttpReceiveResponse(hReq, nullptr);
+                                else
+                                    upgraded = FALSE;
+
+                                HINTERNET hWs = nullptr;
+                                if (upgraded && IsReqHandleActive(ep, hReq)) hWs = ::WinHttpWebSocketCompleteUpgrade(hReq, 0);
+
+                                if (hWs && PromoteReqToWsHandleOrClose(ep, hReq, hWs))
                                 {
-                                    HINTERNET oldReq = nullptr;
-                                    SLockAcquire(&ep->HandleLock);
-                                    if (SAtomicLoad(&bridge->StopRequested) != 0)
-                                    {
-                                        SLockRelease(&ep->HandleLock);
-                                        ::WinHttpCloseHandle(hWs);
-                                        CloseEndpointHandles(ep);
-                                        break;
-                                    }
-                                    oldReq = ep->ReqHandle;
-                                    ep->ReqHandle = nullptr;
-                                    ep->WsHandle = hWs;
-                                    SLockRelease(&ep->HandleLock);
-
-                                    if (oldReq) ::WinHttpCloseHandle(oldReq);
-
                                     const u32 initTick32 = (u32)::GetTickCount64();
                                     SAtomicStore(&ep->LastRecvTickMs, initTick32);
                                     SAtomicStore(&ep->LastPingTickMs, initTick32);
@@ -321,7 +366,7 @@ namespace Trade::Bridge::Detail
                                         u32 assembledLen = 0;
                                         bool overflowDrop = false;
 
-                                        while (SAtomicLoad(&bridge->StopRequested) == 0)
+                                        while (IsWsHandleActive(ep, hWs))
                                         {
                                             DWORD bytesRead = 0;
                                             WINHTTP_WEB_SOCKET_BUFFER_TYPE bufType = WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
@@ -370,8 +415,11 @@ namespace Trade::Bridge::Detail
 
                 const bool wasConnected = SAtomicExchange(&ep->Connected, 0) != 0;
                 SLockAcquire(&ep->SendLock);
-                CloseEndpointHandles(ep);
+                AbortEndpointHandles(ep);
                 SLockRelease(&ep->SendLock);
+
+                if (hConn) ::WinHttpCloseHandle(hConn);
+                if (hSession) ::WinHttpCloseHandle(hSession);
 
                 if (SAtomicLoad(&bridge->StopRequested) == 0)
                 {
@@ -426,10 +474,17 @@ namespace Trade::Bridge::Detail
         if (!ws || !ws->Platform) return;
         WsPlatformState* plat = ws->Platform;
 
+        SAtomicStore(&ws->StopRequested, 1u);
+        SEventSignal(&ws->ControlWakeEvent);
         SEventSignal(&plat->PublicEp.StopEvent);
         SEventSignal(&plat->BusinessEp.StopEvent);
-        CloseEndpointHandles(&plat->PublicEp);
-        CloseEndpointHandles(&plat->BusinessEp);
+
+        // Let the control thread exit first in steady state (< 1 ms) so SendWsUtf8Locked never races with WinHttpCloseHandle;
+        // if a send is blocked on a stalled TCP window beyond 25 ms, aborting endpoint handles below immediately unblocks it.
+        if (plat->ControlThreadHandle) ::WaitForSingleObject(plat->ControlThreadHandle, 25);
+
+        AbortEndpointHandles(&plat->PublicEp);
+        AbortEndpointHandles(&plat->BusinessEp);
 
         HANDLE threads[3] = {};
         u32 threadCount = 0;
@@ -437,7 +492,7 @@ namespace Trade::Bridge::Detail
         if (plat->BusinessEp.ThreadHandle) threads[threadCount++] = plat->BusinessEp.ThreadHandle;
         if (plat->ControlThreadHandle) threads[threadCount++] = plat->ControlThreadHandle;
 
-        if (threadCount > 0) ::WaitForMultipleObjects(threadCount, threads, TRUE, 500);
+        if (threadCount > 0) ::WaitForMultipleObjects(threadCount, threads, TRUE, 450);
 
         if (plat->PublicEp.ThreadHandle)
         {

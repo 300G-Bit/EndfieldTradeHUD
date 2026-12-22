@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(EndfieldTradeHUD VERSION 0.1.0 LANGUAGES CXX)
 
+enable_testing()
 find_package(LoopUI REQUIRED)
 
 loopui_add_app(EndfieldTradeHUD
@@ -43,10 +44,12 @@ loopui_add_app(EndfieldTradeHUD
 
         # UI layer — Chart & Market Depth
         src/ui/chart/chart_canvas.cpp
+        src/ui/chart/chart_hud.cpp
         src/ui/chart/chart_indicators.cpp
         src/ui/chart/chart_interaction.cpp
         src/ui/chart/chart_order_lines.cpp
         src/ui/chart/chart_render.cpp
+        src/ui/chart/chart_ruler_fills.cpp
         src/ui/chart/chart_series.cpp
         src/ui/chart/chart_subpanes.cpp
         src/ui/chart/chart_tactical.cpp
@@ -74,3 +77,19 @@ if(WIN32)
     target_sources(EndfieldTradeHUD PRIVATE src/version.rc)
     target_link_libraries(EndfieldTradeHUD PRIVATE bcrypt crypt32 shell32 winhttp)
 endif()
+
+loopui_add_test(EndfieldEngineTests
+    SOURCES
+        tests/engine_tests.cpp
+        src/core/i18n.cpp
+        src/core/i18n_en.cpp
+        src/core/i18n_format.cpp
+        src/core/i18n_zh.cpp
+        src/engine/paper_engine.cpp
+        src/engine/paper_ledger.cpp
+        src/engine/paper_matching.cpp
+        src/engine/paper_risk.cpp
+        src/engine/paper_storage.cpp
+        src/engine/paper_technicals.cpp)
+
+target_include_directories(EndfieldEngineTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

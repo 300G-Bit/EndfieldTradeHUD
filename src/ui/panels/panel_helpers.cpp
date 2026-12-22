@@ -509,6 +509,8 @@ namespace Trade::Panels
                 state->ChartView.RulerModeActive = false;
             else if (state->ChartView.Draft.Active)
             {
+                state->ChartPostOnly = false;
+                state->ChartDraftWasActive = false;
                 ResetChartOrderFields(state);
                 Trade::Charts::DismissChartOrder(&state->ChartView);
             }
@@ -540,17 +542,58 @@ namespace Trade::Panels
         if (rulerToggled && !state->SettingsOpen) state->ChartView.RulerModeActive = !state->ChartView.RulerModeActive;
         if (spaceTriggered && !state->SettingsOpen)
         {
+            state->ChartPostOnly = false;
             Trade::Charts::OpenChartOrderFromSpaceKey(&state->Engine, &state->ChartView);
+            state->ChartDraftWasActive = state->ChartView.Draft.Active;
             ResetChartOrderFields(state);
             UI::ClearKeyboardFocus();
         }
     }
 
+    namespace
+    {
+        bool IsSymbolVisibleInWatchFilter(i32 watchFilter, const Trade::InstrumentSpec& s)
+        {
+            if (watchFilter == 1 && !s.IsFavorite) return false;
+            if (watchFilter == 2 && s.Category != Trade::InstCategory::UsStock) return false;
+            if (watchFilter == 3 && s.Type != Trade::InstType::Swap) return false;
+            if (watchFilter == 4 && s.Type != Trade::InstType::Spot) return false;
+            return true;
+        }
+
+        void ComputeDefaultTicketQtyForPrice(AppState* state, const Trade::InstrumentSpec& spec, f64 refPrice)
+        {
+            const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.001;
+            const f64 minQty = EffectiveMinOrderQty(spec);
+            const f64 safePx = refPrice > 0.0 ? refPrice : 100.0;
+            if (state->TicketQtyInUsdt && refPrice > 0.0)
+            {
+                const f64 targetUsdt = state->TicketUsdtDraft > 0.0 ? state->TicketUsdtDraft : 1000.0;
+                state->TicketUsdtDraft = targetUsdt;
+                state->TicketQty = Trade::SnapQtyToLot((targetUsdt + 1e-9) / refPrice, lot);
+            }
+            else
+            {
+                state->TicketQty = Trade::SnapQtyToLot(1000.0 / safePx, lot);
+                if (state->TicketQty < minQty) state->TicketQty = Trade::SnapQtyToLot(minQty + lot * 0.5, lot);
+                if (state->TicketQty < lot) state->TicketQty = lot;
+                state->TicketUsdtDraft = (refPrice > 0.0) ? (floor(state->TicketQty * refPrice * 100.0 + 0.5) / 100.0) : 1000.0;
+            }
+        }
+    } // namespace
+
     void SelectInstrumentByIndex(AppState* state, u32 instIdx)
     {
         if (!state || instIdx >= state->Engine.InstrumentCount) return;
+        const Trade::InstrumentSpec& spec = state->Engine.Instruments[instIdx];
+        if (!IsSymbolVisibleInWatchFilter(state->WatchFilter, spec))
+        {
+            state->WatchFilter = 0;
+        }
         state->Engine.SelectedInstrument = instIdx;
         state->ChartView.PanBars = 0;
+        state->ChartPostOnly = false;
+        state->ChartDraftWasActive = false;
         ResetChartOrderFields(state);
         Trade::Charts::DismissChartOrder(&state->ChartView);
         SyncTicketToInstrument(state, instIdx);
@@ -563,13 +606,10 @@ namespace Trade::Panels
         if (!state || instIdx >= state->Engine.InstrumentCount) return;
         const Trade::InstrumentSpec& spec = state->Engine.Instruments[instIdx];
         state->TicketBoundInst = instIdx;
-        state->TicketPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
-        const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.001;
-        const f64 minQty = EffectiveMinOrderQty(spec);
-        const f64 rawQty = 1000.0 / (spec.LastPrice > 0.0 ? spec.LastPrice : 100.0);
-        state->TicketQty = Trade::SnapQtyToLot(rawQty, lot);
-        if (state->TicketQty < minQty) state->TicketQty = Trade::SnapQtyToLot(minQty + lot * 0.5, lot);
-        if (state->TicketQty < lot) state->TicketQty = lot;
+        state->TicketNeedsInitialPrice = (spec.LastPrice <= 0.0);
+        state->TicketPrice = (spec.LastPrice > 0.0) ? Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize) : 0.0;
+        const f64 px = state->TicketPrice > 0.0 ? state->TicketPrice : spec.LastPrice;
+        ComputeDefaultTicketQtyForPrice(state, spec, px);
         const f64 maxLev = EffectiveMaxLeverage(spec);
         if (spec.Type == Trade::InstType::Spot)
         {
@@ -584,13 +624,35 @@ namespace Trade::Panels
         state->TicketTp = 0.0;
         state->TicketSl = 0.0;
         state->TicketPostOnly = false;
-        const f64 px = state->TicketPrice > 0.0 ? state->TicketPrice : spec.LastPrice;
-        state->TicketUsdtDraft = (px > 0.0) ? (floor(state->TicketQty * px * 100.0 + 0.5) / 100.0) : 1000.0;
+        state->ChartPostOnly = false;
         ResetTicketFields(state);
     }
 
+    void RefreshTicketInitialPrice(AppState* state)
+    {
+        if (!state || state->Engine.InstrumentCount == 0) return;
+        if (state->TicketBoundInst != state->Engine.SelectedInstrument)
+        {
+            SyncTicketToInstrument(state, state->Engine.SelectedInstrument);
+            return;
+        }
+        if (!state->TicketNeedsInitialPrice || state->TicketBoundInst >= state->Engine.InstrumentCount) return;
+        const Trade::InstrumentSpec& spec = state->Engine.Instruments[state->TicketBoundInst];
+        if (spec.LastPrice <= 0.0) return;
+
+        state->TicketNeedsInitialPrice = false;
+        if (state->TicketPrice <= 0.0)
+        {
+            state->TicketPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
+            const f64 px = state->TicketPrice > 0.0 ? state->TicketPrice : spec.LastPrice;
+            ComputeDefaultTicketQtyForPrice(state, spec, px);
+            ResetNumberFieldState(state->PriceField);
+            ResetNumberFieldState(state->QtyField);
+        }
+    }
+
     f64 ComputePercentOrderQty(const AppState* state, const Trade::InstrumentSpec& spec, Trade::OrderSide side, Trade::OrderType ordType,
-                               f64 refPrice, f64 leverage, f64 fraction)
+                               f64 refPrice, f64 leverage, f64 fraction, bool reduceOnly)
     {
         if (!state || !std::isfinite(refPrice) || refPrice <= 0.0 || fraction <= 0.0) return 0.0;
         const Trade::PaperLedger& ledger = Trade::ActiveLedger(&state->Engine);
@@ -604,17 +666,53 @@ namespace Trade::Panels
                     held += ledger.Positions[i].Quantity;
             }
             f64 openLocked = 0.0;
-            for (u32 i = 0; i < ledger.OpenOrderCount; i++)
+            if (!(ordType == Trade::OrderType::Market && reduceOnly))
             {
-                const Trade::PaperOrder& o = ledger.OpenOrders[i];
-                if (o.Status == Trade::OrderStatus::Open && o.Type == Trade::InstType::Spot && o.Side == Trade::OrderSide::Sell &&
-                    SStr_Compare(o.InstId, spec.InstId) == 0)
+                for (u32 i = 0; i < ledger.OpenOrderCount; i++)
                 {
-                    openLocked += o.Quantity;
+                    const Trade::PaperOrder& o = ledger.OpenOrders[i];
+                    if (o.Status == Trade::OrderStatus::Open && o.Type == Trade::InstType::Spot && o.Side == Trade::OrderSide::Sell &&
+                        SStr_Compare(o.InstId, spec.InstId) == 0)
+                    {
+                        openLocked += o.Quantity;
+                    }
                 }
             }
             const f64 avail = (held > openLocked) ? (held - openLocked) : 0.0;
             const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.0001;
+            if (avail + 1e-12 < lot) return 0.0;
+            f64 q = floor(((avail * fraction) + 1e-12) / lot) * lot;
+            if (q < lot) q = lot;
+            return q;
+        }
+
+        if (spec.Type == Trade::InstType::Swap && reduceOnly)
+        {
+            const Trade::PosSide reqExistingSide = (side == Trade::OrderSide::Buy) ? Trade::PosSide::Short : Trade::PosSide::Long;
+            f64 posQty = 0.0;
+            for (u32 i = 0; i < ledger.PositionCount; i++)
+            {
+                const Trade::PaperPosition& p = ledger.Positions[i];
+                if (p.Type == Trade::InstType::Swap && p.Side == reqExistingSide && SStr_Compare(p.InstId, spec.InstId) == 0)
+                {
+                    posQty += p.Quantity;
+                }
+            }
+            f64 reservedRo = 0.0;
+            if (ordType == Trade::OrderType::Limit)
+            {
+                for (u32 i = 0; i < ledger.OpenOrderCount; i++)
+                {
+                    const Trade::PaperOrder& o = ledger.OpenOrders[i];
+                    if (o.Status == Trade::OrderStatus::Open && o.Type == Trade::InstType::Swap && o.ReduceOnly && o.Side == side &&
+                        SStr_Compare(o.InstId, spec.InstId) == 0)
+                    {
+                        reservedRo += o.Quantity;
+                    }
+                }
+            }
+            const f64 avail = (posQty > reservedRo) ? (posQty - reservedRo) : 0.0;
+            const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : 0.001;
             if (avail + 1e-12 < lot) return 0.0;
             f64 q = floor(((avail * fraction) + 1e-12) / lot) * lot;
             if (q < lot) q = lot;
@@ -638,10 +736,12 @@ namespace Trade::Panels
     void ApplyQuickPercentSize(AppState* state, f64 fraction)
     {
         if (!state) return;
+        UI::ClearKeyboardFocus();
         const Trade::InstrumentSpec& spec = Trade::ActiveInstrument(&state->Engine);
         const f64 px = (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
         if (px <= 0.0) return;
-        state->TicketQty = ComputePercentOrderQty(state, spec, state->TicketSide, state->TicketType, px, state->TicketLeverage, fraction);
+        state->TicketQty = ComputePercentOrderQty(state, spec, state->TicketSide, state->TicketType, px, state->TicketLeverage, fraction,
+                                                  state->TicketReduceOnly);
         state->TicketUsdtDraft = floor(state->TicketQty * px * 100.0 + 0.5) / 100.0;
         ResetNumberFieldState(state->QtyField);
     }
@@ -654,7 +754,7 @@ namespace Trade::Panels
         if (active)
         {
             bgFn = overlayAccent ? Endfield::RenderActiveOverlayBtnBg : Endfield::RenderActiveModeBtnBg;
-            textCol = overlayAccent ? Endfield::CyanInk() : Endfield::TitleText();
+            textCol = overlayAccent ? Endfield::CyanText() : Endfield::TitleText();
         }
 
         UI::Button::Begin(id, UI::Button::Options{}
@@ -675,6 +775,11 @@ namespace Trade::Panels
             if (active) txtOpts.Bold();
             UI::Text(S("lbl"), Trade::FrameText(label), txtOpts);
         }
-        return UI::Button::End().Activated();
+        const UI::ElementResult res = UI::Button::End();
+        if (res.MousePressed(::Input::PointerButton::Left) || res.Activated())
+        {
+            UI::ClearKeyboardFocus();
+        }
+        return res.Activated();
     }
 } // namespace Trade::Panels

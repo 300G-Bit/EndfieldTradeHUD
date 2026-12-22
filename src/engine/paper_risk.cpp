@@ -46,8 +46,8 @@ namespace Trade
             liqOrd.FeeUsdt = liqFee;
             liqOrd.RealizedPnl = netLiqPnl;
             liqOrd.Status = OrderStatus::Filled;
-            liqOrd.CreatedSec = nowSec;
             liqOrd.FilledTsMs = ResolveExecutionTsMs(eng, instIdx, nowSec);
+            liqOrd.CreatedSec = (nowSec >= 1700000000ull) ? nowSec : (liqOrd.FilledTsMs / 1000ull);
             RecordFill(ledger, liqOrd);
 
             if (eng->Mode == TradingMode::Sim)
@@ -66,7 +66,7 @@ namespace Trade
 
         bool SettleSwapFundingIfDue(EngineState* eng, PaperLedger* ledger, u64 nowSec)
         {
-            if (!eng || !ledger || UI::IsAutomated() || nowSec < 1700000000ull) return false;
+            if (!eng || !ledger || eng->AutomationMode || nowSec < 1700000000ull) return false;
 
             const u64 nowMs = nowSec * 1000ull;
             constexpr u64 c_eightHoursMs = 8ull * 3600ull * 1000ull;
@@ -74,7 +74,7 @@ namespace Trade
 
             for (u32 i = 0; i < ledger->PositionCount; i++)
             {
-                const PaperPosition& p = ledger->Positions[i];
+                PaperPosition& p = ledger->Positions[i];
                 if (p.Type != InstType::Swap || p.Quantity <= 1e-9) continue;
 
                 const i32 instIdx = FindInstrumentIndex(eng, p.InstId);
@@ -98,9 +98,32 @@ namespace Trade
                 const f64 fundingDelta = (p.Side == PosSide::Long) ? -(posNotional * spec.FundingRate) : (posNotional * spec.FundingRate);
                 if (!std::isfinite(fundingDelta) || Abs64(fundingDelta) <= 1e-12) continue;
 
-                ledger->CashUsdt = Max64(0.0, ledger->CashUsdt + fundingDelta);
-                ledger->RealizedPnlUsdt += fundingDelta;
-                ledger->CumulativeFundingUsdt += fundingDelta;
+                f64 appliedDelta = fundingDelta;
+                if (fundingDelta >= 0.0)
+                {
+                    ledger->CashUsdt += fundingDelta;
+                }
+                else
+                {
+                    const f64 charge = -fundingDelta;
+                    if (ledger->CashUsdt >= charge)
+                    {
+                        ledger->CashUsdt -= charge;
+                    }
+                    else
+                    {
+                        const f64 fromCash = Max64(0.0, ledger->CashUsdt);
+                        ledger->CashUsdt = 0.0;
+                        const f64 shortfall = charge - fromCash;
+                        const f64 fromMargin = Min64(Max64(0.0, p.MarginUsed), shortfall);
+                        p.MarginUsed = Max64(0.0, p.MarginUsed - fromMargin);
+                        appliedDelta = -(fromCash + fromMargin);
+                    }
+                }
+                if (Abs64(appliedDelta) <= 1e-12) continue;
+
+                ledger->RealizedPnlUsdt += appliedDelta;
+                ledger->CumulativeFundingUsdt += appliedDelta;
 
                 PaperOrder fundOrd = {};
                 fundOrd.OrderId = ledger->NextOrderId++;
@@ -115,7 +138,7 @@ namespace Trade
                 fundOrd.Leverage = p.Leverage;
                 fundOrd.ReduceOnly = true;
                 fundOrd.FeeUsdt = 0.0;
-                fundOrd.RealizedPnl = fundingDelta;
+                fundOrd.RealizedPnl = appliedDelta;
                 fundOrd.Status = OrderStatus::Filled;
                 fundOrd.CreatedSec = nowSec;
                 fundOrd.FilledTsMs = ResolveExecutionTsMs(eng, instIdx, nowSec);
@@ -125,7 +148,7 @@ namespace Trade
                 if (eng->Mode == TradingMode::Sim)
                 {
                     SChar deltaBuf[32], msg[160];
-                    FormatSignedUsdt(deltaBuf, 32, fundingDelta);
+                    FormatSignedUsdt(deltaBuf, 32, appliedDelta);
                     const f64 ratePct = spec.FundingRate * 100.0;
                     if (eng->Language == UiLang::EnUS)
                         SStr_Format(msg, S("%s 8h funding settled: %s USDT (rate %+.4f%%)"), p.InstId, deltaBuf, ratePct);
@@ -134,6 +157,20 @@ namespace Trade
                     PushToast(eng, 1, PickLang(eng, S("永续资金费已结算"), S("SWAP FUNDING SETTLED")), msg);
                 }
             }
+
+            // Advance stale funding clocks across missed 8h intervals even on flat SWAP instruments
+            for (u32 instIdx = 0; instIdx < eng->InstrumentCount; instIdx++)
+            {
+                InstrumentSpec& spec = eng->Instruments[instIdx];
+                if (spec.Type != InstType::Swap || spec.NextFundingTimeMs == 0 || nowMs < spec.NextFundingTimeMs) continue;
+                spec.NextFundingTimeMs += c_eightHoursMs;
+                if (spec.NextFundingTimeMs <= nowMs)
+                {
+                    spec.NextFundingTimeMs = ((nowMs / c_eightHoursMs) + 1ull) * c_eightHoursMs;
+                }
+            }
+
+            if (settledAny) RefreshLedgerValuation(eng, ledger);
             return settledAny;
         }
 
@@ -208,11 +245,10 @@ namespace Trade
                     closeOrd.ReduceOnly = true;
                     closeOrd.FeeUsdt = execPx * p.Quantity * LookupFeeRate(eng, p.Type, false);
                     closeOrd.Status = OrderStatus::Filled;
-                    closeOrd.CreatedSec = nowSec;
                     closeOrd.FilledTsMs = ResolveExecutionTsMs(eng, instIdx, nowSec);
+                    closeOrd.CreatedSec = (nowSec >= 1700000000ull) ? nowSec : (closeOrd.FilledTsMs / 1000ull);
 
                     ApplyFillToPositions(eng, ledger, &closeOrd);
-                    if (ledger->CashUsdt < 0.0) ledger->CashUsdt = 0.0;
                     RecordFill(ledger, closeOrd);
                     changed = true;
 
@@ -231,7 +267,7 @@ namespace Trade
 
     bool UpdatePositionTpSl(EngineState* eng, u64 posId, f64 newTpPrice, f64 newSlPrice)
     {
-        if (!eng) return false;
+        if (!eng || eng->Mode == TradingMode::Live) return false;
         PaperLedger& ledger = ActiveLedger(eng);
         for (u32 i = 0; i < ledger.PositionCount; i++)
         {
@@ -284,7 +320,7 @@ namespace Trade
 
     bool CancelSimOrder(EngineState* eng, u64 orderId)
     {
-        if (!eng) return false;
+        if (!eng || eng->Mode == TradingMode::Live) return false;
         PaperLedger& ledger = ActiveLedger(eng);
         for (u32 i = 0; i < ledger.OpenOrderCount; i++)
         {

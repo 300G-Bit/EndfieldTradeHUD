@@ -268,7 +268,7 @@ namespace Trade::I18n
         if (av >= 1000000000.0)
             SStr_Format(out, cap, S("$%.2fB"), usd / 1000000000.0);
         else if (av >= 1000000.0)
-            SStr_Format(out, cap, S("$%.1fM"), usd / 1000000.0);
+            SStr_Format(out, cap, S("$%.2fM"), usd / 1000000.0);
         else if (av >= 1000.0)
             SStr_Format(out, cap, S("$%.1fK"), usd / 1000.0);
         else

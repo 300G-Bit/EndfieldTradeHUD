@@ -339,8 +339,8 @@ namespace Trade::Charts::Internal
             }
         }
 
-        // Chart-Direct Draft Order Entry + TP / SL Draggable Lines
-        if (vs->Draft.Active)
+        // Chart-Direct Draft Order Entry + TP / SL Draggable Lines (Sim Mode Only)
+        if (f.Eng->Mode == TradingMode::Sim && vs->Draft.Active)
         {
             const f64 entryPx = (vs->Draft.Type == OrderType::Market) ? spec.LastPrice : vs->Draft.Price;
             const bool isBuy = (vs->Draft.Side == OrderSide::Buy);
@@ -447,67 +447,153 @@ namespace Trade::Charts::Internal
 
     void DrawRightAxisPricePills(const ChartPlotFrame& f)
     {
+        ChartRuntimeState& rt = RuntimeState();
+        rt.PlacedAxisPillCount = 0;
+
         const InstrumentSpec& spec = *f.Spec;
         const ViewState* vs = f.Vs;
+        const bool simDraftActive = (f.Eng->Mode == TradingMode::Sim && vs->Draft.Active);
 
-        // Right-Axis Price Pills (Live Price + Draft Entry/TP/SL)
-        if (f.HasLiveAxisBadge)
+        auto reserveAxisPill = [&](Rect32 r)
         {
-            f32 liveBadgeAlpha = 1.0f;
-            if (f.HasHoverPriceBadge && abs(f.HoverBadgeY - f.LiveAxisBadgeY) < 20) liveBadgeAlpha = 1.0f - vs->CrosshairAlpha;
-            if (f.HasDraftAxisBadge && abs(f.DraftAxisBadgeY - f.LiveAxisBadgeY) < 18) liveBadgeAlpha = MinF32(liveBadgeAlpha, 0.25f);
-
-            if (liveBadgeAlpha > 0.03f)
+            if (rt.PlacedAxisPillCount < 8u && r.Right > r.Left && r.Bottom > r.Top)
             {
-                if (liveBadgeAlpha < 0.999f) Renderer::PushOpacity(liveBadgeAlpha);
-                const Rect32 tagR = {f.PricePlot.Right + 2, f.LiveAxisBadgeY - 9, f.Box.Right - 3, f.LiveAxisBadgeY + 9};
-                Renderer::FillRect(tagR, Endfield::Tokens::Yellow);
-                if (!f.Dark) Renderer::DrawRect(tagR, Endfield::Tokens::NearBlack, 1);
-                SChar lastTxt[32];
-                FormatPrice(lastTxt, 32, spec.LastPrice, spec.TickSize);
-                Renderer::DrawString(FrameText(lastTxt), tagR, Endfield::Tokens::NearBlack,
-                                     TabularFont(Endfield::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
-                                     Renderer::TextOverflow::Hidden);
-                if (liveBadgeAlpha < 0.999f) Renderer::PopOpacity();
+                rt.PlacedAxisPills[rt.PlacedAxisPillCount++] = r;
+            }
+        };
+
+        auto overlapsAxisPill = [&](Rect32 cand) -> bool
+        {
+            const Rect32 pad = {cand.Left, cand.Top - 1, cand.Right, cand.Bottom + 1};
+            for (u32 i = 0; i < rt.PlacedAxisPillCount; i++)
+            {
+                if (RectsIntersect(pad, rt.PlacedAxisPills[i])) return true;
+            }
+            return false;
+        };
+
+        struct PendingDraftPill
+        {
+            LineDragKind Kind = LineDragKind::None;
+            f64 Price = 0.0;
+            i32 RawY = 0;
+            i32 PlacedY = 0;
+            Rect32 Rect = {};
+            Color Bg = {};
+            Color Fg = {};
+            Color Ring = {};
+            i32 PrefDir = -1;
+        };
+
+        PendingDraftPill draftPills[3] = {};
+        u32 draftPillCount = 0;
+
+        if (simDraftActive)
+        {
+            const bool isBuy = (vs->Draft.Side == OrderSide::Buy);
+            const bool allowDraftTpSl = !(spec.Type == InstType::Spot && !isBuy);
+            const i32 minCenterY = f.PricePlot.Top + 8;
+            const i32 maxCenterY = MaxI32(minCenterY, f.PricePlot.Bottom - 8);
+
+            auto enqueueDraftPill = [&](LineDragKind kind, f64 px, Color bgCol, Color fgCol, Color ringCol, i32 prefDir)
+            {
+                if (px <= 0.0 || px < f.MinPx || px > f.MaxPx || draftPillCount >= 3u) return;
+                const i32 rawY = ClampI32((i32)roundf(PriceToY(f, px)), minCenterY, maxCenterY);
+                i32 bestY = rawY;
+                Rect32 candR = {f.PricePlot.Right + 2, bestY - 8, f.Box.Right - 3, bestY + 8};
+                if (overlapsAxisPill(candR))
+                {
+                    bool found = false;
+                    const i32 dirs[2] = {prefDir, -prefDir};
+                    for (i32 step = 1; step <= 6 && !found; step++)
+                    {
+                        for (i32 d = 0; d < 2; d++)
+                        {
+                            const i32 tryY = ClampI32(rawY + dirs[d] * step * 17, minCenterY, maxCenterY);
+                            const Rect32 tryR = {f.PricePlot.Right + 2, tryY - 8, f.Box.Right - 3, tryY + 8};
+                            if (!overlapsAxisPill(tryR))
+                            {
+                                bestY = tryY;
+                                candR = tryR;
+                                found = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                reserveAxisPill(candR);
+                draftPills[draftPillCount++] = {
+                    .Kind = kind,
+                    .Price = px,
+                    .RawY = rawY,
+                    .PlacedY = bestY,
+                    .Rect = candR,
+                    .Bg = bgCol,
+                    .Fg = fgCol,
+                    .Ring = ringCol,
+                    .PrefDir = prefDir,
+                };
+            };
+
+            // Place Entry first so TP and SL stack cleanly outward without colliding with Entry or each other
+            const f64 draftAxisPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
+            enqueueDraftPill(LineDragKind::DraftEntry, draftAxisPx, Endfield::Tokens::CounterBg, Endfield::Tokens::Yellow,
+                             f.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack, -1);
+            if (allowDraftTpSl)
+            {
+                enqueueDraftPill(LineDragKind::DraftTp, vs->Draft.TpPrice, f.Dark ? Color(0x2EEA8B) : Endfield::Tokens::GreenInkLight,
+                                 f.Dark ? Endfield::Tokens::NearBlack : Color(0xFFFFFF), Color(0, 0, 0, 0), isBuy ? -1 : 1);
+                enqueueDraftPill(LineDragKind::DraftSl, vs->Draft.SlPrice, f.Dark ? Color(0xFF4D4F) : Endfield::Tokens::RedInkLight,
+                                 Color(0xFFFFFF), Color(0, 0, 0, 0), isBuy ? 1 : -1);
             }
         }
 
-        if (vs->Draft.Active)
+        // Right-Axis Live Price Pill (yields cleanly when overlapped by an active Draft pill or Crosshair hover pill)
+        if (f.HasLiveAxisBadge)
         {
-            const bool allowDraftTpSl = !(spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
-            auto drawDraftAxisPill = [&](LineDragKind dragKind, f64 px, Color bgCol, Color fgCol, Color ringCol)
+            const Rect32 tagR = {f.PricePlot.Right + 2, f.LiveAxisBadgeY - 9, f.Box.Right - 3, f.LiveAxisBadgeY + 9};
+            if (!overlapsAxisPill(tagR))
             {
-                if (px <= 0.0 || px < f.MinPx || px > f.MaxPx) return;
-                const i32 py = ClampI32((i32)roundf(PriceToY(f, px)), f.PricePlot.Top + 9, f.PricePlot.Bottom - 9);
-                const Rect32 pR = {f.PricePlot.Right + 2, py - 8, f.Box.Right - 3, py + 8};
-                RegisterDraggableLineHit(dragKind, 0, px, py, pR);
-                if (f.HasHoverPriceBadge && vs->CrosshairAlpha > 0.6f && abs(f.HoverBadgeY - py) < 18) return;
-                Renderer::FillRect(pR, bgCol);
-                if (ringCol.A > 0) Renderer::DrawRect(pR, ringCol, 1);
-                SChar pTxt[32];
-                FormatPrice(pTxt, 32, px, spec.TickSize);
-                Renderer::DrawString(FrameText(pTxt), pR, fgCol, TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold),
-                                     Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
-            };
+                f32 liveBadgeAlpha = 1.0f;
+                if (f.HasHoverPriceBadge && abs(f.HoverBadgeY - f.LiveAxisBadgeY) < 20) liveBadgeAlpha = 1.0f - vs->CrosshairAlpha;
 
-            if (allowDraftTpSl)
-            {
-                drawDraftAxisPill(LineDragKind::DraftTp, vs->Draft.TpPrice, f.Dark ? Color(0x2EEA8B) : Endfield::Tokens::GreenInkLight,
-                                  f.Dark ? Endfield::Tokens::NearBlack : Color(0xFFFFFF), Color(0, 0, 0, 0));
-                drawDraftAxisPill(LineDragKind::DraftSl, vs->Draft.SlPrice, f.Dark ? Color(0xFF4D4F) : Endfield::Tokens::RedInkLight,
-                                  Color(0xFFFFFF), Color(0, 0, 0, 0));
+                if (liveBadgeAlpha > 0.03f)
+                {
+                    if (liveBadgeAlpha < 0.999f) Renderer::PushOpacity(liveBadgeAlpha);
+                    Renderer::FillRect(tagR, Endfield::Tokens::Yellow);
+                    if (!f.Dark) Renderer::DrawRect(tagR, Endfield::Tokens::NearBlack, 1);
+                    SChar lastTxt[32];
+                    FormatPrice(lastTxt, 32, spec.LastPrice, spec.TickSize);
+                    Renderer::DrawString(FrameText(lastTxt), tagR, Endfield::Tokens::NearBlack,
+                                         TabularFont(Endfield::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                                         Renderer::TextOverflow::Hidden);
+                    if (liveBadgeAlpha < 0.999f) Renderer::PopOpacity();
+                    reserveAxisPill(tagR);
+                }
             }
-            const f64 draftAxisPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
-            drawDraftAxisPill(LineDragKind::DraftEntry, draftAxisPx, Endfield::Tokens::CounterBg, Endfield::Tokens::Yellow,
-                              f.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack);
+        }
+
+        // Draw placed Draft pills (TP/SL first, Entry last so Entry stays visually crisp)
+        for (i32 i = (i32)draftPillCount - 1; i >= 0; i--)
+        {
+            const PendingDraftPill& dp = draftPills[i];
+            RegisterDraggableLineHit(dp.Kind, 0, dp.Price, dp.RawY, dp.Rect);
+            if (f.HasHoverPriceBadge && vs->CrosshairAlpha > 0.6f && abs(f.HoverBadgeY - dp.PlacedY) < 18) continue;
+            Renderer::FillRect(dp.Rect, dp.Bg);
+            if (dp.Ring.A > 0) Renderer::DrawRect(dp.Rect, dp.Ring, 1);
+            SChar pTxt[32];
+            FormatPrice(pTxt, 32, dp.Price, spec.TickSize);
+            Renderer::DrawString(FrameText(pTxt), dp.Rect, dp.Fg, TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold),
+                                 Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
         }
     }
 
-    bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotTop, i32 priceH, Point32 mouse,
-                                       LineDragKind* outKind, u64* outId, f64* outPx)
+    bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotLeft, i32 plotTop, i32 plotW,
+                                       i32 priceH, Point32 mouse, LineDragKind* outKind, u64* outId, f64* outPx)
     {
-        if (!vs->ScaleInitialized || priceH <= 10) return false;
+        if (!eng || !vs || eng->Mode != TradingMode::Sim || !vs->ScaleInitialized || priceH <= 10) return false;
 
+        const bool inPlotHoriz = (plotW > 0 && mouse.X >= plotLeft && mouse.X <= plotLeft + plotW);
         const DraggableLineHitTable& lineHits = RuntimeState().LineHits;
         if (lineHits.InstIdx == instIdx && lineHits.Count > 0)
         {
@@ -524,7 +610,9 @@ namespace Trade::Charts::Internal
                 }
             }
 
-            // 2. Horizontal price-rule +-11px hit test in reverse painter order (topmost drawn rule wins ties)
+            // 2. Horizontal price-rule +-11px hit test restricted strictly to plot canvas X-range (excludes right price-axis gutter)
+            if (!inPlotHoriz) return false;
+
             i32 bestDist = 12;
             i32 bestIdx = -1;
             for (i32 i = (i32)lineHits.Count - 1; i >= 0; i--)
@@ -547,6 +635,7 @@ namespace Trade::Charts::Internal
         }
 
         // Analytical fallback when hit table has not yet been populated for instIdx
+        if (!inPlotHoriz) return false;
         const f64 minPx = vs->AnimMinPx;
         const f64 maxPx = MaxF(minPx + 1e-12, vs->AnimMaxPx);
         const f64 spanPx = maxPx - minPx;

@@ -11,13 +11,18 @@ namespace Trade::Panels
         state->CmdPaletteOpen = true;
         state->CmdPaletteSelected = 0;
         state->CmdPaletteQueryRev = UINT64_MAX;
-        state->Engine.Confirm.Active = false;
+        state->CmdPaletteCacheValid = false;
+        DismissConfirmBand(state);
         if (state->CmdPaletteInput)
         {
             UI::TextInput::Clear(state->CmdPaletteInput);
             UI::TextInput::RequestFocus(state->CmdPaletteInput, true);
         }
-        if (state->CmdPaletteListView) UI::ListView::RevealKey(state->CmdPaletteListView, 1);
+        if (state->CmdPaletteListView)
+        {
+            UI::ListView::SetCursorKey(state->CmdPaletteListView, 1);
+            UI::ListView::RevealKey(state->CmdPaletteListView, 1);
+        }
     }
 
     void CloseCommandPalette(AppState* state)
@@ -106,15 +111,30 @@ namespace Trade::Panels
             CatalogSymbol = 2
         };
 
-        struct PaletteEntry
-        {
-            u8 Kind;
-            u8 Rank;
-            u16 Index;
-        };
-        static_assert(__is_trivially_destructible(PaletteEntry));
+        using PaletteEntry = CmdPaletteEntry;
 
-        constexpr u32 kMaxPaletteEntries = Trade::MaxCatalogItems + 64;
+        u64 ComputePaletteWatchHash(const Trade::EngineState& eng)
+        {
+            u64 h = 14695981039346656037ull;
+            for (u32 i = 0; i < eng.InstrumentCount; i++)
+            {
+                const Trade::InstrumentSpec& s = eng.Instruments[i];
+                const u64 flags = (s.InWatchlist ? 1ull : 0ull) | (s.IsFavorite ? 2ull : 0ull);
+                h = (h ^ flags) * 1099511628211ull;
+                for (u32 k = 0; s.InstId[k] != u'\0' && k < 24; k++)
+                    h = (h ^ (u64)s.InstId[k]) * 1099511628211ull;
+            }
+            if (eng.CatalogCount > 0)
+            {
+                const SChar* firstId = eng.Catalog[0].InstId;
+                const SChar* lastId = eng.Catalog[eng.CatalogCount - 1].InstId;
+                for (u32 k = 0; firstId[k] != u'\0' && k < 16; k++)
+                    h = (h ^ (u64)firstId[k]) * 1099511628211ull;
+                for (u32 k = 0; lastId[k] != u'\0' && k < 16; k++)
+                    h = (h ^ (u64)lastId[k]) * 1099511628211ull;
+            }
+            return h;
+        }
 
         bool MatchesQuickAction(const QuickActionDef& def, const SChar* q)
         {
@@ -215,6 +235,33 @@ namespace Trade::Panels
             return count;
         }
 
+        void EnsurePaletteEntriesCached(AppState* state, const SChar* rawQuery)
+        {
+            const SChar* safeQuery = rawQuery ? rawQuery : S("");
+            const Trade::EngineState& eng = state->Engine;
+            const u32 catCount = eng.CatalogCount < Trade::MaxCatalogItems ? eng.CatalogCount : Trade::MaxCatalogItems;
+            const u64 watchHash = ComputePaletteWatchHash(eng);
+
+            if (state->CmdPaletteCacheValid && SStr_Compare(state->CachedCmdPaletteQuery, safeQuery) == 0 &&
+                state->CachedCmdPaletteCatalogCount == catCount && state->CachedCmdPaletteInstCount == eng.InstrumentCount &&
+                state->CachedCmdPaletteMode == eng.Mode && state->CachedCmdPaletteSelectedInst == eng.SelectedInstrument &&
+                state->CachedCmdPaletteWatchHash == watchHash)
+            {
+                return;
+            }
+
+            SStr_Copy(state->CachedCmdPaletteQuery, 128, safeQuery);
+            state->CachedCmdPaletteCatalogCount = catCount;
+            state->CachedCmdPaletteInstCount = eng.InstrumentCount;
+            state->CachedCmdPaletteMode = eng.Mode;
+            state->CachedCmdPaletteSelectedInst = eng.SelectedInstrument;
+            state->CachedCmdPaletteWatchHash = watchHash;
+            state->CachedCmdPaletteCount =
+                BuildPaletteEntries(state, safeQuery, &state->CachedCmdPaletteActionOnly, state->CachedCmdPaletteCleanQuery, 128,
+                                    state->CachedCmdPaletteEntries, MaxCmdPaletteEntries);
+            state->CmdPaletteCacheValid = true;
+        }
+
         void ExecuteQuickAction(AppState* state, CmdActionId action)
         {
             if ((u32)action <= (u32)CmdActionId::Timeframe1D)
@@ -249,6 +296,8 @@ namespace Trade::Panels
                 ExitSettingsViewIfOpen(state);
                 state->Engine.Mode = Trade::TradingMode::Live;
                 state->BlotterTab = 0;
+                state->ChartPostOnly = false;
+                state->ChartDraftWasActive = false;
                 ResetChartOrderFields(state);
                 Trade::Charts::DismissChartOrder(&state->ChartView);
                 Trade::SaveEngineState(&state->Engine);
@@ -300,6 +349,7 @@ namespace Trade::Panels
                 {
                     ExitSettingsViewIfOpen(state);
                     state->CatalogCacheValid = false;
+                    state->CmdPaletteCacheValid = false;
                     SelectInstrumentByIndex(state, (u32)addedIdx);
                 }
             }
@@ -322,20 +372,21 @@ namespace Trade::Panels
                              .Bold(isHighlighted)
                              .FontFamily(Endfield::FontForText(actTitle, false))
                              .FontColor(isHighlighted ? Endfield::TitleText() : Endfield::BodyText())
-                             .TextWrap(UI::TextWrap::NoWrap));
+                             .TextWrap(UI::TextWrap::NoWrap)
+                             .TextOverflow(Renderer::TextOverflow::Ellipsis));
 
                 UI::BeginContainer(act.SemanticId, UI::ElementOptions{}
                                                        .FlexShrink(0)
                                                        .Padding(UI::Padding(2, 6))
                                                        .BackgroundColor(Endfield::WellBg())
                                                        .Border(UI::Border(1))
-                                                       .BorderColor(Endfield::Tokens::Cyan));
+                                                       .BorderColor(Endfield::CyanBorder()));
                 {
                     UI::Text(S("tag"), FrameText(actTag),
                              UI::TextOptions{}
                                  .FontSize(9)
                                  .FontFamily(Endfield::FontForText(actTag, true))
-                                 .FontColor(Endfield::CyanInk())
+                                 .FontColor(Endfield::CyanText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
                 UI::EndContainer();
@@ -363,19 +414,23 @@ namespace Trade::Panels
             {
                 UI::Text(S("id"), FrameText(instId),
                          UI::TextOptions{}
+                             .FlexShrink(1)
+                             .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
                              .Bold()
                              .FontFamily(Endfield::DisplayFontFamily())
                              .FontColor(Endfield::TitleText())
-                             .TextWrap(UI::TextWrap::NoWrap));
+                             .TextWrap(UI::TextWrap::NoWrap)
+                             .TextOverflow(Renderer::TextOverflow::Ellipsis));
                 if (fromWatch)
                 {
                     const SChar* wTag = Trade::Tr(lang, S("自选"), S("WATCH"));
                     UI::Text(S("w"), FrameText(wTag),
                              UI::TextOptions{}
+                                 .FlexShrink(0)
                                  .FontSize(9)
                                  .FontFamily(Endfield::FontForText(wTag, true))
-                                 .FontColor(Endfield::AccentInk())
+                                 .FontColor(Endfield::AccentText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
             }
@@ -387,7 +442,7 @@ namespace Trade::Panels
                          .FontSize(10)
                          .TabularNums(true)
                          .FontFamily(Endfield::FontForText(rhsMeta, true))
-                         .FontColor(iCat == Trade::InstCategory::UsStock ? Endfield::CyanInk() : Endfield::SteelText())
+                         .FontColor(iCat == Trade::InstCategory::UsStock ? Endfield::CyanText() : Endfield::SteelText())
                          .TextWrap(UI::TextWrap::NoWrap));
         }
     } // namespace
@@ -397,7 +452,16 @@ namespace Trade::Panels
     // =========================================================================
     void BuildCommandPaletteOverlay(AppState* state)
     {
-        if (!state || !state->CmdPaletteOpen) return;
+        if (!state) return;
+        if (!state->CmdPaletteOpen)
+        {
+            if (state->CmdPaletteScopeId.IsValid())
+            {
+                UI::PopFocusScope(state->CmdPaletteScopeId);
+                state->CmdPaletteScopeId = {};
+            }
+            return;
+        }
         if (UI::CancelPressed())
         {
             CloseCommandPalette(state);
@@ -410,10 +474,10 @@ namespace Trade::Panels
         const u16 boxW = (u16)(winSz.Width > 560 ? 520 : (winSz.Width > 280 ? (winSz.Width - 40) : 240));
         const u16 maxListH = (u16)(winSz.Height > 540 ? 342 : (winSz.Height > 380 ? (winSz.Height - 200) : 190));
 
-        PaletteEntry entries[kMaxPaletteEntries];
         u32 entryCount = 0;
         bool actionOnlyMode = false;
-        SChar cleanQuery[128] = {};
+        const PaletteEntry* entries = state->CachedCmdPaletteEntries;
+        const SChar* cleanQuery = state->CachedCmdPaletteCleanQuery;
         bool closeRequested = false;
         i32 activatedEntryIdx = -1;
         bool directSymbolSubmitted = false;
@@ -431,7 +495,7 @@ namespace Trade::Panels
                                                        .Hoverable()
                                                        .Clickable()
                                                        .SuppressInteractionOverlays()
-                                                       .BackgroundColor(Color(0, 0, 0, 155)));
+                                                       .BackgroundColor(Endfield::ModalScrim()));
         {
             UI::Element& boxEl = UI::BeginContainer(S("cmd_palette_box"), UI::ElementOptions{}
                                                                               .Width(UI::SizePixels(boxW))
@@ -464,7 +528,7 @@ namespace Trade::Panels
                                  .FontSize(10)
                                  .Bold()
                                  .FontFamily(Endfield::FontForText(hdrTxt, true))
-                                 .FontColor(Endfield::AccentInk())
+                                 .FontColor(Endfield::AccentText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                     if (BuildToolbarPill(S("btn_close_cmd_palette"), S("ESC"), false, false, 19, 6, 9)) closeRequested = true;
                 }
@@ -479,14 +543,22 @@ namespace Trade::Panels
 
                 const SString qStr = UI::TextInput::Text(state->CmdPaletteInput);
                 const SChar* rawQuery = qStr.Data ? qStr.Data->Base : S("");
-                entryCount = BuildPaletteEntries(state, rawQuery, &actionOnlyMode, cleanQuery, 128, entries, kMaxPaletteEntries);
+                EnsurePaletteEntriesCached(state, rawQuery);
+                entryCount = state->CachedCmdPaletteCount;
+                actionOnlyMode = state->CachedCmdPaletteActionOnly;
+                cleanQuery = state->CachedCmdPaletteCleanQuery;
 
+                bool revealCursorThisFrame = false;
                 const u64 curRev = UI::TextInput::Revision(state->CmdPaletteInput);
                 if (curRev != state->CmdPaletteQueryRev)
                 {
                     state->CmdPaletteQueryRev = curRev;
                     state->CmdPaletteSelected = 0;
-                    if (entryCount > 0) UI::ListView::RevealKey(state->CmdPaletteListView, 1);
+                    if (entryCount > 0)
+                    {
+                        UI::ListView::SetCursorKey(state->CmdPaletteListView, 1);
+                        revealCursorThisFrame = true;
+                    }
                 }
 
                 if (entryCount == 0)
@@ -506,10 +578,21 @@ namespace Trade::Panels
                 }
                 else
                 {
+                    if (state->CmdPaletteSelected < 0 || (u32)state->CmdPaletteSelected >= entryCount)
+                    {
+                        state->CmdPaletteSelected = 0;
+                    }
+                    const i64 preCursor = UI::ListView::CursorIndex(state->CmdPaletteListView);
+                    if (preCursor != (i64)state->CmdPaletteSelected)
+                    {
+                        UI::ListView::SetCursorKey(state->CmdPaletteListView, (u64)(state->CmdPaletteSelected + 1));
+                    }
+
                     UI::ListView::Params lvParams = {};
                     lvParams.Rows = {.Rows = nullptr, .Count = (i64)entryCount, .UniformRowHeight = 38.0f};
                     lvParams.FilterKeyboard = sRes.Keyboard;
                     lvParams.Submit = sRes.Submitted;
+                    lvParams.RevealCursor = revealCursorThisFrame;
 
                     UI::ListView::Begin(S("cmd_palette_list"), state->CmdPaletteListView, lvParams,
                                         UI::ListView::Options{}
@@ -523,7 +606,7 @@ namespace Trade::Panels
                                             .SuppressKeyboardFocusRing());
                     {
                         i64 cursorIdx = UI::ListView::CursorIndex(state->CmdPaletteListView);
-                        if (cursorIdx < 0 || cursorIdx >= (i64)entryCount) cursorIdx = 0;
+                        if (cursorIdx < 0 || cursorIdx >= (i64)entryCount) cursorIdx = (i64)state->CmdPaletteSelected;
                         state->CmdPaletteSelected = (i32)cursorIdx;
 
                         const i64 visCount = UI::ListView::VisibleRowCount(state->CmdPaletteListView);
@@ -542,18 +625,19 @@ namespace Trade::Panels
                                                        .BackgroundColor(Color(0, 0, 0, 0))
                                                        .SuppressInteractionOverlays());
                             {
-                                UI::BeginContainer(UI::CopyFrameText(rowId),
-                                                   UI::ElementOptions{}
-                                                       .Width(UI::SizeFill())
-                                                       .Height(UI::SizeFill())
-                                                       .Padding(UI::Padding(4, 10))
-                                                       .Row()
-                                                       .AlignItems(UI::AlignItems::Center)
-                                                       .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                       .Gap(8)
-                                                       .BackgroundColor(isHighlighted ? Endfield::WellBg() : Endfield::PanelBg())
-                                                       .Border(UI::Border(1, 1, 1, isHighlighted ? 3 : 1))
-                                                       .BorderColor(isHighlighted ? Endfield::AccentInk() : Endfield::SubtleRingColor()));
+                                UI::BeginContainer(
+                                    UI::CopyFrameText(rowId),
+                                    UI::ElementOptions{}
+                                        .Width(UI::SizeFill())
+                                        .Height(UI::SizeFill())
+                                        .Padding(UI::Padding(4, 10))
+                                        .Row()
+                                        .AlignItems(UI::AlignItems::Center)
+                                        .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                        .Gap(8)
+                                        .BackgroundColor(isHighlighted ? Endfield::WellBg() : Endfield::PanelBg())
+                                        .Border(UI::Border(1, 1, 1, isHighlighted ? 3 : 1))
+                                        .BorderColor(isHighlighted ? Endfield::AccentBorder() : Endfield::SubtleRingColor()));
                                 {
                                     RenderPaletteRowContent(state, entries[(u32)ri], isHighlighted, lang, isZh);
                                 }
@@ -588,6 +672,7 @@ namespace Trade::Panels
                     UI::ConsumeEvent(evt);
                     const i32 nextIdx = (state->CmdPaletteSelected + 1 < (i32)entryCount) ? (state->CmdPaletteSelected + 1) : 0;
                     state->CmdPaletteSelected = nextIdx;
+                    UI::ListView::SetCursorKey(state->CmdPaletteListView, (u64)(nextIdx + 1));
                     UI::ListView::RevealKey(state->CmdPaletteListView, (u64)(nextIdx + 1));
                 }
                 else if (evt->Key == ::Input::Keys::ArrowUp)
@@ -595,6 +680,7 @@ namespace Trade::Panels
                     UI::ConsumeEvent(evt);
                     const i32 prevIdx = (state->CmdPaletteSelected > 0) ? (state->CmdPaletteSelected - 1) : ((i32)entryCount - 1);
                     state->CmdPaletteSelected = prevIdx;
+                    UI::ListView::SetCursorKey(state->CmdPaletteListView, (u64)(prevIdx + 1));
                     UI::ListView::RevealKey(state->CmdPaletteListView, (u64)(prevIdx + 1));
                 }
                 else if (evt->Key == ::Input::Keys::Enter || evt->Key == ::Input::Key::FromCode(::Input::KeyCode::NumpadEnter))
@@ -622,6 +708,7 @@ namespace Trade::Panels
             {
                 ExitSettingsViewIfOpen(state);
                 state->CatalogCacheValid = false;
+                state->CmdPaletteCacheValid = false;
                 CloseCommandPalette(state);
                 SelectInstrumentByIndex(state, (u32)added);
             }

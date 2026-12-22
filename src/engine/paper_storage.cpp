@@ -32,7 +32,7 @@ namespace Trade
             for (u32 i = 0; i < pl.PositionCount; i++)
             {
                 const PaperPosition& p = pl.Positions[i];
-                Json::Value jp = Json::MakeObject(a, 10);
+                Json::Value jp = Json::MakeObject(a, 11);
                 Json::ObjectSet(a, &jp, S("id"), Json::MakeNumber((f64)p.Id));
                 Json::ObjectSet(a, &jp, S("instId"), Json::MakeString(a, p.InstId));
                 Json::ObjectSet(a, &jp, S("type"), Json::MakeNumber((f64)(u8)p.Type));
@@ -40,6 +40,7 @@ namespace Trade
                 Json::ObjectSet(a, &jp, S("qty"), Json::MakeNumber(p.Quantity));
                 Json::ObjectSet(a, &jp, S("avgEntry"), Json::MakeNumber(p.AvgEntry));
                 Json::ObjectSet(a, &jp, S("leverage"), Json::MakeNumber(p.Leverage));
+                Json::ObjectSet(a, &jp, S("marginUsed"), Json::MakeNumber(p.MarginUsed));
                 Json::ObjectSet(a, &jp, S("tp"), Json::MakeNumber(p.TpPrice));
                 Json::ObjectSet(a, &jp, S("sl"), Json::MakeNumber(p.SlPrice));
                 Json::ObjectSet(a, &jp, S("openFee"), Json::MakeNumber(p.UnamortizedOpenFee));
@@ -74,7 +75,7 @@ namespace Trade
             for (u32 i = 0; i < pl.FillCount; i++)
             {
                 const PaperOrder& f = pl.FillHistory[i];
-                Json::Value jf = Json::MakeObject(a, 14);
+                Json::Value jf = Json::MakeObject(a, 15);
                 Json::ObjectSet(a, &jf, S("id"), Json::MakeNumber((f64)f.OrderId));
                 Json::ObjectSet(a, &jf, S("instId"), Json::MakeString(a, f.InstId));
                 Json::ObjectSet(a, &jf, S("type"), Json::MakeNumber((f64)(u8)f.Type));
@@ -86,6 +87,7 @@ namespace Trade
                 Json::ObjectSet(a, &jf, S("fee"), Json::MakeNumber(f.FeeUsdt));
                 Json::ObjectSet(a, &jf, S("rpnl"), Json::MakeNumber(f.RealizedPnl));
                 Json::ObjectSet(a, &jf, S("leverage"), Json::MakeNumber(f.Leverage));
+                Json::ObjectSet(a, &jf, S("reduceOnly"), Json::MakeBool(f.ReduceOnly));
                 Json::ObjectSet(a, &jf, S("postOnly"), Json::MakeBool(f.PostOnly));
                 Json::ObjectSet(a, &jf, S("createdSec"), Json::MakeNumber((f64)f.CreatedSec));
                 Json::ObjectSet(a, &jf, S("filledTsMs"), Json::MakeNumber((f64)f.FilledTsMs));
@@ -164,6 +166,15 @@ namespace Trade
                     p.Leverage = (tp == InstType::Spot || !std::isfinite(levNum))
                                      ? 1.0
                                      : EngineDetail::Min64(100.0, EngineDetail::Max64(1.0, levNum));
+                    const f64 defaultMargin = (tp == InstType::Spot) ? (qty * entry) : ((qty * entry) / p.Leverage);
+                    if (const Json::Value* jMargin = Json::Get(jp, S("marginUsed")); Json::IsNumber(jMargin))
+                    {
+                        p.MarginUsed = SanitizeFinite(Json::AsNumber(jMargin, defaultMargin), defaultMargin, 0.0);
+                    }
+                    else
+                    {
+                        p.MarginUsed = defaultMargin;
+                    }
                     p.TpPrice = SanitizeFinite(Json::AsNumber(Json::Get(jp, S("tp")), 0.0), 0.0, 0.0);
                     p.SlPrice = SanitizeFinite(Json::AsNumber(Json::Get(jp, S("sl")), 0.0), 0.0, 0.0);
                     p.UnamortizedOpenFee = SanitizeFinite(Json::AsNumber(Json::Get(jp, S("openFee")), 0.0), 0.0, 0.0);
@@ -267,6 +278,9 @@ namespace Trade
                     const f64 fillRpnl = Json::AsNumber(Json::Get(jf, S("rpnl")), 0.0);
                     f.RealizedPnl = std::isfinite(fillRpnl) ? fillRpnl : 0.0;
                     f.Leverage = SanitizeFinite(Json::AsNumber(Json::Get(jf, S("leverage")), 1.0), 1.0, 1.0);
+                    const bool defaultRo =
+                        (f.Source == OrderSource::TpSl || f.Source == OrderSource::Liquidation || f.Source == OrderSource::Funding);
+                    f.ReduceOnly = Json::AsBool(Json::Get(jf, S("reduceOnly")), defaultRo);
                     f.PostOnly = (f.OrdType == OrderType::Limit) && Json::AsBool(Json::Get(jf, S("postOnly")), false);
                     const f64 createdNum = Json::AsNumber(Json::Get(jf, S("createdSec")), 0.0);
                     f.CreatedSec = (std::isfinite(createdNum) && createdNum >= 0.0) ? (u64)createdNum : 0ull;
@@ -301,7 +315,7 @@ namespace Trade
 
     void SaveEngineState(const EngineState* eng)
     {
-        if (!eng || !eng->PersistFilePath[0] || UI::IsAutomated()) return;
+        if (!eng || !eng->PersistFilePath[0] || eng->AutomationMode) return;
 
         SArenaTemp scratch = SArena_BeginScratch();
         SArena* a = scratch.Arena;
@@ -325,7 +339,7 @@ namespace Trade
             Json::ObjectSet(a, &root, S("window"), jwin);
         }
 
-        Json::Value prefs = Json::MakeObject(a, 11);
+        Json::Value prefs = Json::MakeObject(a, 21);
         Json::ObjectSet(a, &prefs, S("showRightOrderRail"), Json::MakeBool(eng->Prefs.ShowRightOrderRail));
         Json::ObjectSet(a, &prefs, S("useConfirmBand"), Json::MakeBool(eng->Prefs.UseConfirmBand));
         Json::ObjectSet(a, &prefs, S("useChartOrderConfirm"), Json::MakeBool(eng->Prefs.UseChartOrderConfirm));
@@ -333,6 +347,16 @@ namespace Trade
         Json::ObjectSet(a, &prefs, S("showPositionLines"), Json::MakeBool(eng->Prefs.ShowPositionLines));
         Json::ObjectSet(a, &prefs, S("showCrosshair"), Json::MakeBool(eng->Prefs.ShowCrosshair));
         Json::ObjectSet(a, &prefs, S("showFillMarkers"), Json::MakeBool(eng->Prefs.ShowFillMarkers));
+        Json::ObjectSet(a, &prefs, S("showEma"), Json::MakeBool(eng->Prefs.ShowEma));
+        Json::ObjectSet(a, &prefs, S("showMa"), Json::MakeBool(eng->Prefs.ShowMa));
+        Json::ObjectSet(a, &prefs, S("showBoll"), Json::MakeBool(eng->Prefs.ShowBoll));
+        Json::ObjectSet(a, &prefs, S("showVwap"), Json::MakeBool(eng->Prefs.ShowVwap));
+        Json::ObjectSet(a, &prefs, S("showSar"), Json::MakeBool(eng->Prefs.ShowSar));
+        Json::ObjectSet(a, &prefs, S("showSubVol"), Json::MakeBool(eng->Prefs.ShowSubVol));
+        Json::ObjectSet(a, &prefs, S("showSubMacd"), Json::MakeBool(eng->Prefs.ShowSubMacd));
+        Json::ObjectSet(a, &prefs, S("showSubRsi"), Json::MakeBool(eng->Prefs.ShowSubRsi));
+        Json::ObjectSet(a, &prefs, S("showSubKdj"), Json::MakeBool(eng->Prefs.ShowSubKdj));
+        Json::ObjectSet(a, &prefs, S("showSubAtr"), Json::MakeBool(eng->Prefs.ShowSubAtr));
         Json::ObjectSet(a, &prefs, S("primaryChartMode"),
                         Json::MakeNumber((f64)(eng->Prefs.PrimaryChartMode < 6 ? eng->Prefs.PrimaryChartMode : 0)));
         Json::ObjectSet(a, &prefs, S("simInitialUsdt"), Json::MakeNumber(eng->Prefs.SimInitialUsdt));
@@ -380,7 +404,7 @@ namespace Trade
 
     bool LoadEngineState(EngineState* eng)
     {
-        if (!eng || !eng->PersistFilePath[0] || UI::IsAutomated() || !FileSystem::Exists(eng->PersistFilePath)) return false;
+        if (!eng || !eng->PersistFilePath[0] || eng->AutomationMode || !FileSystem::Exists(eng->PersistFilePath)) return false;
 
         SArenaTemp scratch = SArena_BeginScratch();
         SArena* a = scratch.Arena;
@@ -418,6 +442,16 @@ namespace Trade
             eng->Prefs.ShowPositionLines = Json::AsBool(Json::Get(prefs, S("showPositionLines")), true);
             eng->Prefs.ShowCrosshair = Json::AsBool(Json::Get(prefs, S("showCrosshair")), true);
             eng->Prefs.ShowFillMarkers = Json::AsBool(Json::Get(prefs, S("showFillMarkers")), true);
+            eng->Prefs.ShowEma = Json::AsBool(Json::Get(prefs, S("showEma")), eng->Prefs.ShowEma);
+            eng->Prefs.ShowMa = Json::AsBool(Json::Get(prefs, S("showMa")), eng->Prefs.ShowMa);
+            eng->Prefs.ShowBoll = Json::AsBool(Json::Get(prefs, S("showBoll")), eng->Prefs.ShowBoll);
+            eng->Prefs.ShowVwap = Json::AsBool(Json::Get(prefs, S("showVwap")), eng->Prefs.ShowVwap);
+            eng->Prefs.ShowSar = Json::AsBool(Json::Get(prefs, S("showSar")), eng->Prefs.ShowSar);
+            eng->Prefs.ShowSubVol = Json::AsBool(Json::Get(prefs, S("showSubVol")), eng->Prefs.ShowSubVol);
+            eng->Prefs.ShowSubMacd = Json::AsBool(Json::Get(prefs, S("showSubMacd")), eng->Prefs.ShowSubMacd);
+            eng->Prefs.ShowSubRsi = Json::AsBool(Json::Get(prefs, S("showSubRsi")), eng->Prefs.ShowSubRsi);
+            eng->Prefs.ShowSubKdj = Json::AsBool(Json::Get(prefs, S("showSubKdj")), eng->Prefs.ShowSubKdj);
+            eng->Prefs.ShowSubAtr = Json::AsBool(Json::Get(prefs, S("showSubAtr")), eng->Prefs.ShowSubAtr);
             const u32 chartModeVal = Json::AsUInt(Json::Get(prefs, S("primaryChartMode")), (u32)eng->Prefs.PrimaryChartMode);
             eng->Prefs.PrimaryChartMode = chartModeVal < 6 ? (u8)chartModeVal : 0;
             const f64 initCap = Json::AsNumber(Json::Get(prefs, S("simInitialUsdt")), eng->Prefs.SimInitialUsdt);
@@ -456,6 +490,7 @@ namespace Trade
         }
 
         // Restore watchlist & custom instruments BEFORE selectedInstrument resolution
+        bool reseededInst[MaxInstruments] = {};
         if (const Json::Value* watchArr = Json::Get(&root, S("watchlist")); Json::IsArray(watchArr))
         {
             bool hasValidWatchEntry = false;
@@ -491,6 +526,7 @@ namespace Trade
                 if (idx < 0) continue;
 
                 InstrumentSpec& s = eng->Instruments[idx];
+                if (Json::IsNumber(Json::Get(jw, S("lastPrice")))) s.LastPrice = lastPx;
                 const u32 catVal = Json::AsUInt(Json::Get(jw, S("category")), (u32)s.Category);
                 if (catVal == 0 || (catVal >= 3 && catVal <= 7)) s.Category = (InstCategory)catVal;
                 const f64 tick = Json::AsNumber(Json::Get(jw, S("tickSize")), s.TickSize);
@@ -508,6 +544,11 @@ namespace Trade
                                     : EngineDetail::Min64(100.0, EngineDetail::Max64(1.0, std::isfinite(maxLev) ? maxLev : defMaxLev));
                 s.IsFavorite = Json::AsBool(Json::Get(jw, S("fav")), false);
                 s.InWatchlist = Json::AsBool(Json::Get(jw, S("inWatch")), true);
+
+                const f64 fundingHint = s.Type == InstType::Swap ? (s.FundingRate != 0.0 ? s.FundingRate : 0.00010) : 0.0;
+                EngineDetail::PopulateSeedTelemetry(eng, s, fundingHint);
+                EngineDetail::SeedCandlesForInstrument(eng, (u32)idx, s.LastPrice);
+                reseededInst[(u32)idx] = true;
             }
 
             u32 inWatchCount = 0;
@@ -516,6 +557,14 @@ namespace Trade
                 if (eng->Instruments[i].InWatchlist) inWatchCount++;
             }
             if (inWatchCount == 0 && eng->InstrumentCount > 0) eng->Instruments[0].InWatchlist = true;
+        }
+
+        if (eng->SelectedBarIndex != 2)
+        {
+            for (u32 i = 0; i < eng->InstrumentCount; i++)
+            {
+                if (!reseededInst[i]) EngineDetail::SeedCandlesForInstrument(eng, i, eng->Instruments[i].LastPrice);
+            }
         }
 
         // Resolve active instrument by InstId first (immune to tombstone compaction index shifts), then legacy index fallback

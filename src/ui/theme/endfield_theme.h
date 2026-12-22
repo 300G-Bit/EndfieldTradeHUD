@@ -14,17 +14,25 @@ namespace Endfield
         inline constexpr Color YellowLow = Color(0xE9CF12);
         inline constexpr Color YellowDeep = Color(0xF1DD10);
         inline constexpr Color LightPlateInk = Color(0x7D6E07); // >= 4.7:1 contrast on light/mineral surfaces
+        inline constexpr Color AmberInkLight = Color(0x7A6200); // >= 4.6:1 on LightBg, >= 5.3:1 on LightPanel
+        inline constexpr Color AmberBorderLight = Color(0x8E7700);
 
         // Fixed Semantic Statuses & Calibrated Light-Mode Legible Inks
         inline constexpr Color Green = Color(0x8CE03C);
         inline constexpr Color GreenInkLight = Color(0x2F7D0F);
+        inline constexpr Color PositiveTextLight = Color(0x1F6E12); // >= 5.0:1 on LightBg, >= 5.8:1 on LightPanel
         inline constexpr Color Red = Color(0xE5383B);
         inline constexpr Color RedTextDark = Color(0xFF8A8C);
+        inline constexpr Color NegativeTextDark = Color(0xFF5C60); // >= 5.2:1 on DarkControl/DarkPanel
         inline constexpr Color RedInkLight = Color(0xC42327);
+        inline constexpr Color NegativeTextLight = Color(0xB81D22); // >= 5.1:1 on LightBg, >= 5.9:1 on LightPanel
         inline constexpr Color Cyan = Color(0x22A6F2);
         inline constexpr Color CyanInkLight = Color(0x0972B2);
+        inline constexpr Color TealInkLight = Color(0x006E8A); // >= 4.6:1 on LightBg, >= 5.3:1 on LightPanel
+        inline constexpr Color MintInkLight = Color(0x00754E); // >= 4.7:1 on LightBg, >= 5.5:1 on LightPanel
         inline constexpr Color Orange = Color(0xF97501);
         inline constexpr Color OrangeInkLight = Color(0xBF5100);
+        inline constexpr Color WarningTextLight = Color(0xA64500); // >= 4.9:1 on LightBg, >= 5.7:1 on LightPanel
 
         // Signature 3-Band Hardware Strip (Fixed, never follows theme/accent)
         inline constexpr Color TriMagenta = Color(0xFF1AAC);
@@ -86,10 +94,25 @@ namespace Endfield
     bool IsDark();
     Color AccentFill();
     Color AccentInk();
+    Color AccentText();
+    Color AccentBorder();
     Color PositiveInk();
+    Color PositiveText();
+    Color PositiveBorder();
     Color NegativeInk();
+    Color NegativeText();
+    Color NegativeBorder();
     Color CyanInk();
+    Color CyanText();
+    Color InfoText();
+    Color CyanBorder();
     Color WarningInk();
+    Color WarningText();
+    Color MintText();
+    Color ModalScrim();
+    Color ChartBg();
+    Color ChartBadgeBg();
+    Color ChartBadgeText();
     Color AppBarBg();
     Color PanelBg();
     Color WellBg();

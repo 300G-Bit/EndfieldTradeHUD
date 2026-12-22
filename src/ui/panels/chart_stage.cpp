@@ -16,14 +16,29 @@ namespace Trade::Panels
         constexpr u64 c_minValidEpochMs = 1000000000000ull; // 2001-09-09 UTC (rejects relative uptime ms)
         constexpr u64 c_maxFundingCountdownMs = (99ull * 3600ull + 59ull * 60ull + 59ull) * 1000ull;
 
-        f32 s_activeRangeFrac = 0.5f;
-        Trade::StreamMode s_streamMode = Trade::StreamMode::OfflineSim;
-        u64 s_lastFundingNowMs = 0;
-        i64 s_clockOffsetMs = 0;
-        bool s_clockOffsetLatched = false;
-
-        u64 ResolveFundingCountdownNowMs(const Trade::EngineState& eng, u32 instIdx)
+        struct RangeBarElement : UI::ElementResult
         {
+            static constexpr const SChar* TypeName = S("rangeBar");
+            struct Data
+            {
+                f32 Frac = 0.5f;
+            };
+            static Json::Value CaptureData(const Data&, SArena* arena) { return Json::MakeObject(arena, 0); }
+        };
+
+        struct StreamDotElement : UI::ElementResult
+        {
+            static constexpr const SChar* TypeName = S("streamDot");
+            struct Data
+            {
+                Trade::StreamMode Mode = Trade::StreamMode::OfflineSim;
+            };
+            static Json::Value CaptureData(const Data&, SArena* arena) { return Json::MakeObject(arena, 0); }
+        };
+
+        u64 ResolveFundingCountdownNowMs(AppState* state, u32 instIdx)
+        {
+            const Trade::EngineState& eng = state->Engine;
             if (UI::IsAutomated()) return eng.LastMarketUpdateMs;
 
             const time_t utcSec = time(nullptr);
@@ -35,29 +50,29 @@ namespace Trade::Panels
                 const u64 refExchangeMs = eng.Books[instIdx].UpdatedMs;
                 if (refExchangeMs >= c_minValidEpochMs)
                 {
-                    const i64 currentEstMs = (i64)wallNowMs + (s_clockOffsetLatched ? s_clockOffsetMs : 0);
+                    const i64 currentEstMs = (i64)wallNowMs + (state->ClockOffsetLatched ? state->ClockOffsetMs : 0);
                     const i64 driftFromRefMs = (i64)refExchangeMs - currentEstMs;
-                    if (!s_clockOffsetLatched || driftFromRefMs > 45000 || driftFromRefMs < -45000)
+                    if (!state->ClockOffsetLatched || driftFromRefMs > 45000 || driftFromRefMs < -45000)
                     {
                         const i64 diffMs = (i64)refExchangeMs - (i64)wallNowMs;
-                        s_clockOffsetMs = (diffMs > 30000 || diffMs < -30000) ? ((diffMs / 1000) * 1000) : 0;
-                        s_clockOffsetLatched = true;
-                        s_lastFundingNowMs = 0;
+                        state->ClockOffsetMs = (diffMs > 30000 || diffMs < -30000) ? ((diffMs / 1000) * 1000) : 0;
+                        state->ClockOffsetLatched = true;
+                        state->LastFundingNowMs = 0;
                     }
                 }
             }
 
-            const i64 adjusted = (i64)wallNowMs + s_clockOffsetMs;
+            const i64 adjusted = (i64)wallNowMs + state->ClockOffsetMs;
             u64 nowMs = adjusted > 0 ? (u64)adjusted : wallNowMs;
 
             // Clamp minor backward NTP clock adjustments (<=60s) so displayed countdown seconds never jump backwards.
-            if (s_lastFundingNowMs > 0 && nowMs < s_lastFundingNowMs && (s_lastFundingNowMs - nowMs) <= 60000ull)
+            if (state->LastFundingNowMs > 0 && nowMs < state->LastFundingNowMs && (state->LastFundingNowMs - nowMs) <= 60000ull)
             {
-                nowMs = s_lastFundingNowMs;
+                nowMs = state->LastFundingNowMs;
             }
             else
             {
-                s_lastFundingNowMs = nowMs;
+                state->LastFundingNowMs = nowMs;
             }
             return nowMs;
         }
@@ -70,14 +85,14 @@ namespace Trade::Panels
             if (w <= 6 || h <= 2) return;
 
             const bool dark = Endfield::IsDark();
-            const Color track = dark ? Color(0x282B32) : Color(0xD2D1C9);
-            Renderer::FillRect({r.Left, r.Top + h / 2 - 2, r.Right, r.Top + h / 2 + 2}, track);
+            Renderer::FillRect({r.Left, r.Top + h / 2 - 2, r.Right, r.Top + h / 2 + 2}, Endfield::RingColor());
 
-            const f32 t = s_activeRangeFrac < 0.0f ? 0.0f : (s_activeRangeFrac > 1.0f ? 1.0f : s_activeRangeFrac);
+            const f32 rawFrac = el->DataAs<RangeBarElement>().Frac;
+            const f32 t = rawFrac < 0.0f ? 0.0f : (rawFrac > 1.0f ? 1.0f : rawFrac);
             const i32 fillW = (i32)roundf((f32)w * t);
             if (fillW > 0)
             {
-                const Color fillCol = t >= 0.5f ? Endfield::PositiveInk() : Endfield::Tokens::Cyan;
+                const Color fillCol = t >= 0.5f ? Endfield::PositiveBorder() : Endfield::CyanBorder();
                 Renderer::FillRect({r.Left, r.Top + h / 2 - 2, r.Left + fillW, r.Top + h / 2 + 2}, fillCol);
             }
             const i32 pipX = r.Left + (fillW < 2 ? 2 : (fillW > w - 3 ? w - 3 : fillW));
@@ -89,11 +104,12 @@ namespace Trade::Panels
             const Rect32 r = el->Geometry.BorderRect;
             const f32 cx = (f32)(r.Left + r.Right) * 0.5f;
             const f32 cy = (f32)(r.Top + r.Bottom) * 0.5f;
+            const Trade::StreamMode mode = el->DataAs<StreamDotElement>().Mode;
             Color dotCol = Endfield::SteelText();
-            if (s_streamMode == Trade::StreamMode::WebSocketLive)
-                dotCol = Endfield::Tokens::Green;
-            else if (s_streamMode == Trade::StreamMode::RestPolling)
-                dotCol = Endfield::Tokens::Cyan;
+            if (mode == Trade::StreamMode::WebSocketLive)
+                dotCol = Endfield::PositiveBorder();
+            else if (mode == Trade::StreamMode::RestPolling)
+                dotCol = Endfield::CyanBorder();
             Renderer::FillEllipse(cx, cy, 3.2f, 3.2f, dotCol);
         }
 
@@ -119,9 +135,11 @@ namespace Trade::Panels
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(10)
                              .Bold()
+                             .TabularNums(true)
                              .FontFamily(Endfield::MonoFontFamily())
                              .FontColor(valCol)
-                             .TextWrap(UI::TextWrap::NoWrap));
+                             .TextWrap(UI::TextWrap::NoWrap)
+                             .TextOverflow(Renderer::TextOverflow::Ellipsis));
             }
             UI::EndContainer();
         }
@@ -132,7 +150,6 @@ namespace Trade::Panels
             const Trade::UiLang lang = state->Engine.Language;
             const f64 span24 = spec.High24h - spec.Low24h;
             state->ActiveRangeFrac = span24 > 1e-12 ? (f32)((spec.LastPrice - spec.Low24h) / span24) : 0.5f;
-            s_activeRangeFrac = state->ActiveRangeFrac;
 
             UI::BeginContainer(S("mkt_telemetry_card"), UI::ElementOptions{}
                                                             .FlexShrink(0)
@@ -164,7 +181,7 @@ namespace Trade::Panels
                                  .FontSize(10)
                                  .Bold()
                                  .FontFamily(Endfield::MonoFontFamily())
-                                 .FontColor(Endfield::AccentInk())
+                                 .FontColor(Endfield::AccentText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
                 UI::EndContainer();
@@ -205,23 +222,24 @@ namespace Trade::Panels
                                      .FontSize(11)
                                      .Bold()
                                      .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::NegativeInk())
+                                     .FontColor(Endfield::NegativeText())
                                      .TextWrap(UI::TextWrap::NoWrap));
                         UI::Text(S("hi_v"), FrameText(hiStr),
                                  UI::TextOptions{}
                                      .FontSize(11)
                                      .Bold()
                                      .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(Endfield::PositiveInk())
+                                     .FontColor(Endfield::PositiveText())
                                      .TextWrap(UI::TextWrap::NoWrap));
                     }
                     UI::EndContainer();
 
-                    UI::MakeElement(S("range_bar"), UI::ElementOptions{}
-                                                        .Width(UI::SizeFill())
-                                                        .Height(UI::SizePixels(6))
-                                                        .PixelSnapping(false)
-                                                        .RenderForeground(RenderIntradayRangeBarBg));
+                    UI::Element& rbEl = UI::MakeElement<RangeBarElement>(S("range_bar"), UI::ElementOptions{}
+                                                                                             .Width(UI::SizeFill())
+                                                                                             .Height(UI::SizePixels(6))
+                                                                                             .PixelSnapping(false)
+                                                                                             .RenderForeground(RenderIntradayRangeBarBg));
+                    rbEl.DataAs<RangeBarElement>().Frac = state->ActiveRangeFrac;
                 }
                 UI::EndContainer();
 
@@ -247,10 +265,10 @@ namespace Trade::Panels
                 // SWAP Derivatives Telemetry (Funding Rate + Open Interest)
                 if (spec.Type == Trade::InstType::Swap)
                 {
-                    const u64 fundingNowMs = ResolveFundingCountdownNowMs(state->Engine, instIdx);
+                    const u64 fundingNowMs = ResolveFundingCountdownNowMs(state, instIdx);
                     SChar fundStr[48];
                     I18n::FormatFundingRateAndCountdown(fundStr, 48, spec.FundingRate, spec.NextFundingTimeMs, fundingNowMs);
-                    const Color fundCol = (spec.FundingRate > -0.0000005) ? Endfield::AccentInk() : Endfield::CyanInk();
+                    const Color fundCol = (spec.FundingRate > -0.0000005) ? Endfield::AccentText() : Endfield::CyanText();
                     BuildSideStatRow(S("tm_funding"), I18n::TelemetryFunding(lang), fundStr, fundCol);
 
                     if (!UI::IsAutomated() && fundingNowMs >= c_minValidEpochMs && spec.NextFundingTimeMs > fundingNowMs &&
@@ -275,11 +293,13 @@ namespace Trade::Panels
     // =========================================================================
     void BuildCenterStage(AppState* state)
     {
+        RefreshTicketInitialPrice(state);
+
         const Trade::UiLang lang = state->Engine.Language;
         const u32 instIdx = state->Engine.SelectedInstrument < state->Engine.InstrumentCount ? state->Engine.SelectedInstrument : 0;
         const Trade::InstrumentSpec& spec = state->Engine.Instruments[instIdx];
 
-        s_streamMode = state->Engine.MarketStreamMode;
+        state->ActiveStreamMode = state->Engine.MarketStreamMode;
 
         UI::BeginContainer(S("center_stage"),
                            UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(0)).Height(UI::SizeFill()).Column().Gap(8));
@@ -317,7 +337,8 @@ namespace Trade::Panels
                                          .Bold()
                                          .FontFamily(Endfield::DisplayFontFamily())
                                          .FontColor(Endfield::TitleText())
-                                         .TextWrap(UI::TextWrap::NoWrap));
+                                         .TextWrap(UI::TextWrap::NoWrap)
+                                         .TextOverflow(Renderer::TextOverflow::Ellipsis));
 
                             const SChar* catTag = I18n::InstCategoryTag(lang, spec.Category);
                             if (catTag[0])
@@ -326,14 +347,14 @@ namespace Trade::Panels
                                                                           .Padding(UI::Padding(1, 5))
                                                                           .BackgroundColor(Endfield::WellBg())
                                                                           .Border(UI::Border(1))
-                                                                          .BorderColor(Endfield::Tokens::Cyan));
+                                                                          .BorderColor(Endfield::CyanBorder()));
                                 {
                                     UI::Text(S("t"), FrameText(catTag),
                                              UI::TextOptions{}
                                                  .FontSize(9)
                                                  .Bold()
                                                  .FontFamily(Endfield::FontForText(catTag, true))
-                                                 .FontColor(Endfield::CyanInk())
+                                                 .FontColor(Endfield::CyanText())
                                                  .TextWrap(UI::TextWrap::NoWrap));
                                 }
                                 UI::EndContainer();
@@ -351,7 +372,7 @@ namespace Trade::Panels
                                              .FontSize(9)
                                              .Bold()
                                              .FontFamily(Endfield::FontForText(instTag, true))
-                                             .FontColor(Endfield::AccentInk())
+                                             .FontColor(Endfield::AccentText())
                                              .TextWrap(UI::TextWrap::NoWrap));
                             }
                             UI::EndContainer();
@@ -360,8 +381,8 @@ namespace Trade::Panels
                             const SChar* streamLbl = I18n::StreamModePill(lang, state->Engine.MarketStreamMode);
                             const Color streamInk =
                                 state->Engine.MarketStreamMode == Trade::StreamMode::WebSocketLive
-                                    ? Endfield::PositiveInk()
-                                    : (state->Engine.MarketStreamMode == Trade::StreamMode::RestPolling ? Endfield::CyanInk()
+                                    ? Endfield::PositiveText()
+                                    : (state->Engine.MarketStreamMode == Trade::StreamMode::RestPolling ? Endfield::CyanText()
                                                                                                         : Endfield::SteelText());
 
                             UI::BeginContainer(S("stream_mode_pill"), UI::ElementOptions{}
@@ -373,11 +394,13 @@ namespace Trade::Panels
                                                                           .Border(UI::Border(1))
                                                                           .BorderColor(Endfield::SubtleRingColor()));
                             {
-                                UI::MakeElement(S("dot"), UI::ElementOptions{}
-                                                              .Width(UI::SizePixels(7))
-                                                              .Height(UI::SizePixels(7))
-                                                              .PixelSnapping(false)
-                                                              .RenderForeground(RenderStreamStatusDot));
+                                UI::Element& dotEl =
+                                    UI::MakeElement<StreamDotElement>(S("dot"), UI::ElementOptions{}
+                                                                                    .Width(UI::SizePixels(7))
+                                                                                    .Height(UI::SizePixels(7))
+                                                                                    .PixelSnapping(false)
+                                                                                    .RenderForeground(RenderStreamStatusDot));
+                                dotEl.DataAs<StreamDotElement>().Mode = state->ActiveStreamMode;
                                 UI::Text(S("lbl"), FrameText(streamLbl),
                                          UI::TextOptions{}
                                              .FontSize(9)
@@ -397,7 +420,7 @@ namespace Trade::Panels
                                          .FontSize(15)
                                          .Bold()
                                          .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(spec.Change24hPct >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk())
+                                         .FontColor(spec.Change24hPct >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText())
                                          .TextWrap(UI::TextWrap::NoWrap));
 
                             UI::Text(S("sym_meta"), FrameText(chgStr),
@@ -406,7 +429,7 @@ namespace Trade::Panels
                                          .FontSize(11)
                                          .Bold()
                                          .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(spec.Change24hPct >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk())
+                                         .FontColor(spec.Change24hPct >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText())
                                          .TextWrap(UI::TextWrap::NoWrap));
                         }
                         UI::EndContainer();
@@ -467,22 +490,42 @@ namespace Trade::Panels
 
                             if (BuildToolbarPill(S("btn_toggle_ema"), I18n::ChartOverlayEma(lang), state->ChartView.ShowEma, true, 20, 6,
                                                  10))
+                            {
                                 state->ChartView.ShowEma = !state->ChartView.ShowEma;
+                                state->Engine.Prefs.ShowEma = state->ChartView.ShowEma;
+                                Trade::SaveEngineState(&state->Engine);
+                            }
 
                             if (BuildToolbarPill(S("btn_toggle_ma"), I18n::ChartOverlayMa(lang), state->ChartView.ShowMa, true, 20, 6, 10))
+                            {
                                 state->ChartView.ShowMa = !state->ChartView.ShowMa;
+                                state->Engine.Prefs.ShowMa = state->ChartView.ShowMa;
+                                Trade::SaveEngineState(&state->Engine);
+                            }
 
                             if (BuildToolbarPill(S("btn_toggle_boll"), I18n::ChartOverlayBoll(lang), state->ChartView.ShowBollinger, true,
                                                  20, 6, 10))
+                            {
                                 state->ChartView.ShowBollinger = !state->ChartView.ShowBollinger;
+                                state->Engine.Prefs.ShowBoll = state->ChartView.ShowBollinger;
+                                Trade::SaveEngineState(&state->Engine);
+                            }
 
                             if (BuildToolbarPill(S("btn_toggle_vwap"), I18n::ChartOverlayVwap(lang), state->ChartView.ShowVwap, true, 20, 6,
                                                  10))
+                            {
                                 state->ChartView.ShowVwap = !state->ChartView.ShowVwap;
+                                state->Engine.Prefs.ShowVwap = state->ChartView.ShowVwap;
+                                Trade::SaveEngineState(&state->Engine);
+                            }
 
                             if (BuildToolbarPill(S("btn_toggle_sar"), I18n::ChartOverlaySar(lang), state->ChartView.ShowSar, true, 20, 6,
                                                  10))
+                            {
                                 state->ChartView.ShowSar = !state->ChartView.ShowSar;
+                                state->Engine.Prefs.ShowSar = state->ChartView.ShowSar;
+                                Trade::SaveEngineState(&state->Engine);
+                            }
                         }
                         UI::EndContainer();
 
@@ -514,16 +557,36 @@ namespace Trade::Panels
                                              .Margin(UI::Margin(0, 2, 0, 0)));
 
                                 if (BuildToolbarPill(S("btn_sub_vol"), I18n::SubChartVol(lang), state->ChartView.SubVol, true, 20, 6, 10))
+                                {
                                     state->ChartView.SubVol = !state->ChartView.SubVol;
+                                    state->Engine.Prefs.ShowSubVol = state->ChartView.SubVol;
+                                    Trade::SaveEngineState(&state->Engine);
+                                }
                                 if (BuildToolbarPill(S("btn_sub_macd"), I18n::SubChartMacd(lang), state->ChartView.SubMacd, true, 20, 6,
                                                      10))
+                                {
                                     state->ChartView.SubMacd = !state->ChartView.SubMacd;
+                                    state->Engine.Prefs.ShowSubMacd = state->ChartView.SubMacd;
+                                    Trade::SaveEngineState(&state->Engine);
+                                }
                                 if (BuildToolbarPill(S("btn_sub_rsi"), I18n::SubChartRsi(lang), state->ChartView.SubRsi, true, 20, 6, 10))
+                                {
                                     state->ChartView.SubRsi = !state->ChartView.SubRsi;
+                                    state->Engine.Prefs.ShowSubRsi = state->ChartView.SubRsi;
+                                    Trade::SaveEngineState(&state->Engine);
+                                }
                                 if (BuildToolbarPill(S("btn_sub_kdj"), I18n::SubChartKdj(lang), state->ChartView.SubKdj, true, 20, 6, 10))
+                                {
                                     state->ChartView.SubKdj = !state->ChartView.SubKdj;
+                                    state->Engine.Prefs.ShowSubKdj = state->ChartView.SubKdj;
+                                    Trade::SaveEngineState(&state->Engine);
+                                }
                                 if (BuildToolbarPill(S("btn_sub_atr"), I18n::SubChartAtr(lang), state->ChartView.SubAtr, true, 20, 6, 10))
+                                {
                                     state->ChartView.SubAtr = !state->ChartView.SubAtr;
+                                    state->Engine.Prefs.ShowSubAtr = state->ChartView.SubAtr;
+                                    Trade::SaveEngineState(&state->Engine);
+                                }
 
                                 UI::MakeElement(S("tb_sep_tact"), UI::ElementOptions{}
                                                                       .Width(UI::SizePixels(1))
@@ -594,7 +657,14 @@ namespace Trade::Panels
                     UI::BeginContainer(S("chart_stage"),
                                        UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Column());
                     {
+                        const bool preDraftActive = state->ChartView.Draft.Active;
+                        const u32 preDraftRev = state->ChartView.Draft.Revision;
+                        const bool rightPressedNow = UI::IsMouseButtonDown(::Input::PointerButton::Right);
                         Trade::Charts::BuildCandlestickCanvas(S("kline_canvas"), &state->Engine, &state->ChartView);
+                        if (!preDraftActive || (rightPressedNow && state->ChartView.Draft.Revision != preDraftRev))
+                        {
+                            state->ChartPostOnly = false;
+                        }
                         BuildFloatingChartOrderCard(state);
                     }
                     UI::EndContainer();
@@ -618,7 +688,9 @@ namespace Trade::Panels
                         ResetNumberFieldState(state->PriceField);
                         if (!state->Engine.Prefs.ShowRightOrderRail && state->Engine.Mode == Trade::TradingMode::Sim)
                         {
+                            state->ChartPostOnly = false;
                             Trade::Charts::OpenChartOrderAtPrice(&state->Engine, &state->ChartView, pickedBookPx);
+                            state->ChartDraftWasActive = state->ChartView.Draft.Active;
                             ResetChartOrderFields(state);
                         }
                     }

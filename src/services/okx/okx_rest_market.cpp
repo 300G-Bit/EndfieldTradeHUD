@@ -452,6 +452,7 @@ namespace Trade::Bridge::Detail
         if (SStr_CompareIgnoreCaseAscii(ctx->TrackedInstId[instIdx], curId) != 0)
         {
             SStr_Copy(ctx->TrackedInstId[instIdx], curId);
+            ctx->HasLiveTicker[instIdx] = ctx->HasLiveMarkPrice[instIdx] = ctx->HasLiveIndexPrice[instIdx] = false;
             ctx->HasLiveCandles[instIdx] = ctx->HasLiveTrades[instIdx] = ctx->HasLiveSwapAux[instIdx] = false;
             ctx->LastTradeId[instIdx] = ctx->LastTradeTsMs[instIdx] = 0;
             eng->HasLiveCandles[instIdx] = eng->HasLiveBook[instIdx] = false;
@@ -474,7 +475,9 @@ namespace Trade::Bridge::Detail
             if (last > 0.0)
             {
                 s.LastPrice = last;
-                if (!fromWs || s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = last;
+                if (g_mkt) g_mkt->HasLiveTicker[idx] = true;
+                const bool hasWsSwapMark = isSwap && IsWebSocketConnected() && g_mkt && g_mkt->HasLiveMarkPrice[idx];
+                if (s.Type == InstType::Spot || s.MarkPrice <= 0.0 || (!fromWs && !hasWsSwapMark)) s.MarkPrice = last;
 
                 // Never mutate synthetic seed bars with live ticker prices before HasLiveCandles is true
                 const u32 cc = eng->CandleCounts[idx];
@@ -523,7 +526,9 @@ namespace Trade::Bridge::Detail
                 if (sw.Type != InstType::Swap) continue;
                 SChar spotId[32];
                 SStr_Format(spotId, S("%s-USDT"), sw.BaseCcy);
-                if (SStr_CompareIgnoreCaseAscii(spotId, instId) == 0 && (sw.IndexPrice <= 0.0 || !fromWs)) sw.IndexPrice = last;
+                const bool hasWsSwapIndex = IsWebSocketConnected() && g_mkt && g_mkt->HasLiveIndexPrice[i];
+                if (SStr_CompareIgnoreCaseAscii(spotId, instId) == 0 && (sw.IndexPrice <= 0.0 || (!fromWs && !hasWsSwapIndex)))
+                    sw.IndexPrice = last;
             }
         }
 
@@ -684,6 +689,18 @@ namespace Trade::Bridge::Detail
             SStr_Format(oiUrl, S("https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=%s"), spec.InstId);
             StartScopedInstGet(&g_mkt->OpenInterestReq, g_mkt->OiReqInstId, spec.InstId, oiUrl, OnOpenInterestResponse);
         }
+    }
+
+    void RestRequestSelectedBook(EngineState* eng)
+    {
+        if (!g_mkt || !eng || eng->InstrumentCount == 0 || UI::IsAutomated()) return;
+        g_mkt->Engine = eng;
+        const u32 instIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
+        SyncMarketPollSlot(g_mkt, eng, instIdx);
+        const InstrumentSpec& spec = eng->Instruments[instIdx];
+        SChar bookUrl[192];
+        SStr_Format(bookUrl, S("https://www.okx.com/api/v5/market/books?instId=%s&sz=12"), spec.InstId);
+        StartScopedInstGet(&g_mkt->BookReq, g_mkt->BookReqInstId, spec.InstId, bookUrl, OnOrderBookResponse);
     }
 
     bool RestIsMarketPollInFlight()

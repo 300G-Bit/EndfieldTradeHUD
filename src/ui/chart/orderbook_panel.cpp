@@ -52,7 +52,9 @@ namespace Trade::Charts
                 SStr_Copy(out, cap, S("--:--:--"));
                 return;
             }
-            const u64 secOfDay = ((tsMs / 1000ull) + 8ull * 3600ull) % 86400ull;
+            const i64 totalSec = (i64)((tsMs + (u64)Trade::kDisplayUtcOffsetMs) / 1000ull);
+            const i64 modSec = totalSec % 86400LL;
+            const u64 secOfDay = (u64)(modSec >= 0 ? modSec : modSec + 86400LL);
             const u32 hh = (u32)(secOfDay / 3600ull);
             const u32 mm = (u32)((secOfDay % 3600ull) / 60ull);
             const u32 ss = (u32)(secOfDay % 60ull);
@@ -381,7 +383,7 @@ namespace Trade::Charts
                                      UI::TextOptions{}
                                          .FontSize(ultraTight ? 10 : 11)
                                          .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::NegativeInk())
+                                         .FontColor(Endfield::NegativeText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                             UI::Text(S("sz"), FrameText(szTxt),
@@ -498,7 +500,7 @@ namespace Trade::Charts
                                      UI::TextOptions{}
                                          .FontSize(ultraTight ? 10 : 11)
                                          .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::PositiveInk())
+                                         .FontColor(Endfield::PositiveText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                             UI::Text(S("sz"), FrameText(szTxt),
@@ -646,7 +648,7 @@ namespace Trade::Charts
                         FormatQty(szTxt, 24, tr.Size);
                         FormatTradeTimeHms(tmTxt, 16, tr.TimestampMs);
 
-                        const Color pxCol = (tr.Side == OrderSide::Buy) ? Endfield::PositiveInk() : Endfield::NegativeInk();
+                        const Color pxCol = (tr.Side == OrderSide::Buy) ? Endfield::PositiveText() : Endfield::NegativeText();
                         UI::Element& rowEl = UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
                                                                                               .Width(UI::SizeFill())
                                                                                               .Height(UI::SizePixels(trRowH))

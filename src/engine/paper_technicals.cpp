@@ -22,19 +22,19 @@ namespace Trade
 
     namespace EngineDetail
     {
-        u64 SeedAnchorEpochMs()
+        u64 SeedAnchorEpochMs(const EngineState* eng)
         {
             constexpr u64 c_deterministicHarnessMs = 1796894400000ull;
-            if (UI::IsAutomated()) return c_deterministicHarnessMs;
+            if (eng && eng->AutomationMode) return c_deterministicHarnessMs;
             const time_t nowSec = ::time(nullptr);
             if (nowSec > 1700000000) return (u64)nowSec * 1000ull;
             return c_deterministicHarnessMs;
         }
 
-        void PopulateSeedTelemetry(InstrumentSpec& s, f64 fundingHint)
+        void PopulateSeedTelemetry(const EngineState* eng, InstrumentSpec& s, f64 fundingHint)
         {
             if (!std::isfinite(s.LastPrice) || s.LastPrice <= 0.0) s.LastPrice = 100.0;
-            const u64 anchorMs = SeedAnchorEpochMs();
+            const u64 anchorMs = SeedAnchorEpochMs(eng);
             constexpr u64 c_eightHoursMs = 8ull * 3600ull * 1000ull;
             s.Open24h = s.LastPrice / Max64(0.1, 1.0 + s.Change24hPct / 100.0);
             s.High24h = Max64(s.LastPrice, s.Open24h) * 1.024;
@@ -79,12 +79,13 @@ namespace Trade
                 closes[i] = Max64(anchorPrice * 0.38, closes[i + 1] - drift - fastWave - macroWave);
             }
 
-            const u64 nowMs = SeedAnchorEpochMs();
+            const u64 nowMs = SeedAnchorEpochMs(eng);
+            const u64 barMs = BarDurationMs((i32)eng->SelectedBarIndex);
             const f64 unitVolScale = 1000.0 / Max64(1e-6, anchorPrice * 0.01);
             for (u32 i = 0; i < count; i++)
             {
                 CandleBar& b = eng->Candles[idx][i];
-                b.TimestampMs = nowMs - (u64)(count - 1 - i) * 900000ull;
+                b.TimestampMs = nowMs - (u64)(count - 1 - i) * barMs;
                 b.Open = i == 0 ? closes[0] * 0.998 : closes[i - 1];
                 b.Close = closes[i];
                 const f64 hiBase = Max64(b.Open, b.Close);
@@ -298,6 +299,12 @@ namespace Trade
         b.Spread = EngineDetail::Max64(0.0, b.Asks[0].Price - topBid);
         b.SpreadBps = mid > 0.0 ? (b.Spread / mid) * 10000.0 : 0.0;
         b.ImbalancePct = (cumBid + cumAsk) > 1e-9 ? ((cumBid - cumAsk) / (cumBid + cumAsk)) * 100.0 : 0.0;
+        const u32 cc = eng->CandleCounts[instIdx];
+        const u64 tipTs = cc > 0 ? eng->Candles[instIdx][cc - 1].TimestampMs : 0ull;
+        b.UpdatedMs =
+            eng->LiveServerEpochMs > 0
+                ? eng->LiveServerEpochMs
+                : (eng->LastMarketUpdateMs > 0 ? eng->LastMarketUpdateMs : (tipTs > 0 ? tipTs : EngineDetail::SeedAnchorEpochMs(eng)));
     }
 
     f64 SnapPriceToTick(f64 price, f64 tickSize)

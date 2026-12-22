@@ -17,6 +17,9 @@ namespace Trade::WindowPlacement
 #if defined(_WIN32)
     namespace
     {
+        constexpr i32 kMinWindowWidth = 800;
+        constexpr i32 kMinWindowHeight = 560;
+
         i32 MinI32(i32 a, i32 b)
         {
             return a < b ? a : b;
@@ -67,7 +70,7 @@ namespace Trade::WindowPlacement
                 return true;
             }
 
-            const RECT fallbackProbe = {0, 0, 800, 560};
+            const RECT fallbackProbe = {0, 0, kMinWindowWidth, kMinWindowHeight};
             return QueryMonitorInfoForRect(fallbackProbe, outMi);
         }
 
@@ -82,19 +85,46 @@ namespace Trade::WindowPlacement
 
             i32 dx = 0;
             i32 dy = 0;
-            MONITORINFO mi = {};
-            if (QueryMonitorInfoForWindow(hwnd, &mi))
+            MONITORINFO normMi = {};
+            const bool hasNormMi = QueryMonitorInfoForRect(wp.rcNormalPosition, &normMi);
+            if (hasNormMi)
             {
-                dx = (i32)(mi.rcWork.left - mi.rcMonitor.left);
-                dy = (i32)(mi.rcWork.top - mi.rcMonitor.top);
+                dx = (i32)(normMi.rcWork.left - normMi.rcMonitor.left);
+                dy = (i32)(normMi.rcWork.top - normMi.rcMonitor.top);
             }
 
-            const i32 normX = (i32)wp.rcNormalPosition.left + dx;
-            const i32 normY = (i32)wp.rcNormalPosition.top + dy;
-            const i32 normW = (i32)(wp.rcNormalPosition.right - wp.rcNormalPosition.left);
-            const i32 normH = (i32)(wp.rcNormalPosition.bottom - wp.rcNormalPosition.top);
+            i32 normX = (i32)wp.rcNormalPosition.left + dx;
+            i32 normY = (i32)wp.rcNormalPosition.top + dy;
+            i32 normW = (i32)(wp.rcNormalPosition.right - wp.rcNormalPosition.left);
+            i32 normH = (i32)(wp.rcNormalPosition.bottom - wp.rcNormalPosition.top);
 
-            if (normW >= 640 && normH >= 480 && normX > -30000 && normY > -30000)
+            if (currentlyZoomed && !iconic && normW >= kMinWindowWidth && normH >= kMinWindowHeight)
+            {
+                const RECT screenNorm = {(LONG)normX, (LONG)normY, (LONG)(normX + normW), (LONG)(normY + normH)};
+                HMONITOR hCurMon = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                HMONITOR hNormMon = ::MonitorFromRect(&screenNorm, MONITOR_DEFAULTTONEAREST);
+                if (hCurMon && hCurMon != hNormMon)
+                {
+                    MONITORINFO curMi = {};
+                    curMi.cbSize = sizeof(MONITORINFO);
+                    if (::GetMonitorInfoW(hCurMon, &curMi) && curMi.rcWork.right > curMi.rcWork.left &&
+                        curMi.rcWork.bottom > curMi.rcWork.top)
+                    {
+                        const i32 curWorkW = (i32)(curMi.rcWork.right - curMi.rcWork.left);
+                        const i32 curWorkH = (i32)(curMi.rcWork.bottom - curMi.rcWork.top);
+                        const i32 relX = hasNormMi ? (normX - (i32)normMi.rcWork.left) : 0;
+                        const i32 relY = hasNormMi ? (normY - (i32)normMi.rcWork.top) : 0;
+                        normW = ClampI32(normW, MinI32(kMinWindowWidth, curWorkW), curWorkW);
+                        normH = ClampI32(normH, MinI32(kMinWindowHeight, curWorkH), curWorkH);
+                        normX = ClampI32((i32)curMi.rcWork.left + relX, (i32)curMi.rcWork.left,
+                                         MaxI32((i32)curMi.rcWork.left, (i32)curMi.rcWork.right - normW));
+                        normY = ClampI32((i32)curMi.rcWork.top + relY, (i32)curMi.rcWork.top,
+                                         MaxI32((i32)curMi.rcWork.top, (i32)curMi.rcWork.bottom - normH));
+                    }
+                }
+            }
+
+            if (normW >= kMinWindowWidth && normH >= kMinWindowHeight && normX > -30000 && normY > -30000)
             {
                 *ioState = {true, restoreMaximized, normX, normY, normW, normH};
             }
@@ -108,15 +138,15 @@ namespace Trade::WindowPlacement
     void ApplySaved(const WindowPlacementState& saved)
     {
         if (UI::IsAutomated()) return;
-        if (!saved.HasSaved || saved.Width < 640 || saved.Height < 480) return;
+        if (!saved.HasSaved || saved.Width < kMinWindowWidth || saved.Height < kMinWindowHeight) return;
 
         HWND hwnd = (HWND)Host::GetNativeWindowHandle();
         if (!hwnd || !::IsWindow(hwnd)) return;
 
         const i32 rawX = ClampI32(saved.X, -30000, 32768);
         const i32 rawY = ClampI32(saved.Y, -30000, 32768);
-        const i32 rawW = ClampI32(saved.Width, 640, 32768);
-        const i32 rawH = ClampI32(saved.Height, 480, 32768);
+        const i32 rawW = ClampI32(saved.Width, kMinWindowWidth, 32768);
+        const i32 rawH = ClampI32(saved.Height, kMinWindowHeight, 32768);
 
         const RECT probe = {(LONG)rawX, (LONG)rawY, (LONG)(rawX + rawW), (LONG)(rawY + rawH)};
         MONITORINFO mi = {};
@@ -130,8 +160,8 @@ namespace Trade::WindowPlacement
         const i32 workH = workBottom - workTop;
         if (workW <= 0 || workH <= 0) return;
 
-        const i32 w = ClampI32(rawW, MinI32(800, workW), workW);
-        const i32 h = ClampI32(rawH, MinI32(560, workH), workH);
+        const i32 w = ClampI32(rawW, MinI32(kMinWindowWidth, workW), workW);
+        const i32 h = ClampI32(rawH, MinI32(kMinWindowHeight, workH), workH);
 
         const i32 minVisibleX = MinI32(160, w);
         const i32 horizOverlap = MinI32(rawX + w, workRight) - MaxI32(rawX, workLeft);
@@ -193,10 +223,7 @@ namespace Trade::WindowPlacement
 
         if (::IsZoomed(hwnd))
         {
-            if (ioState->HasSaved)
-                ioState->Maximized = true;
-            else
-                CaptureFromWindowPlacement(hwnd, ioState, true);
+            CaptureFromWindowPlacement(hwnd, ioState, true);
             return;
         }
 
@@ -204,7 +231,7 @@ namespace Trade::WindowPlacement
         if (!::GetWindowRect(hwnd, &rc)) return;
         const i32 w = (i32)(rc.right - rc.left);
         const i32 h = (i32)(rc.bottom - rc.top);
-        if (w >= 640 && h >= 480 && rc.left > -30000 && rc.top > -30000)
+        if (w >= kMinWindowWidth && h >= kMinWindowHeight && rc.left > -30000 && rc.top > -30000)
         {
             *ioState = {true, false, (i32)rc.left, (i32)rc.top, w, h};
         }
@@ -227,7 +254,7 @@ namespace Trade::WindowPlacement
             {
                 const i32 w = (i32)(rc.right - rc.left);
                 const i32 h = (i32)(rc.bottom - rc.top);
-                if (w >= 640 && h >= 480 && rc.left > -30000 && rc.top > -30000)
+                if (w >= kMinWindowWidth && h >= kMinWindowHeight && rc.left > -30000 && rc.top > -30000)
                 {
                     *ioState = {true, false, (i32)rc.left, (i32)rc.top, w, h};
                 }

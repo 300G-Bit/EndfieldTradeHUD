@@ -204,7 +204,7 @@ namespace Trade::Charts::Internal
             SStr_Copy(out, cap, S("--:--"));
             return;
         }
-        const i64 totalSec = (i64)(tsMs / 1000ull) + 8ll * 3600ll;
+        const i64 totalSec = (i64)(tsMs / 1000ull) + Trade::kDisplayUtcOffsetSec;
         const i64 days = totalSec >= 0 ? (totalSec / 86400ll) : ((totalSec - 86399ll) / 86400ll);
         const i32 secOfDay = (i32)(totalSec - days * 86400ll);
         const i32 hh = secOfDay / 3600;
@@ -235,6 +235,15 @@ namespace Trade::Charts::Internal
 
     void DrawChartGridAndAxis(const ChartPlotFrame& f)
     {
+        const bool simDraftActive = (f.Eng->Mode == TradingMode::Sim && f.Vs->Draft.Active);
+        const bool allowDraftTpSl = simDraftActive && !(f.Spec->Type == InstType::Spot && f.Vs->Draft.Side == OrderSide::Sell);
+        const i32 draftTpY = (allowDraftTpSl && f.Vs->Draft.TpPrice >= f.MinPx && f.Vs->Draft.TpPrice <= f.MaxPx)
+                                 ? ClampI32((i32)roundf(PriceToY(f, f.Vs->Draft.TpPrice)), f.PricePlot.Top + 8, f.PricePlot.Bottom - 8)
+                                 : -10000;
+        const i32 draftSlY = (allowDraftTpSl && f.Vs->Draft.SlPrice >= f.MinPx && f.Vs->Draft.SlPrice <= f.MaxPx)
+                                 ? ClampI32((i32)roundf(PriceToY(f, f.Vs->Draft.SlPrice)), f.PricePlot.Top + 8, f.PricePlot.Bottom - 8)
+                                 : -10000;
+
         // Orthogonal Endfield grid + right axis tabular price scale
         for (i32 g = 0; g <= 4; g++)
         {
@@ -242,6 +251,7 @@ namespace Trade::Charts::Internal
             Renderer::FillRect({f.PricePlot.Left, gy, f.PricePlot.Right, gy + 1}, f.GridCol);
             if (f.HasLiveAxisBadge && abs(gy - f.LiveAxisBadgeY) < 16) continue;
             if (f.HasDraftAxisBadge && abs(gy - f.DraftAxisBadgeY) < 16) continue;
+            if (abs(gy - draftTpY) < 16 || abs(gy - draftSlY) < 16) continue;
             if (f.HasHoverPriceBadge && f.Vs->CrosshairAlpha > 0.35f && abs(gy - f.HoverBadgeY) < 16) continue;
 
             const f64 lvlPx = f.MaxPx - (f.SpanPx * (f64)g) / 4.0;

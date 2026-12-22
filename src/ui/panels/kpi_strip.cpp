@@ -30,8 +30,8 @@ namespace Trade::Panels
                     SStr_Format(netSub, S("OKX 实盘只读  //  资产 %u 项"), live.BalanceCount);
                 else
                     SStr_Format(netSub, S("OKX READ-ONLY  //  %u ASSETS"), live.BalanceCount);
-                Endfield::BuildStatPlate(S("stat_equity"), I18n::KpiLiveNetTitle(lang), netVal, Endfield::AccentInk(), netSub,
-                                         live.Synced ? Endfield::PositiveInk() : Endfield::SteelText(), true);
+                Endfield::BuildStatPlate(S("stat_equity"), I18n::KpiLiveNetTitle(lang), netVal, Endfield::AccentText(), netSub,
+                                         live.Synced ? Endfield::PositiveText() : Endfield::SteelText(), true);
 
                 SStr_Format(trdVal, S("%.2f USDT"), live.TradingEquityUsdt);
                 const f64 spM = live.SpotMakerFee * 10000.0;
@@ -47,7 +47,7 @@ namespace Trade::Panels
 
                 SStr_Format(fndVal, S("%.2f USDT"), live.FundingTotalUsdt);
                 SStr_Copy(fndSub, Trade::Tr(lang, S("资金账户与理财余额"), S("FUNDING ACCOUNT BALANCE")));
-                Endfield::BuildStatPlate(S("stat_upnl"), I18n::KpiLiveFundTitle(lang), fndVal, Endfield::CyanInk(), fndSub,
+                Endfield::BuildStatPlate(S("stat_upnl"), I18n::KpiLiveFundTitle(lang), fndVal, Endfield::CyanText(), fndSub,
                                          Endfield::SteelText(), false);
 
                 SStr_Copy(posVal, live.Synced ? Trade::Tr(lang, S("已连接 (只读)"), S("CONNECTED"))
@@ -72,7 +72,7 @@ namespace Trade::Panels
                 else
                     SStr_Format(posSub, S("POS %u  |  %s"), live.PositionCount, ageBuf);
                 Endfield::BuildStatPlate(S("stat_rpnl"), I18n::KpiLivePosTitle(lang), posVal,
-                                         live.Synced ? Endfield::PositiveInk() : Endfield::SteelText(), posSub, Endfield::SteelText(),
+                                         live.Synced ? Endfield::PositiveText() : Endfield::SteelText(), posSub, Endfield::SteelText(),
                                          false);
             }
             else
@@ -85,8 +85,8 @@ namespace Trade::Panels
                 const f64 deltaEq = ledger.TotalEquityUsdt - ledger.InitialEquityUsdt;
                 const f64 deltaPct = ledger.InitialEquityUsdt > 0.0 ? (deltaEq / ledger.InitialEquityUsdt) * 100.0 : 0.0;
                 I18n::FormatKpiEquitySub(eqSub, 80, lang, ledger.Name, ledger.InitialEquityUsdt, deltaPct);
-                Endfield::BuildStatPlate(S("stat_equity"), I18n::KpiEquityTitle(lang), eqVal, Endfield::AccentInk(), eqSub,
-                                         deltaEq >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk(), true);
+                Endfield::BuildStatPlate(S("stat_equity"), I18n::KpiEquityTitle(lang), eqVal, Endfield::AccentText(), eqSub,
+                                         deltaEq >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText(), true);
 
                 // 2. Available Cash & Margin Utilization
                 SChar cashVal[40], cashSub[80];
@@ -104,7 +104,7 @@ namespace Trade::Panels
                 SStr_Append(upnlVal, S(" USDT"));
                 I18n::FormatKpiUpnlSub(upnlSub, 80, lang, ledger.PositionCount);
                 Endfield::BuildStatPlate(S("stat_upnl"), I18n::KpiUpnlTitle(lang), upnlVal,
-                                         ledger.TotalUnrealizedPnl >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk(), upnlSub,
+                                         ledger.TotalUnrealizedPnl >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText(), upnlSub,
                                          Endfield::SteelText(), false);
 
                 // 4. Realized PnL & Win Rate
@@ -114,7 +114,7 @@ namespace Trade::Panels
                 const f64 winRate = ledger.ClosedTrades > 0 ? ((f64)ledger.WinningTrades / (f64)ledger.ClosedTrades) * 100.0 : 0.0;
                 I18n::FormatKpiRpnlSub(rpnlSub, 80, lang, winRate, ledger.WinningTrades, ledger.ClosedTrades, ledger.TotalFeesUsdt);
                 Endfield::BuildStatPlate(S("stat_rpnl"), I18n::KpiRpnlTitle(lang), rpnlVal,
-                                         ledger.RealizedPnlUsdt >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk(), rpnlSub,
+                                         ledger.RealizedPnlUsdt >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText(), rpnlSub,
                                          Endfield::SteelText(), false);
 
                 // 5. Compact Dual-Trace Equity Telemetry Sparkline

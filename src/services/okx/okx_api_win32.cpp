@@ -22,6 +22,8 @@ namespace Trade::Bridge::Detail
 {
     namespace
     {
+        constexpr u32 kApiSyncSlotCount = 4;
+
         struct ApiCredentials
         {
             char ApiKey[128];
@@ -30,32 +32,39 @@ namespace Trade::Bridge::Detail
             bool Valid;
         };
 
-        struct ApiSyncJob
+        struct ApiSyncSlot
         {
-            EngineState* Engine;
-            u32 InFlight;
+            u32 Busy;
             u32 CancelRequested;
-            u32 CredGeneration;
             u32 JobGeneration;
-            bool SilentSuccess;
+            bool IsAutoRefresh;
             OkxSite Site;
             SChar AppDataDir[FileSystem::MaxPathLength];
 #if defined(_WIN32)
             SLock HttpLock;
-            HINTERNET ActiveSession;
-            HINTERNET ActiveConnect;
             HINTERNET ActiveRequest;
+            bool RequestAborted;
 #endif
             OkxAccountParseMeta ParseMeta;
             OkxRealSnapshot Result;
             SChar ErrorDetail[128];
+            Tasks::Handle SlotTaskHandle;
+        };
+
+        struct ApiSyncState
+        {
+            EngineState* Engine;
+            u32 InFlight;
+            u32 CredGeneration;
             Tasks::Handle TaskHandle;
+            ApiSyncSlot Slots[kApiSyncSlotCount];
         };
 
         static_assert(std::is_trivially_destructible_v<ApiCredentials>, "ApiCredentials must remain POD");
-        static_assert(std::is_trivially_destructible_v<ApiSyncJob>, "ApiSyncJob must remain POD");
+        static_assert(std::is_trivially_destructible_v<ApiSyncSlot>, "ApiSyncSlot must remain POD");
+        static_assert(std::is_trivially_destructible_v<ApiSyncState>, "ApiSyncState must remain POD");
 
-        ApiSyncJob* g_apiJob = nullptr;
+        ApiSyncState* g_api = nullptr;
 
         void ZeroSensitiveMemory(void* ptr, size_t bytes)
         {
@@ -144,54 +153,62 @@ namespace Trade::Bridge::Detail
             return outLen > 0;
         }
 
-        bool IsApiSyncCanceled(const ApiSyncJob* job)
+        bool IsApiSyncCanceled(const ApiSyncSlot* slot)
         {
-            return Tasks::IsCanceled() || (job && SAtomicLoad(&job->CancelRequested) != 0);
+            return Tasks::IsCanceled() || !slot || SAtomicLoad(&slot->CancelRequested) != 0;
         }
 
 #if defined(_WIN32)
-        void CloseActiveApiHandles(ApiSyncJob* job)
+        void CloseSlotRequest(ApiSyncSlot* slot, HINTERNET expected, bool markAborted)
         {
-            if (!job) return;
-            SLockAcquire(&job->HttpLock);
-            HINTERNET req = job->ActiveRequest;
-            job->ActiveRequest = nullptr;
-            HINTERNET conn = job->ActiveConnect;
-            job->ActiveConnect = nullptr;
-            HINTERNET sess = job->ActiveSession;
-            job->ActiveSession = nullptr;
-            SLockRelease(&job->HttpLock);
-
+            if (!slot) return;
+            SLockAcquire(&slot->HttpLock);
+            if (markAborted) slot->RequestAborted = true;
+            HINTERNET req = (!expected || slot->ActiveRequest == expected) ? slot->ActiveRequest : nullptr;
+            if (req) slot->ActiveRequest = nullptr;
+            SLockRelease(&slot->HttpLock);
             if (req) ::WinHttpCloseHandle(req);
-            if (conn) ::WinHttpCloseHandle(conn);
-            if (sess) ::WinHttpCloseHandle(sess);
         }
 
-        bool AttachJobHandleOrClose(ApiSyncJob* job, HINTERNET* slot, const HINTERNET* parentSlot, HINTERNET expectedParent, HINTERNET h)
+        bool AttachSlotRequestOrClose(ApiSyncSlot* slot, HINTERNET hReq)
         {
-            SLockAcquire(&job->HttpLock);
-            const bool ok = !IsApiSyncCanceled(job) && (!parentSlot || *parentSlot == expectedParent);
-            if (ok) *slot = h;
-            SLockRelease(&job->HttpLock);
-            if (!ok) ::WinHttpCloseHandle(h);
+            SLockAcquire(&slot->HttpLock);
+            const bool ok = !IsApiSyncCanceled(slot);
+            if (ok)
+            {
+                slot->RequestAborted = false;
+                slot->ActiveRequest = hReq;
+            }
+            SLockRelease(&slot->HttpLock);
+            if (!ok) ::WinHttpCloseHandle(hReq);
+            return ok;
+        }
+
+        bool IsSlotRequestActive(ApiSyncSlot* slot, HINTERNET expected)
+        {
+            SLockAcquire(&slot->HttpLock);
+            const bool ok = !slot->RequestAborted && !IsApiSyncCanceled(slot) && slot->ActiveRequest == expected;
+            SLockRelease(&slot->HttpLock);
             return ok;
         }
 #endif
 
-        void CancelAndInvalidateInFlightApiSync()
+        // Non-blocking invalidation: increments CredGeneration and aborts active WinHTTP requests without blocking on Tasks::Cancel.
+        void InvalidateInFlightApiSync()
         {
-            if (!g_apiJob) return;
-            SAtomicFetchAdd(&g_apiJob->CredGeneration, 1u);
-            SAtomicStore(&g_apiJob->CancelRequested, 1u);
-#if defined(_WIN32)
-            CloseActiveApiHandles(g_apiJob);
-#endif
-            if (Tasks::IsValid(g_apiJob->TaskHandle))
+            if (!g_api) return;
+            SAtomicFetchAdd(&g_api->CredGeneration, 1u);
+            for (u32 i = 0; i < kApiSyncSlotCount; i++)
             {
-                Tasks::Cancel(g_apiJob->TaskHandle);
-                g_apiJob->TaskHandle = Tasks::InvalidHandle;
+                ApiSyncSlot& slot = g_api->Slots[i];
+                if (SAtomicLoad(&slot.Busy) == 0) continue;
+                SAtomicStore(&slot.CancelRequested, 1u);
+#if defined(_WIN32)
+                CloseSlotRequest(&slot, nullptr, true);
+#endif
             }
-            SAtomicStore(&g_apiJob->InFlight, 0u);
+            g_api->TaskHandle = Tasks::InvalidHandle;
+            SAtomicStore(&g_api->InFlight, 0u);
         }
 
 #if defined(_WIN32)
@@ -300,10 +317,11 @@ namespace Trade::Bridge::Detail
             return ok;
         }
 
-        bool RunOkxSignedGetJson(ApiSyncJob* job, HINTERNET hConnect, SArena* arena, const ApiCredentials& creds, const char* pathAscii,
-                                 Json::Value* outRoot, SChar* outErrMsg, u32 errCap)
+        bool RunOkxSignedGetJson(ApiSyncSlot* slot, HINTERNET hConnect, SArena* arena, const ApiCredentials& creds, const char* pathAscii,
+                                 Json::Value* outRoot, SChar* outErrMsg, u32 errCap, bool* outAuthError)
         {
-            if (IsApiSyncCanceled(job) || !hConnect || !IsStrictlyReadOnlyApiPath(pathAscii)) return false;
+            if (outAuthError) *outAuthError = false;
+            if (IsApiSyncCanceled(slot) || !hConnect || !IsStrictlyReadOnlyApiPath(pathAscii)) return false;
 
             SYSTEMTIME st = {};
             ::GetSystemTime(&st);
@@ -317,11 +335,13 @@ namespace Trade::Bridge::Detail
             ::MultiByteToWideChar(CP_UTF8, 0, pathAscii, -1, pathW, 160);
             HINTERNET hReq = ::WinHttpOpenRequest(hConnect, L"GET", pathW, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                                   WINHTTP_FLAG_SECURE);
-            if (!hReq) return false;
-
             DWORD autologon = WINHTTP_AUTOLOGON_SECURITY_LEVEL_MEDIUM;
-            ::WinHttpSetOption(hReq, WINHTTP_OPTION_AUTOLOGON_POLICY, &autologon, sizeof(autologon));
-            if (!AttachJobHandleOrClose(job, &job->ActiveRequest, &job->ActiveConnect, hConnect, hReq)) return false;
+            if (hReq) ::WinHttpSetOption(hReq, WINHTTP_OPTION_AUTOLOGON_POLICY, &autologon, sizeof(autologon));
+            if (!hReq || !AttachSlotRequestOrClose(slot, hReq))
+            {
+                ZeroSensitiveMemory(signB64, sizeof(signB64));
+                return false;
+            }
 
             char headersUtf8[640] = {};
             snprintf(headersUtf8, sizeof(headersUtf8),
@@ -334,27 +354,34 @@ namespace Trade::Bridge::Detail
             ::MultiByteToWideChar(CP_UTF8, 0, headersUtf8, -1, headersW, 640);
             ZeroSensitiveMemory(headersUtf8, sizeof(headersUtf8));
 
-            const BOOL sent = ::WinHttpSendRequest(hReq, headersW, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
+            const BOOL sent = IsSlotRequestActive(slot, hReq)
+                                  ? ::WinHttpSendRequest(hReq, headersW, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
+                                  : FALSE;
             ZeroSensitiveMemory(headersW, sizeof(headersW));
 
             bool parsedOk = false;
-            if (sent && !IsApiSyncCanceled(job) && ::WinHttpReceiveResponse(hReq, nullptr))
+            if (sent && IsSlotRequestActive(slot, hReq) && ::WinHttpReceiveResponse(hReq, nullptr))
             {
                 DWORD statusCode = 0, statusSize = sizeof(statusCode);
-                ::WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
-                                      &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
+                SLockAcquire(&slot->HttpLock);
+                if (!slot->RequestAborted && slot->ActiveRequest == hReq)
+                    ::WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
+                                          &statusCode, &statusSize, WINHTTP_NO_HEADER_INDEX);
+                SLockRelease(&slot->HttpLock);
+                if ((statusCode == 401 || statusCode == 403) && outAuthError) *outAuthError = true;
 
                 constexpr u32 maxBytes = 512 * 1024;
                 char* body = SArena_PushArrayRaw<char>(arena, maxBytes);
                 u32 total = 0;
-                for (DWORD avail = 0, got = 0; !IsApiSyncCanceled(job) && total + 4096 < maxBytes;)
+                for (DWORD avail = 0, got = 0; IsSlotRequestActive(slot, hReq) && total + 4096 < maxBytes;)
                 {
                     if (!::WinHttpQueryDataAvailable(hReq, &avail) || avail == 0) break;
+                    if (!IsSlotRequestActive(slot, hReq)) break;
                     if (!::WinHttpReadData(hReq, body + total, avail < 4096 ? avail : 4096, &got) || got == 0) break;
                     total += (u32)got;
                 }
 
-                if (!IsApiSyncCanceled(job) && total > 0)
+                if (!IsApiSyncCanceled(slot) && total > 0)
                 {
                     SChar* u16 = SArena_PushArrayRaw<SChar>(arena, total + 2);
                     const u32 len16 = SStr_FromUtf8(body, total, u16, total + 1);
@@ -365,6 +392,7 @@ namespace Trade::Bridge::Detail
                         const SChar* code = Json::AsString(Json::Get(outRoot, S("code")), S("0"));
                         if (code && SStr_Compare(code, S("0")) != 0)
                         {
+                            if (StartsWithAscii(code, "501") && outAuthError) *outAuthError = true;
                             const SChar* msg = Json::AsString(Json::Get(outRoot, S("msg")), S(""));
                             if (outErrMsg && errCap > 0 && !outErrMsg[0])
                                 SStr_Format(outErrMsg, errCap, S("OKX [%s] %s"), code, msg ? msg : S("API error"));
@@ -373,38 +401,29 @@ namespace Trade::Bridge::Detail
                     }
                 }
 
-                if (!IsApiSyncCanceled(job) && (statusCode < 200 || statusCode >= 300))
+                if (!IsApiSyncCanceled(slot) && (statusCode < 200 || statusCode >= 300))
                 {
                     if (outErrMsg && errCap > 0 && !outErrMsg[0]) SStr_Format(outErrMsg, errCap, S("OKX HTTP %u"), (u32)statusCode);
                     parsedOk = false;
                 }
-                else if (!IsApiSyncCanceled(job) && !parsedOk && outErrMsg && errCap > 0 && !outErrMsg[0])
+                else if (!IsApiSyncCanceled(slot) && !parsedOk && outErrMsg && errCap > 0 && !outErrMsg[0])
                 {
                     SStr_Format(outErrMsg, errCap, S("OKX endpoint returned invalid JSON (HTTP %u)"), (u32)statusCode);
                 }
             }
-            else if (!IsApiSyncCanceled(job) && outErrMsg && errCap > 0 && !outErrMsg[0])
+            else if (!IsApiSyncCanceled(slot) && outErrMsg && errCap > 0 && !outErrMsg[0])
             {
                 SStr_Copy(outErrMsg, errCap, S("Network connection to OKX endpoint failed"));
             }
 
-            HINTERNET toClose = nullptr;
-            SLockAcquire(&job->HttpLock);
-            if (job->ActiveRequest == hReq)
-            {
-                toClose = job->ActiveRequest;
-                job->ActiveRequest = nullptr;
-            }
-            SLockRelease(&job->HttpLock);
-            if (toClose) ::WinHttpCloseHandle(toClose);
-
+            CloseSlotRequest(slot, hReq, false);
             return parsedOk;
         }
 #endif
 
         void ApiSyncWorker(void* ctx)
         {
-            ApiSyncJob* job = (ApiSyncJob*)ctx;
+            ApiSyncSlot* slot = (ApiSyncSlot*)ctx;
             SArenaTemp scratch = SArena_BeginScratch();
             SArena* a = scratch.Arena;
 
@@ -413,18 +432,18 @@ namespace Trade::Bridge::Detail
             snap->SpotTakerFee = 0.0010;
             snap->SwapMakerFee = 0.0002;
             snap->SwapTakerFee = 0.0005;
-            job->ParseMeta = {};
-            job->ErrorDetail[0] = u'\0';
+            slot->ParseMeta = {};
+            slot->ErrorDetail[0] = u'\0';
 
 #if defined(_WIN32)
             SChar credPath[FileSystem::MaxPathLength] = {};
-            BuildCredFilePath(job->AppDataDir, credPath, FileSystem::MaxPathLength);
+            BuildCredFilePath(slot->AppDataDir, credPath, FileSystem::MaxPathLength);
 
             ApiCredentials creds = {};
             if (!ReadAndUnprotectCreds(credPath, &creds))
             {
-                SStr_Copy(job->ErrorDetail, S("No saved API credentials"));
-                job->Result = *snap;
+                SStr_Copy(slot->ErrorDetail, S("No saved API credentials"));
+                slot->Result = *snap;
                 SArena_EndScratch(scratch);
                 return;
             }
@@ -432,98 +451,129 @@ namespace Trade::Bridge::Detail
             snap->HasSavedApiCreds = true;
             BuildMaskedKeyHint(creds.ApiKey, snap->ApiKeyHint, 28);
 
-            HINTERNET hSession = ::WinHttpOpen(L"EndfieldTradeHUD/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+            HINTERNET hSession = ::WinHttpOpen(L"EndfieldTradeHUD/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                                WINHTTP_NO_PROXY_BYPASS, 0);
             if (!hSession)
             {
                 ZeroSensitiveMemory(&creds, sizeof(creds));
-                job->Result = *snap;
+                slot->Result = *snap;
                 SArena_EndScratch(scratch);
                 return;
             }
             ::WinHttpSetTimeouts(hSession, 6000, 6000, 8000, 8000);
-            if (!AttachJobHandleOrClose(job, &job->ActiveSession, nullptr, nullptr, hSession))
-            {
-                ZeroSensitiveMemory(&creds, sizeof(creds));
-                SArena_EndScratch(scratch);
-                return;
-            }
+            BOOL fastIpv6 = TRUE;
+            ::WinHttpSetOption(hSession, WINHTTP_OPTION_IPV6_FAST_FALLBACK, &fastIpv6, sizeof(fastIpv6));
 
-            HINTERNET hConnect = ::WinHttpConnect(hSession, OkxSiteHostW(job->Site), INTERNET_DEFAULT_HTTPS_PORT, 0);
-            if (hConnect && AttachJobHandleOrClose(job, &job->ActiveConnect, &job->ActiveSession, hSession, hConnect))
+            HINTERNET hConnect =
+                !IsApiSyncCanceled(slot) ? ::WinHttpConnect(hSession, OkxSiteHostW(slot->Site), INTERNET_DEFAULT_HTTPS_PORT, 0) : nullptr;
+            if (hConnect)
             {
-                Json::Value doc = {};
-                auto fetch = [&](const char* path) -> bool
+                bool authFailed = false;
+                auto runStep = [&](const char* path, void (*fnMeta)(const Json::Value*, OkxRealSnapshot*, OkxAccountParseMeta*),
+                                   void (*fnSnap)(const Json::Value*, OkxRealSnapshot*))
                 {
-                    doc = {};
-                    return !IsApiSyncCanceled(job) && RunOkxSignedGetJson(job, hConnect, a, creds, path, &doc, job->ErrorDetail, 128);
+                    if (authFailed || IsApiSyncCanceled(slot)) return;
+                    SArenaTemp stepTmp = SArena_BeginTemp(a);
+                    Json::Value doc = {};
+                    bool stepAuthErr = false;
+                    if (RunOkxSignedGetJson(slot, hConnect, a, creds, path, &doc, slot->ErrorDetail, 128, &stepAuthErr))
+                    {
+                        if (fnMeta) fnMeta(&doc, snap, &slot->ParseMeta);
+                        if (fnSnap) fnSnap(&doc, snap);
+                    }
+                    else if (stepAuthErr)
+                        authFailed = true;
+                    SArena_EndTemp(stepTmp);
                 };
 
-                if (fetch("/api/v5/account/balance")) ParseOkxRestTradingBalanceJson(&doc, snap, &job->ParseMeta);
-                if (fetch("/api/v5/asset/asset-valuation?ccy=USDT")) ParseOkxRestAssetValuationJson(&doc, snap, &job->ParseMeta);
-                if (fetch("/api/v5/asset/balances")) ParseOkxRestFundingBalancesJson(&doc, snap, &job->ParseMeta);
-
-                const bool hasAuthAccess = job->ParseMeta.GotTradingBalance || job->ParseMeta.GotFundingBalance;
-                if (hasAuthAccess && fetch("/api/v5/account/positions")) ParseOkxPositionsJson(&doc, snap, &job->ParseMeta);
-                if (hasAuthAccess && fetch("/api/v5/account/trade-fee?instType=SWAP")) ParseOkxSwapFeesJson(&doc, snap);
-                if (hasAuthAccess && fetch("/api/v5/account/trade-fee?instType=SPOT")) ParseOkxSpotFeesJson(&doc, snap);
+                runStep("/api/v5/account/balance", ParseOkxRestTradingBalanceJson, nullptr);
+                // Short-circuit remaining 5 endpoints immediately if /account/balance failed with an auth/credential error.
+                if (!authFailed)
+                {
+                    runStep("/api/v5/asset/asset-valuation?ccy=USDT", ParseOkxRestAssetValuationJson, nullptr);
+                    runStep("/api/v5/asset/balances", ParseOkxRestFundingBalancesJson, nullptr);
+                    if (!authFailed && (slot->ParseMeta.GotTradingBalance || slot->ParseMeta.GotFundingBalance))
+                    {
+                        runStep("/api/v5/account/positions", ParseOkxPositionsJson, nullptr);
+                        runStep("/api/v5/account/trade-fee?instType=SWAP", nullptr, ParseOkxSwapFeesJson);
+                        runStep("/api/v5/account/trade-fee?instType=SPOT", nullptr, ParseOkxSpotFeesJson);
+                    }
+                }
+                ::WinHttpCloseHandle(hConnect);
             }
 
-            CloseActiveApiHandles(job);
+            ::WinHttpCloseHandle(hSession);
             ZeroSensitiveMemory(&creds, sizeof(creds));
 
-            snap->Synced = job->ParseMeta.GotTradingBalance || (job->ParseMeta.GotValuationTotal && job->ParseMeta.GotFundingBalance);
+            snap->Synced = slot->ParseMeta.GotTradingBalance || (slot->ParseMeta.GotValuationTotal && slot->ParseMeta.GotFundingBalance);
             if (snap->Synced) snap->ApiConnected = true;
 #endif
-            job->Result = *snap;
+            slot->Result = *snap;
             SArena_EndScratch(scratch);
         }
 
         void ApiSyncDone(void* ctx)
         {
-            ApiSyncJob* job = (ApiSyncJob*)ctx;
-            if (!IsApiSyncCanceled(job) && (job->JobGeneration == SAtomicLoad(&job->CredGeneration)) && job->Engine != nullptr)
+            ApiSyncSlot* slot = (ApiSyncSlot*)ctx;
+            ApiSyncState* st = g_api;
+            if (st && (slot->JobGeneration == SAtomicLoad(&st->CredGeneration)))
             {
-                EngineState* eng = job->Engine;
-                const bool prevHasCreds = eng->RealOkx.HasSavedApiCreds;
-                SChar prevHint[28] = {};
-                SStr_Copy(prevHint, eng->RealOkx.ApiKeyHint);
-
-                EnrichOkxSnapshotFromMarket(eng, &job->Result, job->ParseMeta);
-                FinalizeOkxSnapshotStatus(&job->Result, eng->Language);
-                if (!job->Result.Synced && job->ErrorDetail[0]) SStr_Copy(job->Result.StatusNote, job->ErrorDetail);
-
-                eng->RealOkx = job->Result;
-                if (!eng->RealOkx.HasSavedApiCreds && prevHasCreds) eng->RealOkx.HasSavedApiCreds = true;
-                if (!eng->RealOkx.ApiKeyHint[0] && prevHint[0]) SStr_Copy(eng->RealOkx.ApiKeyHint, prevHint);
-                const u64 syncSec = UI::GetFrameTimeUs() / 1000000ull;
-                eng->RealOkx.LastSyncEpochSec = syncSec > 0 ? syncSec : 1ull;
-
-                if (eng->RealOkx.Synced)
+                if (!IsApiSyncCanceled(slot) && st->Engine != nullptr)
                 {
-                    if (!job->SilentSuccess)
-                        SetApiToast(eng, 2, S("OKX API CONNECTED"), S("OKX API 已连接"), eng->RealOkx.StatusNote, eng->RealOkx.StatusNote);
+                    EngineState* eng = st->Engine;
+                    const bool wasSynced = eng->RealOkx.Synced;
+                    const u64 nowUs = UI::GetFrameTimeUs();
+                    NoteLiveAccountSyncAttempt(nowUs);
+
+                    if (!(slot->IsAutoRefresh && !slot->Result.Synced && wasSynced))
+                    {
+                        const bool prevHasCreds = eng->RealOkx.HasSavedApiCreds;
+                        SChar prevHint[28] = {};
+                        SStr_Copy(prevHint, eng->RealOkx.ApiKeyHint);
+
+                        EnrichOkxSnapshotFromMarket(eng, &slot->Result, slot->ParseMeta);
+                        FinalizeOkxSnapshotStatus(&slot->Result, eng->Language);
+                        if (!slot->Result.Synced && slot->ErrorDetail[0]) SStr_Copy(slot->Result.StatusNote, slot->ErrorDetail);
+
+                        eng->RealOkx = slot->Result;
+                        if (!eng->RealOkx.HasSavedApiCreds && prevHasCreds) eng->RealOkx.HasSavedApiCreds = true;
+                        if (!eng->RealOkx.ApiKeyHint[0] && prevHint[0]) SStr_Copy(eng->RealOkx.ApiKeyHint, prevHint);
+                        const u64 syncSec = nowUs / 1000000ull;
+                        eng->RealOkx.LastSyncEpochSec = syncSec > 0 ? syncSec : 1ull;
+
+                        if (eng->RealOkx.Synced)
+                        {
+                            if (!(slot->IsAutoRefresh && wasSynced))
+                                SetApiToast(eng, 2, S("OKX API CONNECTED"), S("OKX API 已连接"), eng->RealOkx.StatusNote,
+                                            eng->RealOkx.StatusNote);
+                        }
+                        else if (!slot->IsAutoRefresh)
+                        {
+                            const SChar* fallbackEn = S("Check API Key, Secret, Passphrase, IP whitelist, and selected site.");
+                            const SChar* fallbackZh = S("请检查 API Key、Secret、Passphrase、IP 白名单与所选站点。");
+                            SetApiToast(eng, 3, S("OKX API SYNC FAILED"), S("OKX API 同步失败"),
+                                        slot->ErrorDetail[0] ? slot->ErrorDetail : fallbackEn,
+                                        slot->ErrorDetail[0] ? slot->ErrorDetail : fallbackZh);
+                        }
+                    }
                 }
-                else
-                {
-                    const SChar* fallbackEn = S("Check API Key, Secret, Passphrase, IP whitelist, and selected site.");
-                    const SChar* fallbackZh = S("请检查 API Key、Secret、Passphrase、IP 白名单与所选站点。");
-                    SetApiToast(eng, 3, S("OKX API SYNC FAILED"), S("OKX API 同步失败"),
-                                job->ErrorDetail[0] ? job->ErrorDetail : fallbackEn, job->ErrorDetail[0] ? job->ErrorDetail : fallbackZh);
-                }
+                st->TaskHandle = Tasks::InvalidHandle;
+                SAtomicStore(&st->InFlight, 0u);
             }
 
-            job->TaskHandle = Tasks::InvalidHandle;
-            SAtomicStore(&job->InFlight, 0);
+            slot->SlotTaskHandle = Tasks::InvalidHandle;
+            SAtomicStore(&slot->Busy, 0u);
         }
     } // namespace
 
     void ApiInitialize(SArena* permanentArena, EngineState* eng)
     {
-        g_apiJob = SArena_Push<ApiSyncJob>(permanentArena);
-        g_apiJob->Engine = eng;
-        g_apiJob->CredGeneration = 1;
-        g_apiJob->TaskHandle = Tasks::InvalidHandle;
+        g_api = SArena_Push<ApiSyncState>(permanentArena);
+        g_api->Engine = eng;
+        g_api->CredGeneration = 1;
+        g_api->TaskHandle = Tasks::InvalidHandle;
+        for (u32 i = 0; i < kApiSyncSlotCount; i++)
+            g_api->Slots[i].SlotTaskHandle = Tasks::InvalidHandle;
 
         if (!eng || UI::IsAutomated()) return;
 #if defined(_WIN32)
@@ -541,21 +591,32 @@ namespace Trade::Bridge::Detail
 
     void ApiBeginShutdownCancel()
     {
-        if (!g_apiJob) return;
-        SAtomicStore(&g_apiJob->CancelRequested, 1);
+        if (!g_api) return;
+        for (u32 i = 0; i < kApiSyncSlotCount; i++)
+        {
+            ApiSyncSlot& slot = g_api->Slots[i];
+            SAtomicStore(&slot.CancelRequested, 1u);
 #if defined(_WIN32)
-        CloseActiveApiHandles(g_apiJob);
+            CloseSlotRequest(&slot, nullptr, true);
 #endif
+        }
     }
 
     void ApiFinishShutdown()
     {
-        if (g_apiJob && Tasks::IsValid(g_apiJob->TaskHandle))
+        if (!g_api) return;
+        for (u32 i = 0; i < kApiSyncSlotCount; i++)
         {
-            Tasks::Cancel(g_apiJob->TaskHandle);
-            g_apiJob->TaskHandle = Tasks::InvalidHandle;
+            ApiSyncSlot& slot = g_api->Slots[i];
+            if (Tasks::IsValid(slot.SlotTaskHandle))
+            {
+                Tasks::Cancel(slot.SlotTaskHandle);
+                slot.SlotTaskHandle = Tasks::InvalidHandle;
+            }
+            SAtomicStore(&slot.Busy, 0u);
         }
-        if (g_apiJob) SAtomicStore(&g_apiJob->InFlight, 0);
+        g_api->TaskHandle = Tasks::InvalidHandle;
+        SAtomicStore(&g_api->InFlight, 0u);
     }
 
     bool ApiSaveCredentials(EngineState* eng, const SChar* apiKey, const SChar* secretKey, const SChar* passphrase)
@@ -574,7 +635,8 @@ namespace Trade::Bridge::Detail
             return false;
         }
         creds.Valid = true;
-        CancelAndInvalidateInFlightApiSync();
+        InvalidateInFlightApiSync();
+        ResetLiveAutoSyncState();
 
         if (UI::IsAutomated())
         {
@@ -593,6 +655,8 @@ namespace Trade::Bridge::Detail
         if (ok)
         {
             eng->RealOkx.HasSavedApiCreds = true;
+            eng->RealOkx.Synced = false;
+            eng->RealOkx.ApiConnected = false;
             eng->RealOkx.LastSyncEpochSec = 0;
             BuildMaskedKeyHint(creds.ApiKey, eng->RealOkx.ApiKeyHint, 28);
             eng->Prefs.AuthMode = OkxAuthMode::ApiKey;
@@ -617,7 +681,8 @@ namespace Trade::Bridge::Detail
     void ApiClearCredentials(EngineState* eng)
     {
         if (!eng) return;
-        CancelAndInvalidateInFlightApiSync();
+        InvalidateInFlightApiSync();
+        ResetLiveAutoSyncState();
 
         eng->RealOkx.HasSavedApiCreds = false;
         eng->RealOkx.ApiConnected = false;
@@ -641,14 +706,16 @@ namespace Trade::Bridge::Detail
                     S("本地加密保存的 OKX API 凭证已删除。"));
     }
 
-    void ApiRequestAccountSync(EngineState* eng, bool silentIfAlreadySynced)
+    void ApiRequestAccountSync(EngineState* eng, bool isAutoRefresh)
     {
-        if (!g_apiJob || !eng) return;
+        if (!g_api || !eng) return;
+        const u64 nowUs = UI::GetFrameTimeUs();
+        NoteLiveAccountSyncAttempt(nowUs);
         if (UI::IsAutomated())
         {
             OkxRealSnapshot& rx = eng->RealOkx;
             rx.ApiConnected = rx.Synced = rx.HasSavedApiCreds = true;
-            const u64 syncSec = UI::GetFrameTimeUs() / 1000000ull;
+            const u64 syncSec = nowUs / 1000000ull;
             rx.LastSyncEpochSec = syncSec > 0 ? syncSec : 1ull;
             if (!rx.ApiKeyHint[0]) SStr_Copy(rx.ApiKeyHint, S("demo****9901"));
             rx.SpotMakerFee = 0.0008;
@@ -672,26 +739,40 @@ namespace Trade::Bridge::Detail
 
         if (!eng->RealOkx.HasSavedApiCreds)
         {
-            SetApiToast(eng, 3, S("NO API KEY CONFIGURED"), S("尚未配置 API Key"), S("Save a read-only OKX API Key in Settings first."),
-                        S("请先在「设置 → OKX 账户」输入并保存只读 API Key。"));
+            if (!isAutoRefresh)
+                SetApiToast(eng, 3, S("NO API KEY CONFIGURED"), S("尚未配置 API Key"), S("Save a read-only OKX API Key in Settings first."),
+                            S("请先在「设置 → OKX 账户」输入并保存只读 API Key。"));
             return;
         }
 
-        if (SAtomicCompareExchange(&g_apiJob->InFlight, 0, 1))
+        if (!SAtomicCompareExchange(&g_api->InFlight, 0, 1)) return;
+
+        ApiSyncSlot* slot = nullptr;
+        for (u32 i = 0; i < kApiSyncSlotCount && !slot; i++)
+            if (SAtomicCompareExchange(&g_api->Slots[i].Busy, 0, 1)) slot = &g_api->Slots[i];
+        if (!slot)
         {
-            SAtomicStore(&g_apiJob->CancelRequested, 0);
-            g_apiJob->JobGeneration = SAtomicLoad(&g_apiJob->CredGeneration);
-            g_apiJob->SilentSuccess = silentIfAlreadySynced && eng->RealOkx.Synced;
-            g_apiJob->Engine = eng;
-            g_apiJob->Site = eng->Prefs.Site;
-            SStr_Copy(g_apiJob->AppDataDir, eng->AppDataDir);
-            g_apiJob->TaskHandle = Tasks::Submit(ApiSyncWorker, ApiSyncDone, g_apiJob);
-            if (!Tasks::IsValid(g_apiJob->TaskHandle)) SAtomicStore(&g_apiJob->InFlight, 0);
+            SAtomicStore(&g_api->InFlight, 0u);
+            return;
+        }
+
+        g_api->Engine = eng;
+        SAtomicStore(&slot->CancelRequested, 0u);
+        slot->JobGeneration = SAtomicLoad(&g_api->CredGeneration);
+        slot->IsAutoRefresh = isAutoRefresh;
+        slot->Site = eng->Prefs.Site;
+        SStr_Copy(slot->AppDataDir, eng->AppDataDir);
+        const Tasks::Handle h = Tasks::Submit(ApiSyncWorker, ApiSyncDone, slot);
+        slot->SlotTaskHandle = g_api->TaskHandle = h;
+        if (!Tasks::IsValid(h))
+        {
+            SAtomicStore(&slot->Busy, 0u);
+            SAtomicStore(&g_api->InFlight, 0u);
         }
     }
 
     bool ApiIsSyncInFlight()
     {
-        return g_apiJob && SAtomicLoad(&g_apiJob->InFlight) != 0;
+        return g_api && SAtomicLoad(&g_api->InFlight) != 0;
     }
 } // namespace Trade::Bridge::Detail

@@ -66,7 +66,7 @@ namespace Trade::Panels::SettingsDetail
                                                       .Gap(8)
                                                       .BackgroundColor(Endfield::WellBg())
                                                       .Border(UI::Border(1, 1, 1, 3))
-                                                      .BorderColor(live.Synced ? Endfield::Tokens::Green : Endfield::Tokens::Cyan));
+                                                      .BorderColor(live.Synced ? Endfield::PositiveBorder() : Endfield::CyanBorder()));
         {
             UI::BeginContainer(S("st_top"), UI::ElementOptions{}
                                                 .Width(UI::SizeFill())
@@ -83,7 +83,7 @@ namespace Trade::Panels::SettingsDetail
                                  .FontSize(12)
                                  .Bold()
                                  .FontFamily(Endfield::FontForText(live.StatusNote, true))
-                                 .FontColor(live.Synced ? Endfield::PositiveInk() : Endfield::TitleText())
+                                 .FontColor(live.Synced ? Endfield::PositiveText() : Endfield::TitleText())
                                  .TextWrap(UI::TextWrap::Wrap));
 
                     SChar vals[128];
@@ -207,7 +207,7 @@ namespace Trade::Panels::SettingsDetail
                                      .MinWidth(UI::SizePixels(0))
                                      .FontSize(11)
                                      .FontFamily(Endfield::FontForText(savedInfo, true))
-                                     .FontColor(Endfield::PositiveInk())
+                                     .FontColor(Endfield::PositiveText())
                                      .TextWrap(UI::TextWrap::Wrap));
 
                         if (UI::Button::Build(S("btn_api_clear"), FrameText(Trade::Tr(lang, S("清除本地凭证"), S("Clear Saved Key"))),
@@ -379,7 +379,7 @@ namespace Trade::Panels::SettingsDetail
                                                                 .Gap(10)
                                                                 .BackgroundColor(Endfield::WellBg())
                                                                 .Border(UI::Border(1, 1, 1, 3))
-                                                                .BorderColor(Endfield::AccentInk()));
+                                                                .BorderColor(Endfield::AccentBorder()));
                     {
                         UI::BeginContainer(S("lhs"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(2));
                         {
@@ -403,7 +403,7 @@ namespace Trade::Panels::SettingsDetail
                                          .FontSize(14)
                                          .Bold()
                                          .FontFamily(Endfield::FontForText(codeLine, true))
-                                         .FontColor(Endfield::AccentInk()));
+                                         .FontColor(Endfield::AccentText()));
                             UI::Text(S("url"), FrameText(live.OAuthUrl),
                                      UI::TextOptions{}
                                          .Width(UI::SizeFill())
@@ -457,7 +457,7 @@ namespace Trade::Panels::SettingsDetail
                                                      .Border(UI::Border(1))
                                                      .BorderColor(Endfield::SubtleRingColor()));
         {
-            UI::Icon(S("ico"), Icons::Id::Info, UI::IconOptions{}.FlexShrink(0).FontSize(14).FontColor(Endfield::CyanInk()));
+            UI::Icon(S("ico"), Icons::Id::Info, UI::IconOptions{}.FlexShrink(0).FontSize(14).FontColor(Endfield::CyanText()));
             const SChar* notice = I18n::SettingsLiveNotice(lang);
             UI::Text(S("n"), FrameText(notice),
                      UI::TextOptions{}

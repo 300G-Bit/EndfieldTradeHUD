@@ -75,7 +75,7 @@ namespace Trade::Panels
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
                              .FontFamily(Endfield::FontForText(hintTxt, true))
-                             .FontColor(Endfield::CyanInk())
+                             .FontColor(Endfield::CyanText())
                              .TextWrap(UI::TextWrap::Wrap));
                 if (UI::Button::Build(S("btn_blotter_open_live_settings"),
                                       FrameText(Trade::Tr(lang, S("前往配置 OKX"), S("Configure OKX"))),
@@ -83,7 +83,7 @@ namespace Trade::Panels
                                           UI::Button::Affix{}.Icon(Icons::Id::Settings)))
                         .Activated())
                 {
-                    state->Engine.Confirm.Active = false;
+                    DismissConfirmBand(state);
                     state->SimCapitalDraft = state->Engine.Prefs.SimInitialUsdt;
                     ResetNumberFieldState(state->SimCapitalField);
                     state->SettingsTab = 2;
@@ -126,7 +126,7 @@ namespace Trade::Panels
                                                                  .Gap(8)
                                                                  .BackgroundColor(Endfield::PanelBg())
                                                                  .Border(UI::Border(1, 1, 1, 3))
-                                                                 .BorderColor(Endfield::Tokens::Yellow));
+                                                                 .BorderColor(Endfield::AccentBorder()));
                 {
                     UI::Text(S("txt"), FrameText(line),
                              UI::TextOptions{}
@@ -146,7 +146,7 @@ namespace Trade::Panels
                                      .Bold()
                                      .TabularNums(true)
                                      .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(rp.UnrealizedPnl >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk()));
+                                     .FontColor(rp.UnrealizedPnl >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText()));
                         const i32 rpIdx = Trade::FindInstrumentIndex(&state->Engine, rp.InstId);
                         if (rpIdx >= 0 && SStr_Compare(rp.InstId, activeInst.InstId) != 0)
                         {
@@ -161,6 +161,14 @@ namespace Trade::Panels
                 UI::EndContainer();
             }
             if (pendingFocusLiveInst >= 0) SelectInstrumentByIndex(state, (u32)pendingFocusLiveInst);
+            return;
+        }
+
+        if (live.BalanceCount == 0)
+        {
+            const SChar* emptyTxt = Trade::Tr(lang, S("[ 当前无实盘账户资产余额 ]"), S("[ NO LIVE ASSET BALANCES ]"));
+            UI::Text(S("empty_live_assets"), FrameText(emptyTxt),
+                     UI::TextOptions{}.FontSize(11).FontFamily(Endfield::FontForText(emptyTxt, true)).FontColor(Endfield::SteelText()));
             return;
         }
 
@@ -192,7 +200,7 @@ namespace Trade::Panels
                                                              .Gap(8)
                                                              .BackgroundColor(Endfield::PanelBg())
                                                              .Border(UI::Border(1, 1, 1, 3))
-                                                             .BorderColor(Endfield::Tokens::Cyan));
+                                                             .BorderColor(Endfield::CyanBorder()));
             {
                 UI::Text(S("txt"), FrameText(line),
                          UI::TextOptions{}
@@ -209,7 +217,7 @@ namespace Trade::Panels
                              .FontSize(11)
                              .TabularNums(true)
                              .FontFamily(Endfield::MonoFontFamily())
-                             .FontColor(Endfield::CyanInk()));
+                             .FontColor(Endfield::CyanText()));
             }
             UI::EndContainer();
         }
@@ -265,7 +273,7 @@ namespace Trade::Panels
                              .FontColor(Endfield::BodyText())
                              .TextWrap(UI::TextWrap::Wrap));
                 const Color fillPnlCol =
-                    !hasRealizedPnl ? Endfield::SteelText() : (f.RealizedPnl > 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk());
+                    !hasRealizedPnl ? Endfield::SteelText() : (f.RealizedPnl > 0.0 ? Endfield::PositiveText() : Endfield::NegativeText());
                 UI::Text(S("pnl"), FrameText(pnlStr),
                          UI::TextOptions{}
                              .FlexShrink(0)
@@ -298,16 +306,16 @@ namespace Trade::Panels
             SStr_Format(netVal, S("%s (%s%.2f%%)"), netStr, a.TotalReturnPct >= 0.0 ? S("+") : S(""), a.TotalReturnPct);
             const Color netCol = fabs(a.NetRealizedPnlUsdt) < 1e-8
                                      ? Endfield::TitleText()
-                                     : (a.NetRealizedPnlUsdt >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk());
+                                     : (a.NetRealizedPnlUsdt >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText());
             BuildAnalyticsMetricCard(S("an_net_pnl"), Trade::Tr(lang, S("累计已实现 (收益率)"), S("NET REALIZED (ROI)")), netVal, netCol,
-                                     Endfield::Tokens::Yellow);
+                                     Endfield::AccentBorder());
 
             SChar wrVal[56];
             SStr_Format(wrVal, S("%.1f%% (%uW/%uL · %u)"), a.WinRatePct, a.WinningTrades, a.LosingTrades, a.ClosedTrades);
             BuildAnalyticsMetricCard(S("an_win_rate"), Trade::Tr(lang, S("平仓胜率"), S("WIN RATE")), wrVal,
                                      a.ClosedTrades == 0 ? Endfield::TitleText()
-                                                         : (a.WinRatePct >= 50.0 ? Endfield::PositiveInk() : Endfield::AccentInk()),
-                                     Endfield::Tokens::Cyan);
+                                                         : (a.WinRatePct >= 50.0 ? Endfield::PositiveText() : Endfield::AccentText()),
+                                     Endfield::CyanBorder());
 
             SChar pfVal[28];
             if (a.ClosedTrades == 0 || (a.WinningTrades == 0 && a.LosingTrades == 0))
@@ -317,14 +325,17 @@ namespace Trade::Panels
             else
                 SStr_Format(pfVal, S("%.2f"), a.ProfitFactor);
             BuildAnalyticsMetricCard(S("an_profit_factor"), Trade::Tr(lang, S("盈亏比"), S("PROFIT FACTOR")), pfVal,
-                                     a.ProfitFactor >= 1.0 ? Endfield::PositiveInk() : Endfield::TitleText(), Endfield::SubtleRingColor());
+                                     a.ProfitFactor >= 1.0 ? Endfield::PositiveText() : Endfield::TitleText(), Endfield::SubtleRingColor());
 
             SChar ddVal[28];
             const f64 ddAbs = fabs(a.MaxDrawdownPct);
-            SStr_Format(ddVal, ddAbs > 1e-6 ? S("-%.2f%%") : S("0.00%%"), ddAbs);
+            if (ddAbs > 1e-6)
+                SStr_Format(ddVal, S("-%.2f%%"), ddAbs);
+            else
+                SStr_Copy(ddVal, S("0.00%"));
             BuildAnalyticsMetricCard(S("an_max_dd"), Trade::Tr(lang, S("最大回撤"), S("MAX DRAWDOWN")), ddVal,
-                                     ddAbs >= 5.0 ? Endfield::NegativeInk() : Endfield::TitleText(),
-                                     ddAbs >= 5.0 ? Endfield::Tokens::Red : Endfield::SubtleRingColor());
+                                     ddAbs >= 5.0 ? Endfield::NegativeText() : Endfield::TitleText(),
+                                     ddAbs >= 5.0 ? Endfield::NegativeBorder() : Endfield::SubtleRingColor());
 
             SChar avgVal[48];
             SStr_Format(avgVal, S("+%.2f / -%.2f"), fabs(a.AvgWinUsdt), fabs(a.AvgLossUsdt));
@@ -340,10 +351,10 @@ namespace Trade::Panels
             Trade::FormatSignedUsdt(fndSigned, 28, a.CumulativeFundingUsdt);
             SStr_Format(fndVal, S("%s USDT"), fndSigned);
             const Color fndCol = fabs(a.CumulativeFundingUsdt) < 1e-8
-                                     ? Endfield::CyanInk()
-                                     : (a.CumulativeFundingUsdt >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk());
+                                     ? Endfield::CyanText()
+                                     : (a.CumulativeFundingUsdt >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText());
             BuildAnalyticsMetricCard(S("an_net_funding"), Trade::Tr(lang, S("累计资金费"), S("NET FUNDING")), fndVal, fndCol,
-                                     Endfield::Tokens::Cyan);
+                                     Endfield::CyanBorder());
         }
         UI::EndContainer();
 
@@ -386,18 +397,18 @@ namespace Trade::Panels
             Trade::FormatSignedUsdt(pnlBuf, 28, sym.RealizedPnlUsdt);
             SStr_Format(rhsTxt, S("%s USDT"), pnlBuf);
 
-            UI::BeginContainer(
-                UI::CopyFrameText(rowId),
-                UI::ElementOptions{}
-                    .Width(UI::SizeFill())
-                    .Padding(UI::Padding(4, 10))
-                    .Row()
-                    .AlignItems(UI::AlignItems::Center)
-                    .JustifyContent(UI::JustifyContent::SpaceBetween)
-                    .Gap(8)
-                    .BackgroundColor(Endfield::PanelBg())
-                    .Border(UI::Border(1, 1, 1, 3))
-                    .BorderColor(!nonZeroPnl ? Endfield::SubtleRingColor() : (posPnl ? Endfield::Tokens::Green : Endfield::Tokens::Red)));
+            UI::BeginContainer(UI::CopyFrameText(rowId),
+                               UI::ElementOptions{}
+                                   .Width(UI::SizeFill())
+                                   .Padding(UI::Padding(4, 10))
+                                   .Row()
+                                   .AlignItems(UI::AlignItems::Center)
+                                   .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                   .Gap(8)
+                                   .BackgroundColor(Endfield::PanelBg())
+                                   .Border(UI::Border(1, 1, 1, 3))
+                                   .BorderColor(!nonZeroPnl ? Endfield::SubtleRingColor()
+                                                            : (posPnl ? Endfield::PositiveBorder() : Endfield::NegativeBorder())));
             {
                 UI::Text(S("txt"), FrameText(lhsTxt),
                          UI::TextOptions{}
@@ -411,14 +422,14 @@ namespace Trade::Panels
 
                 UI::BeginContainer(S("rhs"), UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(6));
                 {
-                    UI::Text(
-                        S("pnl"), FrameText(rhsTxt),
-                        UI::TextOptions{}
-                            .FontSize(11)
-                            .Bold(nonZeroPnl)
-                            .TabularNums(true)
-                            .FontFamily(Endfield::MonoFontFamily())
-                            .FontColor(!nonZeroPnl ? Endfield::SteelText() : (posPnl ? Endfield::PositiveInk() : Endfield::NegativeInk())));
+                    UI::Text(S("pnl"), FrameText(rhsTxt),
+                             UI::TextOptions{}
+                                 .FontSize(11)
+                                 .Bold(nonZeroPnl)
+                                 .TabularNums(true)
+                                 .FontFamily(Endfield::MonoFontFamily())
+                                 .FontColor(!nonZeroPnl ? Endfield::SteelText()
+                                                        : (posPnl ? Endfield::PositiveText() : Endfield::NegativeText())));
 
                     const i32 symIdx = Trade::FindInstrumentIndex(&state->Engine, sym.InstId);
                     if (symIdx >= 0 && SStr_Compare(sym.InstId, activeInst.InstId) != 0)

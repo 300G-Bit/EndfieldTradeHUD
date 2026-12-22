@@ -5,7 +5,7 @@
 namespace Trade::Bridge::Detail
 {
     inline constexpr u64 MinValidEpochMs = 1000000000000ull; // 2001-09-09 UTC (rejects relative uptime ms)
-    inline constexpr u32 MaxL2BookTableLevels = 48;
+    inline constexpr u32 MaxL2BookTableLevels = 128;
 
     struct WsPlatformState;
 
@@ -30,6 +30,9 @@ namespace Trade::Bridge::Detail
         SChar OiReqInstId[32];
 
         SChar TrackedInstId[MaxInstruments][32];
+        bool HasLiveTicker[MaxInstruments];
+        bool HasLiveMarkPrice[MaxInstruments];
+        bool HasLiveIndexPrice[MaxInstruments];
         bool HasLiveCandles[MaxInstruments];
         bool HasLiveTrades[MaxInstruments];
         bool HasLiveSwapAux[MaxInstruments];
@@ -129,6 +132,7 @@ namespace Trade::Bridge::Detail
         u32 AskCount;
         WsL2PriceLevel Bids[MaxL2BookTableLevels]; // Descending: index 0 = best bid
         u32 BidCount;
+        i64 LastSeqId;
         bool HasSnapshot;
     };
 
@@ -166,6 +170,8 @@ namespace Trade::Bridge::Detail
         u32 StopRequested;
         u32 WakePending;
         u32 StatusChanged;
+        u32 BookResyncRequested;
+        u32 BookRestRefreshNeeded;
 
         SLock QueueLock;
         u32 QueueHead;
@@ -209,6 +215,7 @@ namespace Trade::Bridge::Detail
         u32 CancelRequested;
         SLock ProcLock;
         void* ActiveJobObj;
+        void* ActiveProcHandle;
     };
 
     struct OkxAccountParseMeta
@@ -283,6 +290,8 @@ namespace Trade::Bridge::Detail
     void NoteLiveMarketTimestampMs(EngineState* eng, u64 tsMs);
     u64 GetMaxLiveMarketTimestampMs();
     u64 EffectiveMarketNowSec(u64 fallbackFrameTimeUs);
+    void NoteLiveAccountSyncAttempt(u64 attemptTimeUs);
+    void ResetLiveAutoSyncState();
 
     // okx_cli_proc_win32.cpp — Win32 Job Object read-only OKX CLI subprocess runner & browser URL launcher
     bool IsStrictlyReadOnlyOkxArgs(const SChar* args);
@@ -296,7 +305,7 @@ namespace Trade::Bridge::Detail
     void CliInitialize(SArena* permanentArena, EngineState* eng);
     void CliBeginShutdownCancel();
     void CliFinishShutdown();
-    void CliRequestReadOnlySync(EngineState* eng, bool silentIfAlreadySynced = false);
+    void CliRequestReadOnlySync(EngineState* eng, bool isAutoRefresh = false);
     bool CliIsSyncInFlight();
     void CliStartOAuthLogin(EngineState* eng, OkxSite site);
     bool CliIsOAuthInFlight();
@@ -307,7 +316,7 @@ namespace Trade::Bridge::Detail
     void ApiFinishShutdown();
     bool ApiSaveCredentials(EngineState* eng, const SChar* apiKey, const SChar* secretKey, const SChar* passphrase);
     void ApiClearCredentials(EngineState* eng);
-    void ApiRequestAccountSync(EngineState* eng, bool silentIfAlreadySynced = false);
+    void ApiRequestAccountSync(EngineState* eng, bool isAutoRefresh = false);
     bool ApiIsSyncInFlight();
 
     // okx_ws_win32.cpp — WinHTTP WebSocket client (/ws/v5/public + /ws/v5/business)
@@ -330,6 +339,7 @@ namespace Trade::Bridge::Detail
     void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid);
     void RestRequestCatalogRefresh(EngineState* eng);
     void RestRequestMarketRefresh(EngineState* eng, bool includeCandles);
+    void RestRequestSelectedBook(EngineState* eng);
     bool RestIsMarketPollInFlight();
     void RestOnBarChanged(EngineState* eng);
 

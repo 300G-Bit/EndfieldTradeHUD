@@ -106,15 +106,31 @@ namespace Trade
             return false;
         }
 
+        const PaperLedger& ledger = ActiveLedger(eng);
+        f64 effQty = snappedQty;
+        if (spec.Type == InstType::Swap && reduceOnly && ordType == OrderType::Market)
+        {
+            const i32 posIdx = EngineDetail::FindLedgerPositionIndex(ledger, spec.InstId, InstType::Swap);
+            const PosSide reqSide = (side == OrderSide::Buy) ? PosSide::Short : PosSide::Long;
+            if (posIdx >= 0 && ledger.Positions[posIdx].Side == reqSide && ledger.Positions[posIdx].Quantity > 1e-7)
+            {
+                effQty = EngineDetail::Min64(effQty, ledger.Positions[posIdx].Quantity);
+            }
+        }
+
         const bool immediateExec = (ordType == OrderType::Market) || marketableLimit;
+        f64 estFillPx = 0.0;
         f64 minRef = refPx;
         f64 maxRef = refPx;
         if (immediateExec)
         {
-            const f64 estFillPx = ComputeBookWalkFillPrice(eng, instIdx, side, snappedQty, ordType == OrderType::Limit ? refPx : 0.0);
+            estFillPx = ComputeBookWalkFillPrice(eng, instIdx, side, effQty, ordType == OrderType::Limit ? refPx : 0.0);
             const f64 mktPx = spec.LastPrice > 0.0 ? spec.LastPrice : estFillPx;
-            minRef = EngineDetail::Min64(estFillPx, mktPx);
-            maxRef = EngineDetail::Max64(estFillPx, mktPx);
+            if (std::isfinite(estFillPx) && estFillPx > 0.0)
+            {
+                minRef = EngineDetail::Min64(estFillPx, mktPx);
+                maxRef = EngineDetail::Max64(estFillPx, mktPx);
+            }
         }
         if (!ValidateTpSlDirectional(eng, spec.Type, side == OrderSide::Buy, spec.Type == InstType::Spot && side == OrderSide::Sell,
                                      reduceOnly, minRef, maxRef, cleanTp, cleanSl))
@@ -122,9 +138,8 @@ namespace Trade
             return false;
         }
 
-        const PaperLedger& ledger = ActiveLedger(eng);
-        if (!ValidateMinOrderSize(eng, ledger, spec, side, snappedQty, reduceOnly)) return false;
-        if (!ValidateReduceOnlyAndHoldings(eng, ledger, spec, side, ordType, snappedQty, reduceOnly)) return false;
+        if (!ValidateMinOrderSize(eng, ledger, spec, side, effQty, reduceOnly)) return false;
+        if (!ValidateReduceOnlyAndHoldings(eng, ledger, spec, side, ordType, effQty, reduceOnly)) return false;
 
         if (!EngineDetail::HasPositionSlotForOrder(ledger, spec.InstId, spec.Type, side, reduceOnly, true))
         {
@@ -136,8 +151,9 @@ namespace Trade
         }
 
         const f64 lev = ClampInstrumentLeverage(spec, leverage);
-        const f64 notional = refPx * snappedQty;
-        const f64 estMargin = notional / lev;
+        const f64 estExecPx = (immediateExec && std::isfinite(estFillPx) && estFillPx > 0.0) ? estFillPx : refPx;
+        const f64 notional = estExecPx * effQty;
+        const f64 estMargin = reduceOnly ? 0.0 : (notional / lev);
         const f64 feeRate = EngineDetail::LookupFeeRate(eng, spec.Type, !immediateExec);
         const f64 estFee = notional * feeRate;
 
@@ -145,11 +161,11 @@ namespace Trade
         if (immediateExec)
         {
             reqCash =
-                EngineDetail::ComputeImmediateCashNeeded(ledger, spec.Type, spec.InstId, side, refPx, snappedQty, lev, estFee, reduceOnly);
+                EngineDetail::ComputeImmediateCashNeeded(ledger, spec.Type, spec.InstId, side, estExecPx, effQty, lev, estFee, reduceOnly);
         }
         else
         {
-            PaperOrder probe = InitPaperOrder(0, spec.InstId, spec.Type, side, ordType, source, refPx, snappedQty, lev, cleanTp, cleanSl,
+            PaperOrder probe = InitPaperOrder(0, spec.InstId, spec.Type, side, ordType, source, refPx, effQty, lev, cleanTp, cleanSl,
                                               reduceOnly, effPostOnly, 0);
             reqCash = EngineDetail::ComputeRestingOrderLock(eng, ledger, probe);
         }
@@ -172,8 +188,8 @@ namespace Trade
             c.Side = side;
             c.OrdType = ordType;
             c.Source = source;
-            c.Price = refPx;
-            c.Quantity = snappedQty;
+            c.Price = (ordType == OrderType::Limit) ? refPx : estExecPx;
+            c.Quantity = effQty;
             c.Leverage = lev;
             c.TpPrice = cleanTp;
             c.SlPrice = cleanSl;
@@ -185,8 +201,7 @@ namespace Trade
             return true;
         }
 
-        return ExecuteOrderNow(eng, instIdx, side, ordType, refPx, snappedQty, lev, cleanTp, cleanSl, reduceOnly, source, nowSec,
-                               effPostOnly);
+        return ExecuteOrderNow(eng, instIdx, side, ordType, refPx, effQty, lev, cleanTp, cleanSl, reduceOnly, source, nowSec, effPostOnly);
     }
 
     bool ExecuteOrderNow(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
@@ -241,6 +256,16 @@ namespace Trade
 
         if (ordType == OrderType::Market || marketableLimit)
         {
+            if (spec.Type == InstType::Swap && reduceOnly && ordType == OrderType::Market)
+            {
+                const i32 posIdx = EngineDetail::FindLedgerPositionIndex(ledger, spec.InstId, InstType::Swap);
+                const PosSide reqSide = (side == OrderSide::Buy) ? PosSide::Short : PosSide::Long;
+                if (posIdx >= 0 && ledger.Positions[posIdx].Side == reqSide && ledger.Positions[posIdx].Quantity > 1e-7)
+                {
+                    execQty = EngineDetail::Min64(execQty, ledger.Positions[posIdx].Quantity);
+                }
+            }
+
             const f64 limitCap = (ordType == OrderType::Limit) ? cleanLimitPx : 0.0;
             f64 fillPx = ComputeBookWalkFillPrice(eng, instIdx, side, execQty, limitCap);
             if (!std::isfinite(fillPx) || fillPx <= 0.0) return false;
@@ -271,7 +296,9 @@ namespace Trade
                     {
                         const f64 scale = ledger.CashUsdt / EngineDetail::Max64(1e-9, reqCash);
                         const f64 candidateQty = FloorQtyToLot(execQty * scale * 0.999999, lot);
-                        if (candidateQty > 0.0)
+                        const f64 minReq =
+                            EngineDetail::Max64(lot, std::isfinite(spec.MinOrderQty) && spec.MinOrderQty > 0.0 ? spec.MinOrderQty : 0.0);
+                        if (candidateQty > 0.0 && (reduceOnly || minReq <= 0.0 || candidateQty + 1e-12 >= minReq))
                         {
                             const f64 candPx = ComputeBookWalkFillPrice(eng, instIdx, side, candidateQty, 0.0);
                             const f64 candFee = candPx * candidateQty * feeRate;
@@ -298,12 +325,14 @@ namespace Trade
                 }
             }
 
+            const u64 filledTsMs = EngineDetail::ResolveExecutionTsMs(eng, (i32)instIdx, nowSec);
+            const u64 effCreatedSec = (nowSec >= 1700000000ull) ? nowSec : (filledTsMs / 1000ull);
             PaperOrder ord = InitPaperOrder(ledger.NextOrderId++, spec.InstId, spec.Type, side, ordType, source, cleanLimitPx, execQty, lev,
-                                            cleanTp, cleanSl, reduceOnly, false, nowSec);
+                                            cleanTp, cleanSl, reduceOnly, false, effCreatedSec);
             ord.FilledPrice = fillPx;
             ord.FeeUsdt = feeUsdt;
             ord.Status = OrderStatus::Filled;
-            ord.FilledTsMs = EngineDetail::ResolveExecutionTsMs(eng, (i32)instIdx, nowSec);
+            ord.FilledTsMs = filledTsMs;
 
             EngineDetail::ApplyFillToPositions(eng, &ledger, &ord);
             EngineDetail::RecordFill(&ledger, ord);
@@ -343,8 +372,10 @@ namespace Trade
             return false;
         }
 
+        const u64 restCreatedSec =
+            (nowSec >= 1700000000ull) ? nowSec : (EngineDetail::ResolveExecutionTsMs(eng, (i32)instIdx, nowSec) / 1000ull);
         PaperOrder ord = InitPaperOrder(ledger.NextOrderId++, spec.InstId, spec.Type, side, ordType, source, cleanLimitPx, execQty, lev,
-                                        cleanTp, cleanSl, reduceOnly, effPostOnly, nowSec);
+                                        cleanTp, cleanSl, reduceOnly, effPostOnly, restCreatedSec);
 
         const f64 lockAmt = EngineDetail::ComputeRestingOrderLock(eng, ledger, ord);
         if (lockAmt > ledger.CashUsdt + 1e-4)
@@ -383,7 +414,8 @@ namespace Trade
 
     bool AmendSimOrder(EngineState* eng, u64 orderId, f64 newLimitPrice, f64 newTpPrice, f64 newSlPrice, u64 nowSec)
     {
-        if (!eng || !std::isfinite(newLimitPrice) || newLimitPrice <= 0.0) return false;
+        if (!eng || eng->Mode == TradingMode::Live) return false;
+        if (!std::isfinite(newLimitPrice) || newLimitPrice <= 0.0) return false;
         if (!std::isfinite(newTpPrice) || !std::isfinite(newSlPrice) || newTpPrice < 0.0 || newSlPrice < 0.0) return false;
         PaperLedger& ledger = ActiveLedger(eng);
 
@@ -393,6 +425,8 @@ namespace Trade
             if (ord.OrderId != orderId) continue;
 
             const i32 instIdx = FindInstrumentIndex(eng, ord.InstId);
+            const u64 resolvedTsMs = EngineDetail::ResolveExecutionTsMs(eng, instIdx, nowSec);
+            const u64 effNowSec = (nowSec >= 1700000000ull) ? nowSec : (resolvedTsMs / 1000ull);
             const f64 tick = (instIdx >= 0 && eng->Instruments[instIdx].TickSize > 0.0) ? eng->Instruments[instIdx].TickSize : 0.01;
             const f64 snappedPx = SnapPriceToTick(newLimitPrice, tick);
             const f64 snappedTp = newTpPrice > 0.0 ? SnapPriceToTick(newTpPrice, tick) : 0.0;
@@ -462,8 +496,8 @@ namespace Trade
                 updated.FilledPrice = fillPx;
                 updated.FeeUsdt = feeUsdt;
                 updated.Status = OrderStatus::Filled;
-                updated.CreatedSec = nowSec;
-                updated.FilledTsMs = EngineDetail::ResolveExecutionTsMs(eng, instIdx, nowSec);
+                updated.CreatedSec = effNowSec;
+                updated.FilledTsMs = resolvedTsMs;
                 EngineDetail::ApplyFillToPositions(eng, &ledger, &updated);
                 EngineDetail::RecordFill(&ledger, updated);
                 EngineDetail::PushEquityPoint(&ledger, ledger.TotalEquityUsdt, ledger.InitialEquityUsdt);
@@ -504,6 +538,7 @@ namespace Trade
             }
 
             // Update resting limit order in-place, strictly conserving CashUsdt + lockedOpenOrders
+            if (updated.CreatedSec < 1700000000ull) updated.CreatedSec = effNowSec;
             ledger.CashUsdt = EngineDetail::Max64(0.0, availAfterUnlock - newLocked);
             updated.LockedCash = newLocked;
             ledger.OpenOrders[i] = updated;
@@ -625,8 +660,11 @@ namespace Trade
             }
 
             ord.Status = OrderStatus::Filled;
-            ord.CreatedSec = nowSec;
             ord.FilledTsMs = EngineDetail::ResolveExecutionTsMs(eng, instIdx, nowSec);
+            if (ord.CreatedSec < 1700000000ull)
+            {
+                ord.CreatedSec = (nowSec >= 1700000000ull) ? nowSec : (ord.FilledTsMs / 1000ull);
+            }
             EngineDetail::ApplyFillToPositions(eng, &ledger, &ord);
             EngineDetail::RecordFill(&ledger, ord);
             changed = true;

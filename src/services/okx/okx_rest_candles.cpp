@@ -81,7 +81,11 @@ namespace Trade::Bridge::Detail
                 eng->MarketStreamMode = IsWebSocketConnected() ? StreamMode::WebSocketLive : StreamMode::RestPolling;
             }
 
-            if (!ctx->HasLiveCandles[instIdx] || !eng->HasLiveCandles[instIdx] || eng->CandleCounts[instIdx] == 0)
+            const bool hadLiveCandles = ctx->HasLiveCandles[instIdx] && eng->HasLiveCandles[instIdx] && eng->CandleCounts[instIdx] > 0;
+            const bool hasLivePrice =
+                ctx->HasLiveTicker[instIdx] || eng->HasLiveBook[instIdx] || ctx->HasLiveTrades[instIdx] || hadLiveCandles;
+
+            if (!hadLiveCandles)
             {
                 memcpy(&eng->Candles[instIdx][0], incoming, inCount * sizeof(CandleBar));
                 eng->CandleCounts[instIdx] = inCount;
@@ -92,35 +96,93 @@ namespace Trade::Bridge::Detail
             }
             else
             {
-                // Preserve older deep-paginated history strictly preceding incoming[0].TimestampMs
+                // Preserve older deep-paginated history strictly preceding incoming[0] AND any newer WS bars > incoming[inCount - 1]
                 const u64 firstIncomingTs = incoming[0].TimestampMs;
+                const u64 lastIncomingTs = incoming[inCount - 1].TimestampMs;
                 const u32 oldCount = eng->CandleCounts[instIdx];
+
+                CandleBar newerTail[16] = {};
+                u32 newerCount = 0;
+                u32 newerStart = oldCount;
+                while (newerStart > 0 && eng->Candles[instIdx][newerStart - 1].TimestampMs > lastIncomingTs)
+                    newerStart--;
+                for (u32 k = newerStart; k < oldCount && newerCount < 16; k++)
+                    newerTail[newerCount++] = eng->Candles[instIdx][k];
+
+                // If WS was updating the matching tip bar while the REST snapshot was in flight, preserve expanded High/Low/Volume/Close
+                if (newerCount == 0 && newerStart > 0 && eng->Candles[instIdx][newerStart - 1].TimestampMs == lastIncomingTs)
+                {
+                    const CandleBar& liveTip = eng->Candles[instIdx][newerStart - 1];
+                    CandleBar& restTip = incoming[inCount - 1];
+                    restTip.High = MaxF64(restTip.High, liveTip.High);
+                    restTip.Low =
+                        restTip.Low > 0.0 && liveTip.Low > 0.0 ? MinF64(restTip.Low, liveTip.Low) : MaxF64(restTip.Low, liveTip.Low);
+                    restTip.Volume = MaxF64(restTip.Volume, liveTip.Volume);
+                    if (IsWebSocketConnected() && eng->Instruments[instIdx].LastPrice > 0.0)
+                    {
+                        const f64 livePx = eng->Instruments[instIdx].LastPrice;
+                        restTip.Close = livePx;
+                        if (livePx > restTip.High) restTip.High = livePx;
+                        if (restTip.Low <= 0.0 || livePx < restTip.Low) restTip.Low = livePx;
+                    }
+                }
+
                 u32 keepOlder = 0;
-                while (keepOlder < oldCount && eng->Candles[instIdx][keepOlder].TimestampMs < firstIncomingTs)
+                while (keepOlder < newerStart && eng->Candles[instIdx][keepOlder].TimestampMs < firstIncomingTs)
                     keepOlder++;
 
-                if (keepOlder + inCount <= MaxCandles)
+                const u32 incomingAndNewer = inCount + newerCount;
+                const u32 effectiveInCount =
+                    incomingAndNewer <= MaxCandles ? inCount : (MaxCandles > newerCount ? MaxCandles - newerCount : 0);
+                const u32 effectiveNewer =
+                    incomingAndNewer <= MaxCandles ? newerCount : (newerCount <= MaxCandles ? newerCount : MaxCandles);
+                const u32 tailTotal = effectiveInCount + effectiveNewer;
+
+                if (keepOlder + tailTotal <= MaxCandles)
                 {
-                    memcpy(&eng->Candles[instIdx][keepOlder], incoming, inCount * sizeof(CandleBar));
-                    eng->CandleCounts[instIdx] = keepOlder + inCount;
+                    if (effectiveInCount > 0)
+                        memcpy(&eng->Candles[instIdx][keepOlder], incoming + (inCount - effectiveInCount),
+                               effectiveInCount * sizeof(CandleBar));
+                    if (effectiveNewer > 0)
+                        memcpy(&eng->Candles[instIdx][keepOlder + effectiveInCount], newerTail + (newerCount - effectiveNewer),
+                               effectiveNewer * sizeof(CandleBar));
+                    eng->CandleCounts[instIdx] = keepOlder + tailTotal;
                 }
                 else
                 {
-                    const u32 maxKeep = MaxCandles > inCount ? (MaxCandles - inCount) : 0;
+                    const u32 maxKeep = MaxCandles > tailTotal ? (MaxCandles - tailTotal) : 0;
                     const u32 dropPrefix = keepOlder > maxKeep ? (keepOlder - maxKeep) : 0;
                     if (maxKeep > 0 && dropPrefix > 0)
                         memmove(&eng->Candles[instIdx][0], &eng->Candles[instIdx][dropPrefix], maxKeep * sizeof(CandleBar));
-                    memcpy(&eng->Candles[instIdx][maxKeep], incoming, inCount * sizeof(CandleBar));
-                    eng->CandleCounts[instIdx] = maxKeep + inCount;
+                    if (effectiveInCount > 0)
+                        memcpy(&eng->Candles[instIdx][maxKeep], incoming + (inCount - effectiveInCount),
+                               effectiveInCount * sizeof(CandleBar));
+                    if (effectiveNewer > 0)
+                        memcpy(&eng->Candles[instIdx][maxKeep + effectiveInCount], newerTail + (newerCount - effectiveNewer),
+                               effectiveNewer * sizeof(CandleBar));
+                    eng->CandleCounts[instIdx] = maxKeep + tailTotal;
                 }
             }
 
             const u32 finalCount = eng->CandleCounts[instIdx];
             if (finalCount > 0)
             {
-                eng->Instruments[instIdx].LastPrice = eng->Candles[instIdx][finalCount - 1].Close;
-                if (eng->Instruments[instIdx].Type == InstType::Spot || eng->Instruments[instIdx].MarkPrice <= 0.0)
-                    eng->Instruments[instIdx].MarkPrice = eng->Instruments[instIdx].LastPrice;
+                InstrumentSpec& s = eng->Instruments[instIdx];
+                if (!hasLivePrice || s.LastPrice <= 0.0)
+                {
+                    s.LastPrice = eng->Candles[instIdx][finalCount - 1].Close;
+                    if (s.Type == InstType::Spot || s.MarkPrice <= 0.0 || !(IsWebSocketConnected() && ctx->HasLiveMarkPrice[instIdx]))
+                    {
+                        s.MarkPrice = s.LastPrice;
+                    }
+                }
+                else if (!hadLiveCandles && IsWebSocketConnected() && s.LastPrice > 0.0)
+                {
+                    CandleBar& tip = eng->Candles[instIdx][finalCount - 1];
+                    tip.Close = s.LastPrice;
+                    if (s.LastPrice > tip.High) tip.High = s.LastPrice;
+                    if (tip.Low <= 0.0 || s.LastPrice < tip.Low) tip.Low = s.LastPrice;
+                }
                 RecomputeTechnicals(eng, instIdx);
             }
         }
@@ -165,14 +227,20 @@ namespace Trade::Bridge::Detail
                 Json::Value root = {};
                 bool ok = false;
                 ParseUtf8HttpBody(resp, &root, &ok);
-                if (!ok)
+                if (!ok || !Json::IsObject(&root) || !Json::Get(&root, S("code")))
                 {
                     eng->CandleHistoryLoading[instIdx] = false;
                     return;
                 }
 
                 const Json::Value* arr = UnwrapOkxData(&root);
-                const u32 rawCount = Json::IsArray(arr) ? arr->ArrayValue.Count : 0;
+                if (!Json::IsArray(arr))
+                {
+                    eng->CandleHistoryLoading[instIdx] = false;
+                    return;
+                }
+
+                const u32 rawCount = arr->ArrayValue.Count;
                 const u32 curCount = eng->CandleCounts[instIdx];
                 const u64 oldestExistingTs = curCount > 0 ? eng->Candles[instIdx][0].TimestampMs : UINT64_MAX;
                 const InstrumentSpec& spec = eng->Instruments[instIdx];
@@ -181,16 +249,24 @@ namespace Trade::Bridge::Detail
 
                 CandleBar* parsed = rawCount > 0 ? SArena_PushArrayRaw<CandleBar>(resp->Arena, rawCount) : nullptr;
                 u32 parsedCount = 0;
+                u32 validRowCount = 0;
 
                 // OKX returns newest first; reverse into oldest -> newest and keep strictly < oldestExistingTs
                 for (i32 i = (i32)rawCount - 1; i >= 0; i--)
                 {
                     const Json::Value* row = &arr->ArrayValue.Items[i];
                     CandleBar b = {};
-                    if (ParseOkxCandleRow(row, isSwap, ctVal, &b) && b.TimestampMs < oldestExistingTs)
+                    if (ParseOkxCandleRow(row, isSwap, ctVal, &b))
                     {
-                        parsed[parsedCount++] = b;
+                        validRowCount++;
+                        if (b.TimestampMs < oldestExistingTs) parsed[parsedCount++] = b;
                     }
+                }
+
+                if (rawCount > 0 && validRowCount == 0)
+                {
+                    eng->CandleHistoryLoading[instIdx] = false;
+                    return;
                 }
 
                 if (parsedCount == 0)

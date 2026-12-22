@@ -102,35 +102,68 @@ namespace Trade::Charts::Internal
         DraggableLineHit Items[kMaxDraggableLines] = {};
     };
 
+    enum IndicatorMask : u32
+    {
+        IndMask_None = 0u,
+        IndMask_Ema = 1u << 0,
+        IndMask_Ma = 1u << 1,
+        IndMask_Boll = 1u << 2,
+        IndMask_Vwap = 1u << 3,
+        IndMask_Sar = 1u << 4,
+        IndMask_Ha = 1u << 5,
+        IndMask_Vol = 1u << 6,
+        IndMask_Macd = 1u << 7,
+        IndMask_Rsi = 1u << 8,
+        IndMask_Kdj = 1u << 9,
+        IndMask_Atr = 1u << 10,
+        IndMask_All = (1u << 11) - 1u
+    };
+
     struct IndicatorBank
     {
-        f64* Ema9;
-        f64* Ema21;
-        f64* Ema55;
-        f64* Ma20;
-        f64* Ma60;
-        f64* Ma120;
-        f64* BollMid;
-        f64* BollUpper;
-        f64* BollLower;
-        f64* Vwap;
-        f64* SarVal;
-        u8* SarBull;
-        f64* HaOpen;
-        f64* HaHigh;
-        f64* HaLow;
-        f64* HaClose;
-        f64* VolMa5;
-        f64* VolMa20;
-        f64* MacdDif;
-        f64* MacdDea;
-        f64* MacdHist;
-        f64* Rsi14;
-        f64* KdjK;
-        f64* KdjD;
-        f64* KdjJ;
-        f64* Atr14;
+        u32 InstIdx = 0xFFFFFFFFu;
+        u32 BarIdx = 0xFFFFFFFFu;
+        u32 TotalBars = 0;
+        u32 CandleResetRev = 0xFFFFFFFFu;
+        u32 ActiveMask = 0;
+        u32 ComputedMask = 0;
+        u64 FirstBarTs = 0;
+        u64 LastBarTs = 0;
+        f64 LastOpen = 0.0;
+        f64 LastHigh = 0.0;
+        f64 LastLow = 0.0;
+        f64 LastClose = 0.0;
+        f64 LastVolume = 0.0;
+
+        f64 Ema9[MaxCandles] = {};
+        f64 Ema21[MaxCandles] = {};
+        f64 Ema55[MaxCandles] = {};
+        f64 Ma20[MaxCandles] = {};
+        f64 Ma60[MaxCandles] = {};
+        f64 Ma120[MaxCandles] = {};
+        f64 BollMid[MaxCandles] = {};
+        f64 BollUpper[MaxCandles] = {};
+        f64 BollLower[MaxCandles] = {};
+        f64 Vwap[MaxCandles] = {};
+        f64 SarVal[MaxCandles] = {};
+        u8 SarBull[MaxCandles] = {};
+        f64 HaOpen[MaxCandles] = {};
+        f64 HaHigh[MaxCandles] = {};
+        f64 HaLow[MaxCandles] = {};
+        f64 HaClose[MaxCandles] = {};
+        f64 VolMa5[MaxCandles] = {};
+        f64 VolMa20[MaxCandles] = {};
+        f64 MacdDif[MaxCandles] = {};
+        f64 MacdDea[MaxCandles] = {};
+        f64 MacdHist[MaxCandles] = {};
+        f64 Rsi14[MaxCandles] = {};
+        f64 KdjK[MaxCandles] = {};
+        f64 KdjD[MaxCandles] = {};
+        f64 KdjJ[MaxCandles] = {};
+        f64 Atr14[MaxCandles] = {};
     };
+
+    static_assert(std::is_trivially_destructible_v<IndicatorBank>, "IndicatorBank must remain trivially destructible");
 
     struct ChartPlotFrame
     {
@@ -211,6 +244,7 @@ namespace Trade::Charts::Internal
         Rect32 Bounds[5] = {};
         i32 FullPlotTop = 0;
         i32 FullPlotH = 0;
+        i32 HoverIdx = -1;
         i32 DragIdx = -1;
         i32 DragStartY = 0;
         f32 DragStartWeights[5] = {};
@@ -254,11 +288,16 @@ namespace Trade::Charts::Internal
         bool HorizMoving = false;
         bool SuppressPanUntilRelease = false;
         bool PrevRulerModeActive = false;
+        u64 LastObservedServerEpochMs = 0;
+        u64 LastServerTickFrameUs = 0;
+        u32 PlacedAxisPillCount = 0;
+        Rect32 PlacedAxisPills[8] = {};
         LineDragState LineDrag = {};
         InlineHitTable InlineHits = {};
         DraggableLineHitTable LineHits = {};
         RulerState Ruler = {};
         SubPaneSplitterState Splitters = {};
+        IndicatorBank IndCache = {};
     };
 
     static_assert(std::is_trivially_destructible_v<ChartRuntimeState>, "ChartRuntimeState must remain trivially destructible");
@@ -366,25 +405,9 @@ namespace Trade::Charts::Internal
         return {family, size, style, Renderer::FontWeight::Default, Renderer::FontFeature_TabularNums};
     }
 
-    inline u64 BarDurationMsForIndex(u32 barIdx)
+    inline constexpr u64 BarDurationMsForIndex(u32 barIdx)
     {
-        switch (barIdx)
-        {
-        case 0:
-            return 60ull * 1000ull;
-        case 1:
-            return 5ull * 60ull * 1000ull;
-        case 2:
-            return 15ull * 60ull * 1000ull;
-        case 3:
-            return 3600ull * 1000ull;
-        case 4:
-            return 4ull * 3600ull * 1000ull;
-        case 5:
-            return 24ull * 3600ull * 1000ull;
-        default:
-            return 60ull * 1000ull;
-        }
+        return Trade::BarDurationMs((i32)barIdx);
     }
 
     inline void DrawColoredSpans(const ColoredTextBuf& buf, Rect32 rect, Color defaultCol, const Renderer::FontSpec& font,
@@ -424,7 +447,8 @@ namespace Trade::Charts::Internal
     void DrawPriceSeriesWithCrossfade(const ChartPlotFrame& f);
 
     // Technical indicators & main-chart overlays (chart_indicators.cpp)
-    void ComputeIndicators(SArena* arena, const CandleBar* bars, u32 totalBars, IndicatorBank* out);
+    void EnsureIndicatorsCached(IndicatorBank* cache, u32 instIdx, u32 barIdx, u32 candleResetRev, u32 activeMask, const CandleBar* bars,
+                                u32 totalBars);
     void DrawBollingerOverlay(const ChartPlotFrame& f, const f32* dxs, u32 dCount);
     void DrawMainIndicatorOverlays(const ChartPlotFrame& f, const f32* dxs, u32 dCount);
     void DrawOverlayReadoutStrip(const ChartPlotFrame& f);
@@ -437,17 +461,24 @@ namespace Trade::Charts::Internal
     void RegisterInlineHitAction(InlineBtnAction action, u64 targetId, Rect32 rect);
     void DrawPositionAndOrderLines(const ChartPlotFrame& f);
     void DrawRightAxisPricePills(const ChartPlotFrame& f);
-    bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotTop, i32 priceH, Point32 mouse,
-                                       LineDragKind* outKind, u64* outId, f64* outPx);
+    bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotLeft, i32 plotTop, i32 plotW,
+                                       i32 priceH, Point32 mouse, LineDragKind* outKind, u64* outId, f64* outPx);
 
-    // Tactical Sprint 3 overlays: syncing plate, bar-locked time axis, trade fill markers, ruler & depth curve (chart_tactical.cpp)
+    // Tactical overlays: syncing plate, bar-locked time axis, live countdown & depth curve (chart_tactical.cpp)
     void DrawSyncingCandlesStatusPlate(Rect32 box, Rect32 fullPlot, Color gridCol, bool dark, bool useChinese);
     void DrawBarLockedTimeGridAndAxis(const ChartPlotFrame& f);
     void DrawCrosshairTimePill(const ChartPlotFrame& f);
     void DrawLiveCandleCountdownBadge(const ChartPlotFrame& f);
+    f64 BuildOrderBookDepthView(const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook, bool useChinese);
+
+    // Historical trade fill markers & tactical price/time ruler (chart_ruler_fills.cpp)
     void DrawHistoricalFillMarkers(const ChartPlotFrame& f);
     void DrawTacticalPriceRuler(const ChartPlotFrame& f);
-    f64 BuildOrderBookDepthView(const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook, bool useChinese);
+
+    // Main-chart HUD overlays: crosshair, hover OHLCV card, High/Low callouts & top telemetry strip (chart_hud.cpp)
+    void DrawCrosshairAndHoverCard(const ChartPlotFrame& f);
+    void DrawVisibleHighLowCallouts(const ChartPlotFrame& f);
+    void DrawTopTelemetryStrip(const ChartPlotFrame& f);
 
     // Order-line, draft-wheel & inline-chip pointer input handling (chart_interaction.cpp)
     UI::Cursor ResolveCanvasCursor(const EngineState* eng, const ViewState* vs, u32 instIdx, Point32 mouse);

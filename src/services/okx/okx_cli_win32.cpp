@@ -14,7 +14,7 @@ namespace Trade::Bridge::Detail
             CliProcControl Proc;
             CliExecResult Exec;
             u8 AuthState; // 0=other/logged_in, 1=pending, 2=not_logged_in
-            bool SilentSuccess;
+            bool IsAutoRefresh;
             OkxAccountParseMeta ParseMeta;
             OkxRealSnapshot Result;
             Tasks::Handle TaskHandle;
@@ -149,32 +149,38 @@ namespace Trade::Bridge::Detail
             snap->SwapMakerFee = 0.0002;
             snap->SwapTakerFee = 0.0005;
 
-            Json::Value v = {};
             CliExecResult ex = {};
             bool stopEarly = false;
-            if (RunOkxReadOnlyJson(&job->Proc, a, S("auth status --json"), &v, &ex, 12000u) && Json::IsObject(&v))
             {
-                ParseOkxAuthStatusJson(&v, snap);
-                const SChar* st = GetJsonStr1(&v, S("status"));
-                if (st && SStr_CompareIgnoreCaseAscii(st, S("pending")) == 0)
+                SArenaTemp stepTmp = SArena_BeginTemp(a);
+                Json::Value v = {};
+                if (RunOkxReadOnlyJson(&job->Proc, a, S("auth status --json"), &v, &ex, 12000u) && Json::IsObject(&v))
                 {
-                    job->AuthState = 1;
-                    ExtractOAuthFields(&v, snap->OAuthUrl, 256, snap->OAuthCode, 32, &snap->OAuthExpiresSec);
-                    if (snap->OAuthUrl[0] || snap->OAuthCode[0]) snap->OAuthLoginPending = true;
+                    ParseOkxAuthStatusJson(&v, snap);
+                    const SChar* st = GetJsonStr1(&v, S("status"));
+                    if (st && SStr_CompareIgnoreCaseAscii(st, S("pending")) == 0)
+                    {
+                        job->AuthState = 1;
+                        ExtractOAuthFields(&v, snap->OAuthUrl, 256, snap->OAuthCode, 32, &snap->OAuthExpiresSec);
+                        if (snap->OAuthUrl[0] || snap->OAuthCode[0]) snap->OAuthLoginPending = true;
+                    }
+                    else if (st && SStr_CompareIgnoreCaseAscii(st, S("not_logged_in")) == 0)
+                    {
+                        job->AuthState = 2;
+                    }
                 }
-                else if (st && SStr_CompareIgnoreCaseAscii(st, S("not_logged_in")) == 0)
+                else
                 {
-                    job->AuthState = 2;
+                    job->Exec = ex;
+                    stopEarly = (ex.Status == CliExecStatus::Canceled || ex.Status == CliExecStatus::NotInstalled);
                 }
-            }
-            else
-            {
-                job->Exec = ex;
-                stopEarly = (ex.Status == CliExecStatus::Canceled || ex.Status == CliExecStatus::NotInstalled);
+                SArena_EndTemp(stepTmp);
             }
 
             if (!stopEarly && !IsCliProcCanceled(&job->Proc))
             {
+                SArenaTemp stepTmp = SArena_BeginTemp(a);
+                Json::Value v = {};
                 if (RunOkxReadOnlyJson(&job->Proc, a, S("account balance-all --json"), &v, &ex, 15000u) && Json::IsObject(&v) &&
                     ex.ExitCode == 0 && !Json::Get(&v, S("error")))
                 {
@@ -189,18 +195,34 @@ namespace Trade::Bridge::Detail
                 {
                     SStr_Copy(job->Exec.ErrorSummary, ex.ErrorSummary);
                 }
+                SArena_EndTemp(stepTmp);
             }
 
             if (!stopEarly && (snap->Synced || snap->CliLoggedIn) && !IsCliProcCanceled(&job->Proc))
             {
-                if (RunOkxReadOnlyJson(&job->Proc, a, S("account positions --json"), &v, &ex, 15000u) && ex.ExitCode == 0)
-                    ParseOkxPositionsJson(&v, snap, &job->ParseMeta);
-                if (!IsCliProcCanceled(&job->Proc) &&
-                    RunOkxReadOnlyJson(&job->Proc, a, S("account fees --instType SWAP --json"), &v, &ex, 15000u) && ex.ExitCode == 0)
-                    ParseOkxSwapFeesJson(&v, snap);
-                if (!IsCliProcCanceled(&job->Proc) &&
-                    RunOkxReadOnlyJson(&job->Proc, a, S("account fees --instType SPOT --json"), &v, &ex, 15000u) && ex.ExitCode == 0)
-                    ParseOkxSpotFeesJson(&v, snap);
+                {
+                    SArenaTemp stepTmp = SArena_BeginTemp(a);
+                    Json::Value v = {};
+                    if (RunOkxReadOnlyJson(&job->Proc, a, S("account positions --json"), &v, &ex, 15000u) && ex.ExitCode == 0)
+                        ParseOkxPositionsJson(&v, snap, &job->ParseMeta);
+                    SArena_EndTemp(stepTmp);
+                }
+                if (!IsCliProcCanceled(&job->Proc))
+                {
+                    SArenaTemp stepTmp = SArena_BeginTemp(a);
+                    Json::Value v = {};
+                    if (RunOkxReadOnlyJson(&job->Proc, a, S("account fees --instType SWAP --json"), &v, &ex, 15000u) && ex.ExitCode == 0)
+                        ParseOkxSwapFeesJson(&v, snap);
+                    SArena_EndTemp(stepTmp);
+                }
+                if (!IsCliProcCanceled(&job->Proc))
+                {
+                    SArenaTemp stepTmp = SArena_BeginTemp(a);
+                    Json::Value v = {};
+                    if (RunOkxReadOnlyJson(&job->Proc, a, S("account fees --instType SPOT --json"), &v, &ex, 15000u) && ex.ExitCode == 0)
+                        ParseOkxSpotFeesJson(&v, snap);
+                    SArena_EndTemp(stepTmp);
+                }
             }
 
             if (!IsCliProcCanceled(&job->Proc)) job->Result = *snap;
@@ -215,6 +237,17 @@ namespace Trade::Bridge::Detail
                 EngineState* eng = job->Engine;
                 OkxRealSnapshot& rx = eng->RealOkx;
                 const bool isEn = (eng->Language == UiLang::EnUS);
+                const bool wasSynced = rx.Synced;
+                const u64 nowUs = UI::GetFrameTimeUs();
+                NoteLiveAccountSyncAttempt(nowUs);
+
+                if (job->IsAutoRefresh && !job->Result.Synced && wasSynced)
+                {
+                    // Transient 30s background refresh failure: keep existing synced snapshot intact and retry cleanly in 30s.
+                    job->TaskHandle = Tasks::InvalidHandle;
+                    SAtomicStore(&job->InFlight, 0);
+                    return;
+                }
 
                 EnrichOkxSnapshotFromMarket(eng, &job->Result, job->ParseMeta);
                 FinalizeOkxSnapshotStatus(&job->Result, eng->Language);
@@ -233,11 +266,11 @@ namespace Trade::Bridge::Detail
                     job->Result.OAuthLoginPending = false;
                 }
                 rx = job->Result;
-                const u64 syncSec = UI::GetFrameTimeUs() / 1000000ull;
+                const u64 syncSec = nowUs / 1000000ull;
                 rx.LastSyncEpochSec = syncSec > 0 ? syncSec : 1ull;
                 if (rx.Synced)
                 {
-                    if (!job->SilentSuccess)
+                    if (!(job->IsAutoRefresh && wasSynced))
                     {
                         eng->PendingToastKind = 2;
                         SStr_Copy(eng->LastToastTitle, isEn ? S("OKX ACCOUNT CONNECTED") : S("OKX 账户已连接"));
@@ -246,9 +279,14 @@ namespace Trade::Bridge::Detail
                 }
                 else
                 {
-                    eng->PendingToastKind = 3;
-                    FormatCliFailure(job->Exec, job->AuthState, isEn, eng->LastToastTitle, 80, rx.StatusNote, 160);
-                    SStr_Copy(eng->LastToastMsg, rx.StatusNote);
+                    SChar failTitle[80] = {};
+                    FormatCliFailure(job->Exec, job->AuthState, isEn, failTitle, 80, rx.StatusNote, 160);
+                    if (!job->IsAutoRefresh)
+                    {
+                        eng->PendingToastKind = 3;
+                        SStr_Copy(eng->LastToastTitle, failTitle);
+                        SStr_Copy(eng->LastToastMsg, rx.StatusNote);
+                    }
                 }
             }
             job->TaskHandle = Tasks::InvalidHandle;
@@ -376,14 +414,16 @@ namespace Trade::Bridge::Detail
         if (g_cliJob) SAtomicStore(&g_cliJob->InFlight, 0);
     }
 
-    void CliRequestReadOnlySync(EngineState* eng, bool silentIfAlreadySynced)
+    void CliRequestReadOnlySync(EngineState* eng, bool isAutoRefresh)
     {
         if (!g_cliJob || !eng) return;
+        const u64 nowUs = UI::GetFrameTimeUs();
+        NoteLiveAccountSyncAttempt(nowUs);
         if (UI::IsAutomated())
         {
             OkxRealSnapshot& rx = eng->RealOkx;
             rx.CliLoggedIn = rx.Synced = true;
-            const u64 syncSec = UI::GetFrameTimeUs() / 1000000ull;
+            const u64 syncSec = nowUs / 1000000ull;
             rx.LastSyncEpochSec = syncSec > 0 ? syncSec : 1ull;
             rx.SpotMakerFee = 0.0008;
             rx.SpotTakerFee = 0.0010;
@@ -402,7 +442,7 @@ namespace Trade::Bridge::Detail
         if (SAtomicCompareExchange(&g_cliJob->InFlight, 0, 1))
         {
             SAtomicStore(&g_cliJob->Proc.CancelRequested, 0);
-            g_cliJob->SilentSuccess = silentIfAlreadySynced && eng->RealOkx.Synced;
+            g_cliJob->IsAutoRefresh = isAutoRefresh;
             g_cliJob->Engine = eng;
             g_cliJob->TaskHandle = Tasks::Submit(CliSyncWorker, CliSyncDone, g_cliJob);
             if (!Tasks::IsValid(g_cliJob->TaskHandle)) SAtomicStore(&g_cliJob->InFlight, 0);

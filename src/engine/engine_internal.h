@@ -28,8 +28,8 @@ namespace Trade::EngineDetail
     u64 ResolveExecutionTsMs(const EngineState* eng, i32 instIdx, u64 nowSec);
 
     // Market telemetry, book-walk & pre-trade validation (paper_technicals.cpp)
-    u64 SeedAnchorEpochMs();
-    void PopulateSeedTelemetry(InstrumentSpec& s, f64 fundingHint);
+    u64 SeedAnchorEpochMs(const EngineState* eng);
+    void PopulateSeedTelemetry(const EngineState* eng, InstrumentSpec& s, f64 fundingHint);
     void SeedCandlesForInstrument(EngineState* eng, u32 idx, f64 anchorPrice);
     f64 ContraTopPrice(const EngineState* eng, u32 instIdx, OrderSide side);
     bool IsMarketableLimit(const EngineState* eng, u32 instIdx, OrderSide side, f64 limitPrice);

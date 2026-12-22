@@ -42,9 +42,14 @@ namespace Trade
         SChar LastToastTitle[80];
         SChar LastToastMsg[180];
         u8 PendingToastKind; // 0=none, 1=info, 2=success, 3=warn, 4=danger
+        bool AutomationMode;
     };
 
-    void InitializeEngine(EngineState* eng, const SChar* appDataDir);
+    void InitializeEngine(EngineState* eng, const SChar* appDataDir = nullptr, bool automationMode = false);
+    inline void InitializeEngine(EngineState* eng, bool automationMode)
+    {
+        InitializeEngine(eng, nullptr, automationMode);
+    }
 
     PaperLedger& ActiveLedger(EngineState* eng);
     const PaperLedger& ActiveLedger(const EngineState* eng);

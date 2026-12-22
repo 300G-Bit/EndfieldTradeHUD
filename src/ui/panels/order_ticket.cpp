@@ -12,37 +12,20 @@ namespace Trade::Panels
 
         bool BuildUnitTogglePill(const SChar* id, const SChar* label, bool active, u16 heightPx, u16 padX, u8 fontSize)
         {
-            const UI::ElementRenderFn bgFn = active ? Endfield::RenderActiveOverlayBtnBg : Endfield::RenderToolbarPillBg;
-            const Color textCol = active ? Endfield::CyanInk() : Endfield::SecondaryText();
-            UI::Button::Begin(id, UI::Button::Options{}
-                                      .FlexShrink(0)
-                                      .Height(UI::SizePixels(heightPx))
-                                      .Padding(UI::Padding(0, padX))
-                                      .Border(UI::Border(0))
-                                      .BackgroundColor(Color(0, 0, 0, 0))
-                                      .JustifyContent(UI::JustifyContent::Center)
-                                      .AlignItems(UI::AlignItems::Center)
-                                      .KeyboardFocusable(false)
-                                      .PixelSnapping(false)
-                                      .SuppressInteractionOverlays()
-                                      .RenderBackground(bgFn));
-            {
-                UI::TextOptions txtOpts{};
-                txtOpts.FontSize(fontSize)
-                    .FontFamily(Endfield::FontForText(label, false))
-                    .FontColor(textCol)
-                    .TextWrap(UI::TextWrap::NoWrap);
-                if (active) txtOpts.Bold();
-                UI::Text(S("lbl"), FrameText(label), txtOpts);
-            }
-            const UI::ElementResult res = UI::Button::End();
+            return BuildToolbarPill(id, label, active, true, heightPx, padX, fontSize);
+        }
+
+        bool BuildTicketPctBtn(const SChar* id, const SChar* label)
+        {
+            const UI::Button::Result res =
+                UI::Button::Build(id, FrameText(label), UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false));
             if (res.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
             return res.Activated();
         }
 
         void BuildOrderTicketSection(AppState* state)
         {
-            if (state->TicketBoundInst != state->Engine.SelectedInstrument) SyncTicketToInstrument(state, state->Engine.SelectedInstrument);
+            RefreshTicketInitialPrice(state);
 
             const Trade::UiLang lang = state->Engine.Language;
             const bool isLive = (state->Engine.Mode == Trade::TradingMode::Live);
@@ -151,23 +134,20 @@ namespace Trade::Panels
                     if (!isMkt)
                     {
                         const SChar* poLbl = Trade::Tr(lang, S("只做Maker"), S("Post-only"));
-                        if (UI::Checkbox::Build(S("chk_post_only"), state->TicketPostOnly, FrameText(poLbl),
-                                                UI::Checkbox::Options{}.KeyboardFocusable(false))
-                                .Toggled)
-                        {
-                            state->TicketPostOnly = !state->TicketPostOnly;
-                        }
+                        const UI::Checkbox::Result poRes = UI::Checkbox::Build(S("chk_post_only"), state->TicketPostOnly, FrameText(poLbl),
+                                                                               UI::Checkbox::Options{}.KeyboardFocusable(false));
+                        if (poRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                        if (poRes.Toggled) state->TicketPostOnly = !state->TicketPostOnly;
                     }
 
                     if (spec.Type == Trade::InstType::Swap)
                     {
                         const SChar* roLbl = Trade::Tr(lang, S("只减仓"), S("Reduce-only"));
-                        if (UI::Checkbox::Build(S("chk_reduce_only"), state->TicketReduceOnly, FrameText(roLbl),
-                                                UI::Checkbox::Options{}.KeyboardFocusable(false))
-                                .Toggled)
-                        {
-                            state->TicketReduceOnly = !state->TicketReduceOnly;
-                        }
+                        const UI::Checkbox::Result roRes =
+                            UI::Checkbox::Build(S("chk_reduce_only"), state->TicketReduceOnly, FrameText(roLbl),
+                                                UI::Checkbox::Options{}.KeyboardFocusable(false));
+                        if (roRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                        if (roRes.Toggled) state->TicketReduceOnly = !state->TicketReduceOnly;
                     }
                 }
                 UI::EndContainer();
@@ -319,29 +299,17 @@ namespace Trade::Panels
                                  .Width(UI::SizeFill())
                                  .FontSize(9)
                                  .FontFamily(Endfield::FontForText(hintBuf, true))
-                                 .FontColor(belowMinQty ? Endfield::NegativeInk() : Endfield::CyanInk())
+                                 .FontColor(belowMinQty ? Endfield::NegativeText() : Endfield::CyanText())
                                  .TextWrap(UI::TextWrap::Wrap));
                 }
 
                 // Quick % sizing strip
                 UI::BeginContainer(S("pct_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(4));
                 {
-                    if (UI::Button::Build(S("qty_25"), FrameText(S("25%")),
-                                          UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
-                            .Activated())
-                        ApplyQuickPercentSize(state, 0.25);
-                    if (UI::Button::Build(S("qty_50"), FrameText(S("50%")),
-                                          UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
-                            .Activated())
-                        ApplyQuickPercentSize(state, 0.50);
-                    if (UI::Button::Build(S("qty_75"), FrameText(S("75%")),
-                                          UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
-                            .Activated())
-                        ApplyQuickPercentSize(state, 0.75);
-                    if (UI::Button::Build(S("qty_100"), FrameText(I18n::TicketMaxBtn(lang)),
-                                          UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false))
-                            .Activated())
-                        ApplyQuickPercentSize(state, 1.0);
+                    if (BuildTicketPctBtn(S("qty_25"), S("25%"))) ApplyQuickPercentSize(state, 0.25);
+                    if (BuildTicketPctBtn(S("qty_50"), S("50%"))) ApplyQuickPercentSize(state, 0.50);
+                    if (BuildTicketPctBtn(S("qty_75"), S("75%"))) ApplyQuickPercentSize(state, 0.75);
+                    if (BuildTicketPctBtn(S("qty_100"), I18n::TicketMaxBtn(lang))) ApplyQuickPercentSize(state, 1.0);
                 }
                 UI::EndContainer();
 
@@ -410,7 +378,7 @@ namespace Trade::Panels
                                      .Width(UI::SizeFill())
                                      .FontSize(9)
                                      .FontFamily(Endfield::FontForText(errMsg, true))
-                                     .FontColor(Endfield::NegativeInk())
+                                     .FontColor(Endfield::NegativeText())
                                      .TextWrap(UI::TextWrap::Wrap));
                     }
                 }
@@ -429,9 +397,11 @@ namespace Trade::Panels
                                                      .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                      .Gap(4, 6));
                 {
-                    if (UI::Checkbox::Build(S("chk_confirm_band"), state->Engine.Prefs.UseConfirmBand,
-                                            FrameText(I18n::TicketConfirmBandChk(lang)), UI::Checkbox::Options{}.KeyboardFocusable(false))
-                            .Toggled)
+                    const UI::Checkbox::Result cbRes =
+                        UI::Checkbox::Build(S("chk_confirm_band"), state->Engine.Prefs.UseConfirmBand,
+                                            FrameText(I18n::TicketConfirmBandChk(lang)), UI::Checkbox::Options{}.KeyboardFocusable(false));
+                    if (cbRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                    if (cbRes.Toggled)
                     {
                         state->Engine.Prefs.UseConfirmBand = !state->Engine.Prefs.UseConfirmBand;
                         Trade::SaveEngineState(&state->Engine);
@@ -442,7 +412,7 @@ namespace Trade::Panels
                                  .MinWidth(UI::SizePixels(0))
                                  .FontSize(10)
                                  .FontFamily(Endfield::FontForText(estTxt, true))
-                                 .FontColor(Endfield::AccentInk())
+                                 .FontColor(Endfield::AccentText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
                 UI::EndContainer();

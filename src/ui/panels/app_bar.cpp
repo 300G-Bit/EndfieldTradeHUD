@@ -77,7 +77,7 @@ namespace Trade::Panels
                     {
                         if (state->SettingsOpen) ClearApiCredentialInputs(state);
                         state->SettingsOpen = false;
-                        state->Engine.Confirm.Active = false;
+                        DismissConfirmBand(state);
                         if (!isSim)
                         {
                             state->Engine.Mode = Trade::TradingMode::Sim;
@@ -89,11 +89,13 @@ namespace Trade::Panels
                     {
                         if (state->SettingsOpen) ClearApiCredentialInputs(state);
                         state->SettingsOpen = false;
-                        state->Engine.Confirm.Active = false;
+                        DismissConfirmBand(state);
                         if (isSim)
                         {
                             state->Engine.Mode = Trade::TradingMode::Live;
                             state->BlotterTab = 0;
+                            state->ChartPostOnly = false;
+                            state->ChartDraftWasActive = false;
                             ResetChartOrderFields(state);
                             Trade::Charts::DismissChartOrder(&state->ChartView);
                             Trade::SaveEngineState(&state->Engine);
@@ -131,7 +133,7 @@ namespace Trade::Panels
                 if (UI::Button::Build(S("btn_open_settings"), FrameText(setLbl), setBtnOpts).Activated())
                 {
                     state->SettingsOpen = !state->SettingsOpen;
-                    state->Engine.Confirm.Active = false;
+                    DismissConfirmBand(state);
                     if (state->SettingsOpen)
                     {
                         state->SimCapitalDraft = state->Engine.Prefs.SimInitialUsdt;

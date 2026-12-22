@@ -46,7 +46,8 @@ namespace Trade::Bridge
 
             const u8 authSig =
                 (u8)((u8)eng->Prefs.AuthMode | (u8)((u8)eng->Prefs.Site << 2) | (eng->RealOkx.HasSavedApiCreds ? 0x80u : 0u));
-            if (authSig != g_lastAutoSyncAuthSig)
+            const bool authChanged = (authSig != g_lastAutoSyncAuthSig);
+            if (authChanged)
             {
                 g_lastAutoSyncAuthSig = authSig;
                 g_initialLiveAutoSyncTried = false;
@@ -64,36 +65,33 @@ namespace Trade::Bridge
                                       (eng->Prefs.AuthMode == OkxAuthMode::CliOAuth && !eng->RealOkx.OAuthLoginPending);
             if (!authEligible) return;
 
-            constexpr u64 c_liveRefreshIntervalUs = 30000000ull; // 30s periodic read-only refresh
-            constexpr u64 c_retryCooldownUs = 30000000ull;       // 30s cooldown against retry spam
+            constexpr u64 c_liveRefreshIntervalUs = 30000000ull; // 30s periodic read-only refresh / retry
 
-            if (eng->RealOkx.LastSyncEpochSec == 0)
+            if (!eng->RealOkx.Synced && !g_initialLiveAutoSyncTried)
             {
                 const u64 sinceLastTryUs = frameTimeUs >= g_lastLiveAutoSyncUs ? (frameTimeUs - g_lastLiveAutoSyncUs) : 0ull;
-                if (!g_initialLiveAutoSyncTried || (justEnteredLive && sinceLastTryUs >= c_retryCooldownUs))
+                if (authChanged || g_lastLiveAutoSyncUs == 0 || (justEnteredLive && sinceLastTryUs >= c_liveRefreshIntervalUs))
                 {
                     g_initialLiveAutoSyncTried = true;
                     g_lastLiveAutoSyncUs = frameTimeUs;
                     RequestOkxAccountSync(eng);
+                    return;
                 }
-                return;
             }
 
-            if (eng->RealOkx.Synced)
+            const u64 elapsedUs = frameTimeUs >= g_lastLiveAutoSyncUs ? (frameTimeUs - g_lastLiveAutoSyncUs) : 0ull;
+            if (elapsedUs >= c_liveRefreshIntervalUs)
             {
-                const u64 elapsedUs = frameTimeUs >= g_lastLiveAutoSyncUs ? (frameTimeUs - g_lastLiveAutoSyncUs) : 0ull;
-                if (elapsedUs >= c_liveRefreshIntervalUs)
-                {
-                    g_lastLiveAutoSyncUs = frameTimeUs;
-                    if (eng->Prefs.AuthMode == OkxAuthMode::ApiKey)
-                        Detail::ApiRequestAccountSync(eng, true);
-                    else
-                        Detail::CliRequestReadOnlySync(eng, true);
-                }
+                g_initialLiveAutoSyncTried = true;
+                g_lastLiveAutoSyncUs = frameTimeUs;
+                if (eng->Prefs.AuthMode == OkxAuthMode::ApiKey)
+                    Detail::ApiRequestAccountSync(eng, true);
                 else
-                {
-                    UI::RequestFrameAfter(c_liveRefreshIntervalUs - elapsedUs);
-                }
+                    Detail::CliRequestReadOnlySync(eng, true);
+            }
+            else
+            {
+                UI::RequestFrameAfter(c_liveRefreshIntervalUs - elapsedUs);
             }
         }
 
@@ -164,7 +162,12 @@ namespace Trade::Bridge
                     case Detail::WsEventKind::MarkPrice:
                     {
                         const i32 idx = FindInstrumentIndex(eng, ev.InstId);
-                        if (idx >= 0 && ev.Aux.Val1 > 0.0) eng->Instruments[idx].MarkPrice = ev.Aux.Val1;
+                        if (idx >= 0 && ev.Aux.Val1 > 0.0)
+                        {
+                            Detail::SyncMarketPollSlot(mkt, eng, (u32)idx);
+                            eng->Instruments[idx].MarkPrice = ev.Aux.Val1;
+                            if (mkt) mkt->HasLiveMarkPrice[idx] = true;
+                        }
                         break;
                     }
                     case Detail::WsEventKind::IndexPrice:
@@ -179,7 +182,9 @@ namespace Trade::Bridge
                                 {
                                     if (SStr_CompareIgnoreCaseAscii(eng->Instruments[i].BaseCcy, idxBase) == 0)
                                     {
+                                        Detail::SyncMarketPollSlot(mkt, eng, i);
                                         eng->Instruments[i].IndexPrice = ev.Aux.Val1;
+                                        if (mkt) mkt->HasLiveIndexPrice[i] = true;
                                     }
                                 }
                             }
@@ -232,16 +237,15 @@ namespace Trade::Bridge
                             bar.Volume *= ctVal;
                         }
 
-                        if (bar.Close > 0.0)
-                        {
-                            s.LastPrice = bar.Close;
-                            if (s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = bar.Close;
-                        }
-
                         u32 cc = eng->CandleCounts[instIdx];
                         if (mkt && mkt->HasLiveCandles[instIdx] && eng->HasLiveCandles[instIdx] && cc > 0)
                         {
                             CandleBar& tip = eng->Candles[instIdx][cc - 1];
+                            if (bar.Close > 0.0 && bar.TimestampMs >= tip.TimestampMs)
+                            {
+                                s.LastPrice = bar.Close;
+                                if (s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = bar.Close;
+                            }
                             if (bar.TimestampMs == tip.TimestampMs)
                             {
                                 tip = bar;
@@ -267,10 +271,28 @@ namespace Trade::Bridge
                                 touchedTech[instIdx] = true;
                             }
                         }
-                        else if (mkt && !eng->HasLiveCandles[instIdx] && instIdx == eng->SelectedInstrument &&
-                                 mkt->CandleReq == Http::InvalidRequestId)
+                        else if (mkt && !eng->HasLiveCandles[instIdx])
                         {
-                            Detail::StartCandleSnapshotRequest(mkt, eng, s);
+                            if (bar.Close > 0.0 && !mkt->HasLiveTicker[instIdx] && !eng->HasLiveBook[instIdx] &&
+                                !mkt->HasLiveTrades[instIdx])
+                            {
+                                s.LastPrice = bar.Close;
+                                if (s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = bar.Close;
+                            }
+                            if (instIdx == eng->SelectedInstrument && mkt->CandleReq == Http::InvalidRequestId)
+                            {
+                                const u64 elapsedCandleUs =
+                                    frameTimeUs >= mkt->LastCandlePollUs ? (frameTimeUs - mkt->LastCandlePollUs) : 0ull;
+                                if (elapsedCandleUs >= 3000000ull)
+                                {
+                                    mkt->LastCandlePollUs = frameTimeUs;
+                                    Detail::StartCandleSnapshotRequest(mkt, eng, s);
+                                }
+                                else
+                                {
+                                    UI::RequestFrameAfter(3000000ull - elapsedCandleUs);
+                                }
+                            }
                         }
                         break;
                     }
@@ -450,6 +472,18 @@ namespace Trade::Bridge
             }
             return fallbackFrameTimeUs / 1000000ull;
         }
+
+        void NoteLiveAccountSyncAttempt(u64 attemptTimeUs)
+        {
+            if (attemptTimeUs > g_lastLiveAutoSyncUs) g_lastLiveAutoSyncUs = attemptTimeUs;
+        }
+
+        void ResetLiveAutoSyncState()
+        {
+            g_initialLiveAutoSyncTried = false;
+            g_lastAutoSyncAuthSig = 0xFFu;
+            g_lastLiveAutoSyncUs = 0;
+        }
     } // namespace Detail
 
     void Initialize(SArena* permanentArena, EngineState* eng)
@@ -575,6 +609,10 @@ namespace Trade::Bridge
         }
 
         DrainStagedWsEvents(eng, frameTimeUs);
+        if (g_ws && SAtomicExchange(&g_ws->BookRestRefreshNeeded, 0u) != 0)
+        {
+            Detail::RestRequestSelectedBook(eng);
+        }
         if (g_maxLiveMarketTsMs > 0)
         {
             eng->LastMarketUpdateMs = g_maxLiveMarketTsMs;

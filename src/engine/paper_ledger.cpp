@@ -62,6 +62,21 @@ namespace Trade
             return (std::isfinite(ord.LockedCash) && ord.LockedCash > 0.0) ? ord.LockedCash : 0.0;
         }
 
+        namespace
+        {
+            f64 ClampSwapLeverage(const EngineState* eng, const SChar* instId, f64 leverage)
+            {
+                f64 maxLev = 20.0;
+                const i32 idx = (eng && instId && instId[0]) ? FindInstrumentIndex(eng, instId) : -1;
+                if (idx >= 0 && std::isfinite(eng->Instruments[idx].MaxLeverage) && eng->Instruments[idx].MaxLeverage >= 1.0)
+                {
+                    maxLev = Min64(100.0, eng->Instruments[idx].MaxLeverage);
+                }
+                if (!std::isfinite(leverage) || leverage < 1.0) return 1.0;
+                return Min64(maxLev, leverage);
+            }
+        } // namespace
+
         i32 FindLedgerPositionIndex(const PaperLedger& ledger, const SChar* instId, InstType type)
         {
             if (!instId || !instId[0]) return -1;
@@ -155,7 +170,7 @@ namespace Trade
                 return (ord.Side == OrderSide::Buy) ? (notional + makerFee) : 0.0;
             }
 
-            const f64 lev = Max64(1.0, ord.Leverage);
+            const f64 lev = ClampSwapLeverage(eng, ord.InstId, ord.Leverage);
             const PosSide orderDir = (ord.Side == OrderSide::Buy) ? PosSide::Long : PosSide::Short;
             const i32 posIdx = FindLedgerPositionIndex(ledger, ord.InstId, InstType::Swap);
             if (posIdx < 0)
@@ -166,31 +181,25 @@ namespace Trade
             const PaperPosition& p = ledger.Positions[posIdx];
             if (p.Side == orderDir)
             {
-                const f64 newTotalMargin = (p.AvgEntry * p.Quantity + notional) / lev;
-                const f64 deltaMargin = Max64(0.0, newTotalMargin - p.MarginUsed);
-                return deltaMargin + makerFee;
+                return (notional / lev) + makerFee;
             }
 
-            // Opposite-side SWAP resting order: offset closing portion against uncovered opposite position qty
+            // Opposite-side SWAP resting order: offset closing portion against uncovered opposite position qty strictly over preceding orders
             f64 priorOppQty = 0.0;
             for (u32 i = 0; i < ledger.OpenOrderCount; i++)
             {
                 const PaperOrder& o = ledger.OpenOrders[i];
-                if (o.OrderId == excludeOrderId || o.OrderId == ord.OrderId) continue;
+                if (ord.OrderId != 0 && o.OrderId == ord.OrderId) break;
+                if (excludeOrderId != 0 && o.OrderId == excludeOrderId) continue;
                 if (o.Type == InstType::Swap && o.Side == ord.Side && SStr_Compare(o.InstId, ord.InstId) == 0) priorOppQty += o.Quantity;
             }
             const f64 availCover = Max64(0.0, p.Quantity - priorOppQty);
             const f64 closePart = Min64(ord.Quantity, availCover);
             const f64 excessFlipQty = Max64(0.0, ord.Quantity - closePart);
 
-            if (excessFlipQty <= 1e-9)
-            {
-                const f64 releasedMargin = p.MarginUsed * (closePart / Max64(1e-9, p.Quantity));
-                const f64 estPnl = (p.Side == PosSide::Long) ? (ord.Price - p.AvgEntry) * closePart : (p.AvgEntry - ord.Price) * closePart;
-                const f64 closeProceeds = Max64(0.0, releasedMargin + estPnl);
-                return Max64(0.0, makerFee - closeProceeds);
-            }
-            return (ord.Price * excessFlipQty) / lev + makerFee;
+            if (excessFlipQty <= 1e-9) return 0.0;
+            const f64 flipFee = makerFee * (excessFlipQty / ord.Quantity);
+            return (ord.Price * excessFlipQty) / lev + flipFee;
         }
 
         f64 ComputeImmediateCashNeeded(const PaperLedger& ledger, InstType type, const SChar* instId, OrderSide side, f64 execPx, f64 qty,
@@ -203,7 +212,7 @@ namespace Trade
                 return Max64(0.0, feeUsdt - execPx * qty);
             }
 
-            const f64 lev = Max64(1.0, leverage);
+            const f64 lev = Max64(1.0, std::isfinite(leverage) ? leverage : 1.0);
             const PosSide orderDir = (side == OrderSide::Buy) ? PosSide::Long : PosSide::Short;
             const i32 posIdx = FindLedgerPositionIndex(ledger, instId, InstType::Swap);
             if (posIdx < 0)
@@ -215,23 +224,37 @@ namespace Trade
             if (p.Side == orderDir)
             {
                 if (reduceOnly) return 0.0;
-                const f64 newTotalMargin = (p.AvgEntry * p.Quantity + execPx * qty) / lev;
-                const f64 deltaMargin = newTotalMargin - p.MarginUsed;
-                return Max64(0.0, deltaMargin + feeUsdt);
+                return (execPx * qty) / lev + Max64(0.0, feeUsdt);
             }
 
             const f64 closeQty = Min64(p.Quantity, qty);
-            const f64 releasedMargin = p.MarginUsed * (closeQty / Max64(1e-9, p.Quantity));
-            const f64 rawPnl = (p.Side == PosSide::Long) ? (execPx - p.AvgEntry) * closeQty : (p.AvgEntry - execPx) * closeQty;
             const f64 remFlip = reduceOnly ? 0.0 : Max64(0.0, qty - closeQty);
+            if (remFlip <= 1e-9) return 0.0;
+
+            const f64 posCloseFrac = closeQty / Max64(1e-12, p.Quantity);
+            const f64 ordCloseFrac = closeQty / Max64(1e-12, qty);
+            const f64 releasedMargin = p.MarginUsed * posCloseFrac;
+            const f64 rawPnl = (p.Side == PosSide::Long) ? (execPx - p.AvgEntry) * closeQty : (p.AvgEntry - execPx) * closeQty;
+            const f64 rawCloseFee = Max64(0.0, feeUsdt * ordCloseFrac);
+            const f64 closePayout = Max64(0.0, releasedMargin + rawPnl - rawCloseFee);
+            const f64 flipOpenFee = Max64(0.0, feeUsdt - rawCloseFee);
             const f64 flipMargin = (execPx * remFlip) / lev;
-            const f64 effFee = reduceOnly ? (feeUsdt * (closeQty / Max64(1e-12, qty))) : feeUsdt;
-            return Max64(0.0, flipMargin + effFee - (releasedMargin + rawPnl));
+            return Max64(0.0, flipMargin + flipOpenFee - closePayout);
         }
 
         void ReconcileOpenOrdersForInstrument(EngineState* eng, PaperLedger* ledger, const SChar* instId, InstType type)
         {
             if (!eng || !ledger || !instId || !instId[0]) return;
+
+            const i32 instIdx = FindInstrumentIndex(eng, instId);
+            const f64 lot = (instIdx >= 0 && std::isfinite(eng->Instruments[instIdx].LotSize) && eng->Instruments[instIdx].LotSize > 0.0)
+                                ? eng->Instruments[instIdx].LotSize
+                                : 0.0;
+            const f64 minOrd =
+                (instIdx >= 0 && std::isfinite(eng->Instruments[instIdx].MinOrderQty) && eng->Instruments[instIdx].MinOrderQty > 0.0)
+                    ? eng->Instruments[instIdx].MinOrderQty
+                    : 0.0;
+            const f64 minReq = Max64(lot, minOrd);
 
             auto removeOpenOrderAt = [&](u32 idx)
             {
@@ -260,7 +283,16 @@ namespace Trade
                         removeOpenOrderAt(i);
                         continue;
                     }
-                    if (o.Quantity > room + 1e-7) o.Quantity = room;
+                    if (o.Quantity > room + 1e-7)
+                    {
+                        const f64 trimmed = FloorQtyToLot(room, lot);
+                        if (trimmed <= 1e-9 || (minReq > 0.0 && trimmed + 1e-12 < minReq))
+                        {
+                            removeOpenOrderAt(i);
+                            continue;
+                        }
+                        o.Quantity = trimmed;
+                    }
                     coveredSell += o.Quantity;
                     i++;
                 }
@@ -297,7 +329,16 @@ namespace Trade
                     removeOpenOrderAt(i);
                     continue;
                 }
-                if (o.Quantity > room + 1e-7) o.Quantity = room;
+                if (o.Quantity > room + 1e-7)
+                {
+                    const f64 trimmed = FloorQtyToLot(room, lot);
+                    if (trimmed <= 1e-9 || (minReq > 0.0 && trimmed + 1e-12 < minReq))
+                    {
+                        removeOpenOrderAt(i);
+                        continue;
+                    }
+                    o.Quantity = trimmed;
+                }
                 coveredReduce += o.Quantity;
                 i++;
             }
@@ -365,15 +406,19 @@ namespace Trade
                     const f64 lev = Max64(1.0, pos.Leverage);
                     const f64 notional = pos.Quantity * pos.MarkPrice;
                     const f64 entryNotional = pos.Quantity * pos.AvgEntry;
-                    pos.MarginUsed = entryNotional / lev;
+                    if (!std::isfinite(pos.MarginUsed) || pos.MarginUsed < 0.0)
+                    {
+                        pos.MarginUsed = entryNotional / lev;
+                    }
                     pos.UnrealizedPnl = (pos.Side == PosSide::Long) ? (notional - entryNotional) : (entryNotional - notional);
                     pos.UnrealizedRoePct = pos.MarginUsed > 1e-6 ? (pos.UnrealizedPnl / pos.MarginUsed) * 100.0 : 0.0;
-                    // Maintenance margin ~ 0.5% (capped at 50% of 1/lev so EstLiqPrice stays strictly inside bankruptcy at all leverages)
-                    const f64 initMarginRate = 1.0 / lev;
-                    const f64 mmr = Min64(0.005, initMarginRate * 0.5);
-                    const f64 maintFactor = Max64(0.0001, initMarginRate - mmr);
-                    pos.EstLiqPrice =
-                        (pos.Side == PosSide::Long) ? Max64(0.0, pos.AvgEntry * (1.0 - maintFactor)) : (pos.AvgEntry * (1.0 + maintFactor));
+                    // Derive EstLiqPrice directly from isolated MarginUsed minus ~0.5% maintenance margin
+                    const f64 nomInitRate = 1.0 / lev;
+                    const f64 mmr = Min64(0.005, nomInitRate * 0.5);
+                    const f64 marginRatio = entryNotional > 1e-9 ? (pos.MarginUsed / entryNotional) : nomInitRate;
+                    const f64 maintFactor = marginRatio - mmr;
+                    pos.EstLiqPrice = (pos.Side == PosSide::Long) ? Max64(0.0, pos.AvgEntry * (1.0 - maintFactor))
+                                                                  : Max64(0.0, pos.AvgEntry * (1.0 + maintFactor));
                     totalMargin += pos.MarginUsed;
                     totalUpnl += pos.UnrealizedPnl;
                 }
@@ -411,7 +456,7 @@ namespace Trade
             const f64 fillPx = ord->FilledPrice;
             const f64 qty = ord->Quantity;
             if (fillPx <= 0.0 || qty <= 1e-9) return;
-            const f64 lev = ord->Type == InstType::Spot ? 1.0 : Max64(1.0, ord->Leverage);
+            const f64 effLev = ord->Type == InstType::Spot ? 1.0 : ClampSwapLeverage(eng, ord->InstId, ord->Leverage);
 
             const i32 existingIdx = FindLedgerPositionIndex(*ledger, ord->InstId, ord->Type);
 
@@ -495,8 +540,8 @@ namespace Trade
                 {
                     if (ord->ReduceOnly || ledger->PositionCount >= MaxPositions) return;
 
-                    const f64 margin = (fillPx * qty) / lev;
-                    ledger->CashUsdt -= (margin + ord->FeeUsdt);
+                    const f64 margin = (fillPx * qty) / effLev;
+                    ledger->CashUsdt = Max64(0.0, ledger->CashUsdt - (margin + ord->FeeUsdt));
                     PaperPosition& p = ledger->Positions[ledger->PositionCount++];
                     p = {};
                     p.Id = ledger->NextPositionId++;
@@ -506,7 +551,7 @@ namespace Trade
                     p.Quantity = qty;
                     p.AvgEntry = fillPx;
                     p.MarkPrice = fillPx;
-                    p.Leverage = lev;
+                    p.Leverage = effLev;
                     p.MarginUsed = margin;
                     p.TpPrice = ord->TpPrice;
                     p.SlPrice = ord->SlPrice;
@@ -520,28 +565,18 @@ namespace Trade
                     {
                         if (ord->ReduceOnly) return;
 
-                        // Add to same-side position with atomic whole-position re-margining
+                        // Isolated incremental margin accounting: never release existing p.MarginUsed back to CashUsdt
+                        const f64 addMargin = (fillPx * qty) / effLev;
                         const f64 newQty = p.Quantity + qty;
                         const f64 newNotional = p.AvgEntry * p.Quantity + fillPx * qty;
-                        const f64 newAvgEntry = newNotional / newQty;
-                        f64 targetLev = lev;
-                        f64 newTotalMargin = newNotional / targetLev;
-                        f64 deltaMargin = newTotalMargin - p.MarginUsed;
+                        const f64 newTotalMargin = p.MarginUsed + addMargin;
+                        const f64 impliedLev = newTotalMargin > 1e-9 ? (newNotional / newTotalMargin) : effLev;
 
-                        // Fallback to blended effective leverage only if a resting limit order lacks free cash to lower whole-position lev
-                        if (deltaMargin + ord->FeeUsdt > ledger->CashUsdt + 1e-4)
-                        {
-                            const f64 addMargin = (fillPx * qty) / lev;
-                            newTotalMargin = p.MarginUsed + addMargin;
-                            targetLev = Max64(1.0, newNotional / Max64(1e-9, newTotalMargin));
-                            deltaMargin = addMargin;
-                        }
-
-                        ledger->CashUsdt -= (deltaMargin + ord->FeeUsdt);
-                        p.AvgEntry = newAvgEntry;
+                        ledger->CashUsdt = Max64(0.0, ledger->CashUsdt - (addMargin + ord->FeeUsdt));
+                        p.AvgEntry = newNotional / newQty;
                         p.Quantity = newQty;
-                        p.Leverage = targetLev;
                         p.MarginUsed = newTotalMargin;
+                        p.Leverage = ClampSwapLeverage(eng, ord->InstId, impliedLev);
                         p.UnamortizedOpenFee += ord->FeeUsdt;
                         if (ord->TpPrice > 0.0) p.TpPrice = ord->TpPrice;
                         if (ord->SlPrice > 0.0) p.SlPrice = ord->SlPrice;
@@ -549,7 +584,7 @@ namespace Trade
                     }
                     else
                     {
-                        // Reduce or flip opposite-side position with pro-rata entry & flip fee split
+                        // Reduce or flip opposite-side position with isolated-margin loss cap & pro-rata fee split
                         const f64 closeQty = Min64(p.Quantity, qty);
                         if (closeQty <= 1e-9) return;
 
@@ -564,15 +599,20 @@ namespace Trade
                         const f64 ordCloseFrac = closeQty / Max64(1e-12, effOrderQty);
                         const f64 releasedMargin = p.MarginUsed * posCloseFrac;
                         const f64 entryFeeShare = p.UnamortizedOpenFee * posCloseFrac;
-                        const f64 closeExitFee = ord->FeeUsdt * ordCloseFrac;
-                        const f64 flipOpenFee = Max64(0.0, ord->FeeUsdt - closeExitFee);
+                        const f64 rawCloseExitFee = Max64(0.0, ord->FeeUsdt * ordCloseFrac);
+                        const f64 flipOpenFee = ord->ReduceOnly ? 0.0 : Max64(0.0, ord->FeeUsdt - rawCloseExitFee);
                         const f64 rawPnl = (p.Side == PosSide::Long) ? (fillPx - p.AvgEntry) * closeQty : (p.AvgEntry - fillPx) * closeQty;
-                        const f64 netClosePnl = rawPnl - closeExitFee - entryFeeShare;
 
-                        ledger->CashUsdt += releasedMargin + rawPnl - ord->FeeUsdt;
+                        const f64 remAfterPnl = Max64(0.0, releasedMargin + rawPnl);
+                        const f64 effCloseFee = Min64(remAfterPnl, rawCloseExitFee);
+                        const f64 payout = Max64(0.0, remAfterPnl - effCloseFee);
+                        const f64 netClosePnl = payout - releasedMargin - entryFeeShare;
+
+                        ledger->CashUsdt += payout;
                         ledger->RealizedPnlUsdt += netClosePnl;
                         AccumulateGrossTradePnl(ledger, netClosePnl);
                         ord->RealizedPnl = netClosePnl;
+                        ord->FeeUsdt = effCloseFee;
                         ledger->ClosedTrades++;
                         if (netClosePnl > 0.0) ledger->WinningTrades++;
 
@@ -585,24 +625,24 @@ namespace Trade
                         {
                             if (remFlip > 1e-7)
                             {
-                                const f64 flipMargin = (fillPx * remFlip) / lev;
-                                if (flipMargin <= ledger->CashUsdt + 1e-4)
+                                const f64 flipMargin = (fillPx * remFlip) / effLev;
+                                if (flipMargin + flipOpenFee <= ledger->CashUsdt + 1e-4)
                                 {
-                                    ledger->CashUsdt -= flipMargin;
+                                    ledger->CashUsdt = Max64(0.0, ledger->CashUsdt - (flipMargin + flipOpenFee));
+                                    ord->FeeUsdt = effCloseFee + flipOpenFee;
+                                    p.Id = ledger->NextPositionId++;
                                     p.Side = orderDir;
                                     p.Quantity = remFlip;
                                     p.AvgEntry = fillPx;
                                     p.MarkPrice = fillPx;
-                                    p.Leverage = lev;
+                                    p.Leverage = effLev;
                                     p.MarginUsed = flipMargin;
-                                    p.TpPrice = ord->TpPrice;
-                                    p.SlPrice = ord->SlPrice;
+                                    p.TpPrice = ord->TpPrice > 0.0 ? ord->TpPrice : 0.0;
+                                    p.SlPrice = ord->SlPrice > 0.0 ? ord->SlPrice : 0.0;
                                     p.UnamortizedOpenFee = flipOpenFee;
                                 }
                                 else
                                 {
-                                    ledger->CashUsdt += flipOpenFee;
-                                    ord->FeeUsdt = closeExitFee;
                                     ord->Quantity = closeQty;
                                     for (u32 k = (u32)existingIdx + 1; k < ledger->PositionCount; k++)
                                         ledger->Positions[k - 1] = ledger->Positions[k];

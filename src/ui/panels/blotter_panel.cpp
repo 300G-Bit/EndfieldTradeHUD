@@ -58,8 +58,9 @@ namespace Trade::Panels
                                                    .RenderBackground(Endfield::RenderDarkChamferPanel));
         {
             // Tab bar row
-            UI::BeginContainer(S("blotter_tabs"),
-                               UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(5));
+            UI::BeginContainer(
+                S("blotter_tabs"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(4, 5));
             {
                 if (isLive)
                 {
@@ -94,12 +95,14 @@ namespace Trade::Panels
                     UI::MakeElement(S("sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(4)).Height(UI::SizePixels(1)));
                     UI::Text(S("blotter_note"), FrameText(tabNote),
                              UI::TextOptions{}
-                                 .FlexShrink(0)
+                                 .FlexShrink(1)
+                                 .MinWidth(UI::SizePixels(0))
                                  .FontSize(10)
                                  .TabularNums(true)
                                  .FontFamily(Endfield::FontForText(tabNote, true))
                                  .FontColor(Endfield::SteelText())
-                                 .TextWrap(UI::TextWrap::NoWrap));
+                                 .TextWrap(UI::TextWrap::NoWrap)
+                                 .TextOverflow(Renderer::TextOverflow::Ellipsis));
 
                     const bool syncing = Trade::Bridge::IsOkxSyncInFlight();
                     const SChar* syncLbl =
@@ -237,7 +240,7 @@ namespace Trade::Panels
                                                .Gap(8)
                                                .BackgroundColor(Endfield::PanelBg())
                                                .Border(UI::Border(1, 1, 1, 3))
-                                               .BorderColor(isLong ? Endfield::Tokens::Green : Endfield::Tokens::Red));
+                                               .BorderColor(isLong ? Endfield::PositiveBorder() : Endfield::NegativeBorder()));
                         {
                             UI::Text(S("info"), FrameText(infoLine),
                                      UI::TextOptions{}
@@ -258,7 +261,7 @@ namespace Trade::Panels
                                              .Bold()
                                              .TabularNums(true)
                                              .FontFamily(Endfield::MonoFontFamily())
-                                             .FontColor(p.UnrealizedPnl >= 0.0 ? Endfield::PositiveInk() : Endfield::NegativeInk()));
+                                             .FontColor(p.UnrealizedPnl >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText()));
 
                                 const i32 pInstIdx = Trade::FindInstrumentIndex(&state->Engine, p.InstId);
                                 if (pInstIdx >= 0 && SStr_Compare(p.InstId, activeInst.InstId) != 0)
@@ -271,7 +274,8 @@ namespace Trade::Panels
                                 }
 
                                 const bool editingThis = (state->EditingTpSlPosId == p.Id);
-                                if (BuildToolbarPill(UI::CopyFrameText(tpslBtnId), S("TP/SL"), editingThis, true, 22, 6, 10))
+                                if (BuildToolbarPill(UI::CopyFrameText(tpslBtnId), I18n::OrderSourceLabel(lang, Trade::OrderSource::TpSl),
+                                                     editingThis, true, 22, 6, 10))
                                 {
                                     if (editingThis)
                                     {
@@ -323,14 +327,15 @@ namespace Trade::Panels
                                                                          .Gap(6, 4)
                                                                          .BackgroundColor(Endfield::PanelBg())
                                                                          .Border(UI::Border(1, 1, 1, 2))
-                                                                         .BorderColor(Endfield::Tokens::Cyan));
+                                                                         .BorderColor(Endfield::CyanBorder()));
                             {
-                                UI::Text(S("tp_l"), FrameText(S("TP")),
+                                const SChar* tpLbl = I18n::ChartOrderTp(lang);
+                                UI::Text(S("tp_l"), FrameText(tpLbl),
                                          UI::TextOptions{}
                                              .FontSize(10)
                                              .Bold()
-                                             .FontFamily(Endfield::MonoFontFamily())
-                                             .FontColor(Endfield::PositiveInk()));
+                                             .FontFamily(Endfield::FontForText(tpLbl, true))
+                                             .FontColor(Endfield::PositiveText()));
                                 const UI::NumberField::Result tr =
                                     UI::NumberField::Build(S("blotter_tp_field"), state->BlotterTpField, state->BlotterTpDraft,
                                                            UI::NumberField::Options{}
@@ -349,12 +354,13 @@ namespace Trade::Panels
                                     ResetNumberFieldState(state->BlotterTpField);
                                 }
 
-                                UI::Text(S("sl_l"), FrameText(S("SL")),
+                                const SChar* slLbl = I18n::ChartOrderSl(lang);
+                                UI::Text(S("sl_l"), FrameText(slLbl),
                                          UI::TextOptions{}
                                              .FontSize(10)
                                              .Bold()
-                                             .FontFamily(Endfield::MonoFontFamily())
-                                             .FontColor(Endfield::NegativeInk()));
+                                             .FontFamily(Endfield::FontForText(slLbl, true))
+                                             .FontColor(Endfield::NegativeText()));
                                 const UI::NumberField::Result sr =
                                     UI::NumberField::Build(S("blotter_sl_field"), state->BlotterSlField, state->BlotterSlDraft,
                                                            UI::NumberField::Options{}
@@ -410,6 +416,7 @@ namespace Trade::Panels
                                                                            S("LONG: TP must be > mark, SL < mark"))
                                                                : Trade::Tr(lang, S("空仓止盈需低于标记价，止损需高于标记价"),
                                                                            S("SHORT: TP must be < mark, SL > mark"));
+                            UI::Toast::Clear(state->Toasts);
                             UI::Toast::Show(state->Toasts, {.Title = FrameText(Trade::Tr(lang, S("止盈止损无效"), S("INVALID TP/SL"))),
                                                             .Message = FrameText(msg),
                                                             .Kind = UI::Toast::Kind::Warning,
@@ -475,7 +482,7 @@ namespace Trade::Panels
                                                                          .Gap(8)
                                                                          .BackgroundColor(Endfield::PanelBg())
                                                                          .Border(UI::Border(1, 1, 1, 3))
-                                                                         .BorderColor(Endfield::Tokens::Yellow));
+                                                                         .BorderColor(Endfield::AccentBorder()));
                         {
                             UI::Text(S("txt"), FrameText(line),
                                      UI::TextOptions{}
@@ -541,14 +548,14 @@ namespace Trade::Panels
                                                                           .Gap(6, 4)
                                                                           .BackgroundColor(Endfield::PanelBg())
                                                                           .Border(UI::Border(1, 1, 1, 2))
-                                                                          .BorderColor(Endfield::Tokens::Cyan));
+                                                                          .BorderColor(Endfield::CyanBorder()));
                             {
                                 const SChar* lbl = Trade::Tr(lang, S("新限价"), S("NEW LIMIT PX"));
                                 UI::Text(S("l"), FrameText(lbl),
                                          UI::TextOptions{}
                                              .FontSize(10)
                                              .FontFamily(Endfield::FontForText(lbl, true))
-                                             .FontColor(Endfield::CyanInk()));
+                                             .FontColor(Endfield::CyanText()));
 
                                 const UI::NumberField::Result pr = UI::NumberField::Build(
                                     S("blotter_amend_px_field"), state->BlotterAmendPxField, state->BlotterAmendPxDraft,

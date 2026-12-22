@@ -17,6 +17,30 @@ namespace Trade
     inline constexpr u32 MaxRecentTrades = 48;
     inline constexpr u32 MaxAnalyticsSymbols = 16;
 
+    inline constexpr i64 kDisplayUtcOffsetSec = 8LL * 3600LL;
+    inline constexpr i64 kDisplayUtcOffsetMs = kDisplayUtcOffsetSec * 1000LL;
+
+    inline constexpr u64 BarDurationMs(i32 barIdx)
+    {
+        switch (barIdx)
+        {
+        case 0:
+            return 60000ull;
+        case 1:
+            return 300000ull;
+        case 2:
+            return 900000ull;
+        case 3:
+            return 3600000ull;
+        case 4:
+            return 14400000ull;
+        case 5:
+            return 86400000ull;
+        default:
+            return 900000ull;
+        }
+    }
+
     enum class InstType : u8
     {
         Spot = 0,
@@ -390,12 +414,24 @@ namespace Trade
         bool ShowPositionLines;    // Default true: draw active entry, open limit & TP/SL lines on chart
         bool ShowCrosshair;        // Default true: show cursor crosshair & hover OHLC card
         bool ShowFillMarkers;      // Default true: draw historical simulated fill markers on chart candles
+        bool ShowEma;              // Default true: EMA 9/21/55 main-chart overlay
+        bool ShowMa;               // Default false: MA 20/60/120 main-chart overlay
+        bool ShowBoll;             // Default false: Bollinger Bands main-chart overlay
+        bool ShowVwap;             // Default false: cumulative VWAP main-chart overlay
+        bool ShowSar;              // Default false: Parabolic SAR main-chart overlay
+        bool ShowSubVol;           // Default true: Volume sub-pane
+        bool ShowSubMacd;          // Default true: MACD sub-pane
+        bool ShowSubRsi;           // Default false: RSI14 sub-pane
+        bool ShowSubKdj;           // Default false: KDJ sub-pane
+        bool ShowSubAtr;           // Default false: ATR14 sub-pane
         u8 PrimaryChartMode;       // Default 0: 0=Candle..5=Baseline
         f64 SimInitialUsdt;        // Default 100000.0; user-configurable arbitrary simulation capital
         OkxAuthMode AuthMode;      // ApiKey (non-expiring read-only) or CliOAuth
         OkxSite Site;              // OKX regional endpoint (global / eea / us / tr)
         WindowPlacementState Window;
     };
+
+    using UserPrefs = UiPreferences;
 
     static_assert(__is_trivially_destructible(InstrumentSpec), "InstrumentSpec must stay trivially destructible");
     static_assert(__is_trivially_destructible(CatalogInstrument), "CatalogInstrument must stay trivially destructible");
@@ -412,6 +448,7 @@ namespace Trade
     static_assert(__is_trivially_destructible(LedgerAnalytics), "LedgerAnalytics must stay trivially destructible");
     static_assert(__is_trivially_destructible(WindowPlacementState), "WindowPlacementState must stay trivially destructible");
     static_assert(__is_trivially_destructible(UiPreferences), "UiPreferences must stay trivially destructible");
+    static_assert(__is_trivially_destructible(UserPrefs), "UserPrefs must stay trivially destructible");
 
     // Price formatting helper tailored to tick precision (including micro-priced tokens like PEPE)
     inline void FormatPrice(SChar* out, u32 cap, f64 price, f64 tickSize = 0.0)

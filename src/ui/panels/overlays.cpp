@@ -32,19 +32,46 @@ namespace Trade::Panels
         state->Engine.PendingToastKind = 0;
     }
 
+    void DismissConfirmBand(AppState* state)
+    {
+        if (!state) return;
+        state->Engine.Confirm.Active = false;
+        if (state->ConfirmFocusPushed)
+        {
+            if (state->ConfirmFocusScopeId.IsValid())
+            {
+                UI::PopFocusScope(state->ConfirmFocusScopeId);
+            }
+            state->ConfirmFocusPushed = false;
+            state->ConfirmFocusScopeId = {};
+        }
+    }
+
     void BuildConfirmBandOverlay(AppState* state)
     {
-        if (!state->Engine.Confirm.Active) return;
+        if (!state) return;
 
-        if (state->Engine.Mode == Trade::TradingMode::Live)
+        if (state->SettingsOpen || state->Engine.Mode == Trade::TradingMode::Live)
         {
-            state->Engine.Confirm.Active = false;
+            if (state->Engine.Confirm.Active || state->ConfirmFocusPushed)
+            {
+                DismissConfirmBand(state);
+            }
+            return;
+        }
+
+        if (!state->Engine.Confirm.Active)
+        {
+            if (state->ConfirmFocusPushed)
+            {
+                DismissConfirmBand(state);
+            }
             return;
         }
 
         if (UI::CancelPressed())
         {
-            state->Engine.Confirm.Active = false;
+            DismissConfirmBand(state);
             return;
         }
 
@@ -52,7 +79,6 @@ namespace Trade::Panels
         const Trade::PendingConfirmOrder c = state->Engine.Confirm;
         bool cancelActivated = false;
         bool acceptActivated = false;
-        UI::ElementID bandId = {};
 
         UI::BeginFloatingLayer(UI::Layer::Modal);
         UI::BeginContainer(S("confirm_scrim"), UI::ElementOptions{}
@@ -65,7 +91,7 @@ namespace Trade::Panels
                                                    .Hoverable()
                                                    .Clickable()
                                                    .SuppressInteractionOverlays()
-                                                   .BackgroundColor(Color(0, 0, 0, 155)));
+                                                   .BackgroundColor(Endfield::ModalScrim()));
         {
             UI::Element& bandEl = UI::BeginContainer(S("confirm_band"), UI::ElementOptions{}
                                                                             .Width(UI::SizeFill())
@@ -80,8 +106,9 @@ namespace Trade::Panels
                                                                             .PixelSnapping(false)
                                                                             .SuppressInteractionOverlays()
                                                                             .RenderBackground(Endfield::RenderConfirmBandBg));
-            bandId = bandEl.ID;
-            UI::PushFocusScope(bandId, {.HoldsCancel = true});
+            state->ConfirmFocusScopeId = bandEl.ID;
+            state->ConfirmFocusPushed = true;
+            UI::PushFocusScope(bandEl.ID, {.HoldsCancel = true});
             {
                 UI::BeginContainer(S("cb_text"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(4));
                 {
@@ -109,7 +136,7 @@ namespace Trade::Panels
                                  .Width(UI::SizeFill())
                                  .FontSize(12)
                                  .FontFamily(Endfield::FontForText(desc, true))
-                                 .FontColor(Color(0xE8E8E2))
+                                 .FontColor(Endfield::Tokens::DarkText)
                                  .TextWrap(UI::TextWrap::Wrap));
                 }
                 UI::EndContainer();
@@ -157,13 +184,11 @@ namespace Trade::Panels
 
         if (cancelActivated)
         {
-            state->Engine.Confirm.Active = false;
-            if (bandId.IsValid()) UI::PopFocusScope(bandId);
+            DismissConfirmBand(state);
         }
         else if (acceptActivated)
         {
-            state->Engine.Confirm.Active = false;
-            if (bandId.IsValid()) UI::PopFocusScope(bandId);
+            DismissConfirmBand(state);
             const i32 idx = Trade::FindInstrumentIndex(&state->Engine, c.InstId);
             if (idx >= 0)
             {

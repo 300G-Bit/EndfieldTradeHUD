@@ -45,7 +45,10 @@ namespace Trade::Bridge::Detail
         if (!proc) return;
 #if defined(_WIN32)
         SLockAcquire(&proc->ProcLock);
-        if (proc->ActiveJobObj) ::TerminateJobObject((HANDLE)proc->ActiveJobObj, 1);
+        if (proc->ActiveJobObj)
+            ::TerminateJobObject((HANDLE)proc->ActiveJobObj, 1);
+        else if (proc->ActiveProcHandle)
+            ::TerminateProcess((HANDLE)proc->ActiveProcHandle, 1);
         SLockRelease(&proc->ProcLock);
 #endif
     }
@@ -55,15 +58,21 @@ namespace Trade::Bridge::Detail
     {
         static_assert(sizeof(SChar) == sizeof(wchar_t), "SChar must match wchar_t on Win32");
 
-        bool RegisterOrClearJob(CliProcControl* proc, HANDLE hJob, bool clear)
+        bool RegisterOrClearProc(CliProcControl* proc, HANDLE hJob, HANDLE hProcess, bool clear)
         {
             if (!proc) return false;
             SLockAcquire(&proc->ProcLock);
             const bool canceled = !clear && IsCliProcCanceled(proc);
-            if (clear && proc->ActiveJobObj == (void*)hJob)
-                proc->ActiveJobObj = nullptr;
-            else if (!clear && !canceled)
+            if (clear)
+            {
+                if (proc->ActiveJobObj == (void*)hJob) proc->ActiveJobObj = nullptr;
+                if (proc->ActiveProcHandle == (void*)hProcess) proc->ActiveProcHandle = nullptr;
+            }
+            else if (!canceled)
+            {
                 proc->ActiveJobObj = (void*)hJob;
+                proc->ActiveProcHandle = (void*)hProcess;
+            }
             SLockRelease(&proc->ProcLock);
             return canceled;
         }
@@ -74,20 +83,64 @@ namespace Trade::Bridge::Detail
             return (a != INVALID_FILE_ATTRIBUTES) && ((a & FILE_ATTRIBUTE_DIRECTORY) == 0);
         }
 
+        void TryProbeNpmrcPrefix(SArena* arena, wchar_t* outDir, u32 outCap)
+        {
+            outDir[0] = L'\0';
+            wchar_t npmrcPath[512] = {};
+            const DWORD n = ::ExpandEnvironmentStringsW(L"%USERPROFILE%\\.npmrc", npmrcPath, 512);
+            if (n == 0 || n >= 512 || !IsRegularFileW(npmrcPath)) return;
+
+            u8* raw = nullptr;
+            u64 rawSize = 0;
+            if (!FileSystem::ReadEntireFile((const SChar*)npmrcPath, arena, &raw, &rawSize, 32768) || !raw || rawSize == 0) return;
+
+            const char* text = (const char*)raw;
+            const u32 len = (u32)rawSize;
+            for (u32 i = 0; i < len;)
+            {
+                const char* nl = (const char*)memchr(text + i, '\n', len - i);
+                u32 ls = i, le = nl ? (u32)(nl - text) : len;
+                i = nl ? le + 1 : len;
+                while (ls < le && (u8)text[ls] <= ' ')
+                    ls++;
+                if (le - ls < 7 || text[ls] == '#' || text[ls] == ';') continue;
+                if (memcmp(text + ls, "prefix", 6) != 0) continue;
+                u32 p = ls + 6;
+                while (p < le && (text[p] == ' ' || text[p] == '\t'))
+                    p++;
+                if (p >= le || text[p] != '=') continue;
+                p++;
+                while (p < le && (text[p] == ' ' || text[p] == '\t' || text[p] == '"'))
+                    p++;
+                while (le > p && ((u8)text[le - 1] <= ' ' || text[le - 1] == '"'))
+                    le--;
+                if (le <= p) continue;
+                wchar_t rawPrefix[512] = {};
+                const int wLen = ::MultiByteToWideChar(CP_UTF8, 0, text + p, (int)(le - p), rawPrefix, 511);
+                if (wLen > 0)
+                {
+                    rawPrefix[wLen] = L'\0';
+                    const DWORD expLen = ::ExpandEnvironmentStringsW(rawPrefix, outDir, outCap);
+                    if (expLen == 0 || expLen >= outCap) outDir[0] = L'\0';
+                }
+                return;
+            }
+        }
+
         // Dynamic executable discovery: explicit PATH environment variable first (never searching untrusted CWD),
-        // then common Windows npm/pnpm/yarn/volta/scoop/bun/fnm/nvm/node installation directories.
+        // then standard Windows %APPDATA%\npm, %LOCALAPPDATA%\pnpm, custom .npmrc prefix, and node version managers.
         bool ResolveOkxExecutable(SChar* outPath, u32 cap, bool* outIsBatch)
         {
             static const wchar_t* const kNames[] = {L"okx.exe", L"okx.cmd", L"okx.bat"};
             static const bool kBatch[] = {false, true, true};
             static const wchar_t kFallbackDirs[] =
-                L"%APPDATA%\\npm;%LOCALAPPDATA%\\pnpm;%LOCALAPPDATA%\\Yarn\\bin;%USERPROFILE%\\.volta\\bin;"
-                L"%USERPROFILE%\\scoop\\shims;%USERPROFILE%\\.bun\\bin;%APPDATA%\\fnm\\aliases\\default;"
-                L"%USERPROFILE%\\.fnm\\aliases\\default;%NVM_SYMLINK%;%LOCALAPPDATA%\\okx;%USERPROFILE%\\.okx\\bin;"
-                L"%ProgramFiles%\\nodejs;D:\\node.js\\node_global";
+                L"%APPDATA%\\npm;%LOCALAPPDATA%\\pnpm;%PNPM_HOME%;%NPM_CONFIG_PREFIX%;%LOCALAPPDATA%\\Yarn\\bin;"
+                L"%USERPROFILE%\\.volta\\bin;%USERPROFILE%\\scoop\\shims;%USERPROFILE%\\.bun\\bin;"
+                L"%APPDATA%\\fnm\\aliases\\default;%USERPROFILE%\\.fnm\\aliases\\default;%NVM_SYMLINK%;"
+                L"%LOCALAPPDATA%\\okx;%USERPROFILE%\\.okx\\bin;%ProgramFiles%\\nodejs";
 
             SArenaTemp scratch = SArena_BeginScratch();
-            const wchar_t* searchPaths[2] = {};
+            const wchar_t* searchPaths[3] = {};
             u32 pathCount = 0;
 
             const DWORD envNeed = ::GetEnvironmentVariableW(L"PATH", nullptr, 0);
@@ -108,6 +161,10 @@ namespace Trade::Bridge::Detail
             {
                 searchPaths[pathCount++] = expanded;
             }
+
+            wchar_t* npmrcPrefix = SArena_PushArrayRaw<wchar_t>(scratch.Arena, 512);
+            TryProbeNpmrcPrefix(scratch.Arena, npmrcPrefix, 512);
+            if (npmrcPrefix[0]) searchPaths[pathCount++] = npmrcPrefix;
 
             for (u32 s = 0; s < pathCount; s++)
             {
@@ -267,18 +324,26 @@ namespace Trade::Bridge::Detail
         bool DrainPipeNonBlocking(HANDLE pipe, char* buf, u32 cap, u32* ioLen, bool* ioEof)
         {
             bool readAny = false;
-            for (DWORD avail = 0, got = 0; !*ioEof;)
+            for (u32 chunk = 0; !*ioEof && chunk < 16; chunk++)
             {
-                if (!::PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr)) break;
+                DWORD avail = 0, got = 0;
+                if (!::PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr))
+                {
+                    *ioEof = true;
+                    break;
+                }
                 if (!avail) return readAny;
                 char discard[1024];
                 const bool space = (*ioLen < cap);
                 const DWORD room = space ? (DWORD)(cap - *ioLen) : (DWORD)sizeof(discard);
-                if (!::ReadFile(pipe, space ? (buf + *ioLen) : discard, avail < room ? avail : room, &got, nullptr) || !got) break;
+                if (!::ReadFile(pipe, space ? (buf + *ioLen) : discard, avail < room ? avail : room, &got, nullptr) || !got)
+                {
+                    *ioEof = true;
+                    break;
+                }
                 if (space) *ioLen += (u32)got;
                 readAny = true;
             }
-            *ioEof = true;
             return readAny;
         }
     } // namespace
@@ -360,8 +425,20 @@ namespace Trade::Bridge::Detail
         u32 outLen = 0, errLen = 0;
         if (launched)
         {
-            if (hJob) ::AssignProcessToJobObject(hJob, pi.hProcess);
-            canceled = RegisterOrClearJob(proc, hJob, false);
+            bool jobAssigned = false;
+            if (hJob)
+            {
+                if (::AssignProcessToJobObject(hJob, pi.hProcess) != 0)
+                {
+                    jobAssigned = true;
+                }
+                else
+                {
+                    ::CloseHandle(hJob);
+                    hJob = nullptr;
+                }
+            }
+            canceled = RegisterOrClearProc(proc, hJob, pi.hProcess, false);
             outBuf = SArena_PushArrayRaw<char>(arena, maxOut + 1);
             errBuf = SArena_PushArrayRaw<char>(arena, maxErr + 1);
             if (!canceled)
@@ -376,8 +453,10 @@ namespace Trade::Bridge::Detail
                 {
                     const bool gOut = DrainPipeNonBlocking(outR, outBuf, maxOut, &outLen, &outEof);
                     const bool gErr = DrainPipeNonBlocking(errR, errBuf, maxErr, &errLen, &errEof);
-                    if (gOut || gErr) continue;
                     if (outEof && errEof) break;
+                    timedOut = (::GetTickCount64() - t0 >= (ULONGLONG)timeoutMs);
+                    if (timedOut) break;
+                    if (gOut || gErr) continue;
                     if (!procExited && ::WaitForSingleObject(pi.hProcess, 15u) == WAIT_OBJECT_0)
                     {
                         procExited = true;
@@ -391,11 +470,17 @@ namespace Trade::Bridge::Detail
                 }
                 canceled = IsCliProcCanceled(proc);
             }
-            if (canceled || timedOut) (void)(hJob ? ::TerminateJobObject(hJob, 1) : ::TerminateProcess(pi.hProcess, 1));
+            if (canceled || timedOut)
+            {
+                if (jobAssigned && hJob)
+                    (void)::TerminateJobObject(hJob, 1);
+                else
+                    (void)::TerminateProcess(pi.hProcess, 1);
+            }
             if (pi.hThread) ::CloseHandle(pi.hThread);
             if (!procExited) ::WaitForSingleObject(pi.hProcess, (canceled || timedOut) ? 50u : 2000u);
             ::GetExitCodeProcess(pi.hProcess, &exitCode);
-            RegisterOrClearJob(proc, hJob, true);
+            RegisterOrClearProc(proc, hJob, pi.hProcess, true);
             ::CloseHandle(pi.hProcess);
         }
         if (hJob) ::CloseHandle(hJob);
