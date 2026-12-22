@@ -81,19 +81,22 @@ $ErrorActionPreference = 'Continue'
 & $loopuiExe stop 2>&1 | Out-Null
 $ErrorActionPreference = 'Stop'
 
-Write-Host "[2/5] Building standalone Release binary (LOOPUI_RELEASE_HARNESS=OFF)..."
+Write-Host "[2/5] Building standalone Release binary (AutomationMode::Off under NDEBUG)..."
 & $loopuiExe build --config Release
 if ($LASTEXITCODE -ne 0) {
     throw "Release build failed with exit code $LASTEXITCODE"
 }
 
-$relNinja = Get-ChildItem -Path (Join-Path $repoRoot 'build') -Recurse -Filter 'build-Release.ninja' -ErrorAction SilentlyContinue | Select-Object -First 1
+$relNinja = Get-ChildItem -Path (Join-Path $repoRoot 'build') -Recurse -Filter 'impl-Release.ninja' -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $relNinja) {
-    throw "build-Release.ninja not found under build/"
+    $relNinja = Get-ChildItem -Path (Join-Path $repoRoot 'build') -Recurse -Filter 'build-Release.ninja' -ErrorAction SilentlyContinue | Select-Object -First 1
 }
-$hasHarness = Select-String -Path $relNinja.FullName -Pattern 'LoopUIAutomation\.lib' -SimpleMatch
-if ($null -ne $hasHarness) {
-    throw "Security/Packaging violation: LoopUIAutomation.lib is linked in $($relNinja.FullName)!"
+if (-not $relNinja) {
+    throw "Release ninja manifest not found under build/"
+}
+$hasNdebug = Select-String -Path $relNinja.FullName -Pattern 'NDEBUG' -SimpleMatch
+if ($null -eq $hasNdebug) {
+    throw "Security/Packaging violation: NDEBUG not enabled in $($relNinja.FullName) (automation would remain enabled)!"
 }
 
 $exeItem = Get-ChildItem -Path (Join-Path $repoRoot 'build') -Recurse -Filter 'EndfieldTradeHUD.exe' |

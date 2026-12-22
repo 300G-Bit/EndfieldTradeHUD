@@ -151,7 +151,7 @@ namespace Endfield
             d.FontSize = 13;
             d.FontFamily = Font::SystemUI;
             d.MonoFontFamily = Font::FamilyOf(S("Consolas"));
-            d.Radii = {0, 0, 0};
+            d.Radii = {0, 0};
             d.FollowsAccent = false;
 
             using CT = UI::Theme::ColorToken;
@@ -214,7 +214,7 @@ namespace Endfield
             d.FontSize = 13;
             d.FontFamily = Font::SystemUI;
             d.MonoFontFamily = Font::FamilyOf(S("Consolas"));
-            d.Radii = {0, 0, 0};
+            d.Radii = {0, 0};
             d.FollowsAccent = false;
 
             using CT = UI::Theme::ColorToken;
@@ -304,7 +304,7 @@ namespace Endfield
         }
 
         UI::Settings::SetRoundedCornersEnabled(false);
-        UI::Settings::SetFrostedLayersEnabled(false);
+        UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Solid);
     }
 
     void SetLanguageTypography(bool useChinese)
@@ -341,7 +341,7 @@ namespace Endfield
 
     const SChar* UiFontFamilyName()
     {
-        return g_uiFont.Name();
+        return Font::GetName(g_uiFont);
     }
 
     Font::Family UiFontFamily()

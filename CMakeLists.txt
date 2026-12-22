@@ -5,7 +5,6 @@ project(EndfieldTradeHUD VERSION 0.1.0 LANGUAGES CXX)
 find_package(LoopUI REQUIRED)
 
 loopui_add_app(EndfieldTradeHUD
-    HARNESS
     TESTS
     SOURCES
         # App orchestrator

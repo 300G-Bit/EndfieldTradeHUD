@@ -142,11 +142,11 @@ namespace Trade::Panels
                 const bool dark = Endfield::IsDark();
                 if (BuildToolbarPill(S("btn_set_theme_dark"), I18n::SettingsThemeDark(lang), dark, false, 28, 12, 11))
                 {
-                    UI::Settings::SetThemeMode(UI::Settings::ThemeMode::Dark);
+                    UI::Settings::SetTheme(UI::Theme::Dark);
                 }
                 if (BuildToolbarPill(S("btn_set_theme_light"), I18n::SettingsThemeLight(lang), !dark, false, 28, 12, 11))
                 {
-                    UI::Settings::SetThemeMode(UI::Settings::ThemeMode::Light);
+                    UI::Settings::SetTheme(UI::Theme::Light);
                 }
             }
             SettingsDetail::EndSettingRowCard();

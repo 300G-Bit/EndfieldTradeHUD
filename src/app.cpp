@@ -17,13 +17,16 @@ namespace App
     void Configure(Host::Config& config)
     {
         config.AppName = S("EndfieldTradeHUD");
-        config.Themes.DarkOverride = &Endfield::DarkThemeDefinition();
-        config.Themes.LightOverride = &Endfield::LightThemeDefinition();
+#if !defined(NDEBUG)
+        config.Automation = Host::AutomationMode::Launch;
+#endif
     }
 
     void Initialize(SArena* permanentArena, SArena* frameArena, const SChar* appDataDirectory)
     {
         (void)frameArena;
+        UI::Theme::Set(UI::Theme::Dark, Endfield::DarkThemeDefinition(), false);
+        UI::Theme::Set(UI::Theme::Light, Endfield::LightThemeDefinition(), false);
         SChar exeDir[FileSystem::MaxPathLength] = {};
         Trade::Bridge::GetExecutableDirectory(exeDir, FileSystem::MaxPathLength);
         Endfield::RegisterFonts(permanentArena, exeDir);

@@ -81,7 +81,7 @@ namespace Trade::Panels
                                                                             .SuppressInteractionOverlays()
                                                                             .RenderBackground(Endfield::RenderConfirmBandBg));
             bandId = bandEl.ID;
-            UI::PushFocusScope(bandId, true);
+            UI::PushFocusScope(bandId, {.HoldsCancel = true});
             {
                 UI::BeginContainer(S("cb_text"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(4));
                 {

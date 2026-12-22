@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Native Window Placement Persistence (`src/services/window_placement_win32.cpp`, `src/engine/paper_storage.cpp`)**: Automatically persists and restores desktop window position (`x`, `y`), dimensions (`width`, `height`), and maximized state (`maximized` + normal restore bounds) across launches, with multi-monitor / unplugged-display clamping and custom `AppBar` reachability guards at 0% idle CPU.
 
+### Changed
+- **LoopUI v0.8.0 SDK & Automation Migration (`CMakeLists.txt`, `src/app.cpp`, `src/ui/theme/`, `src/ui/panels/`, `scripts/package_release.ps1`)**: Migrated from LoopUI `v0.7.0` to formal `v0.8.0` (automation protocol v3), replacing CMake `HARNESS` with runtime `config.Automation = Host::AutomationMode::Launch` under `#if !defined(NDEBUG)` (`AutomationMode::Off` in Release), moving Dark/Light theme registration to `UI::Theme::Set` in `App::Initialize`, switching to `UI::Settings::SetTheme`, `UI::Settings::SetSurfaceMaterial`, `Radii = {0, 0}`, `Font::GetName`, and `UI::PushFocusScope` options.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

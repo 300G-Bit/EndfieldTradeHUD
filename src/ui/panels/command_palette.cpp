@@ -229,7 +229,7 @@ namespace Trade::Panels
             switch (action)
             {
             case CmdActionId::ToggleTheme:
-                UI::Settings::SetThemeMode(Endfield::IsDark() ? UI::Settings::ThemeMode::Light : UI::Settings::ThemeMode::Dark);
+                UI::Settings::SetTheme(Endfield::IsDark() ? UI::Theme::Light : UI::Theme::Dark);
                 break;
             case CmdActionId::ToggleLang:
             {
@@ -445,7 +445,7 @@ namespace Trade::Panels
                                                                               .SuppressInteractionOverlays()
                                                                               .RenderBackground(Endfield::RenderDarkChamferPanel));
             state->CmdPaletteScopeId = boxEl.ID;
-            UI::PushFocusScope(boxEl.ID, true);
+            UI::PushFocusScope(boxEl.ID, {.HoldsCancel = true});
             {
                 if (state->CmdPaletteQueryRev == UINT64_MAX) UI::TextInput::RequestFocus(state->CmdPaletteInput, true);
 

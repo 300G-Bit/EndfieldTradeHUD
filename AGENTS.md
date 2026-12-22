@@ -79,7 +79,7 @@ Aligned with LoopUI's Data-Oriented / Orthodox C++20 style (`loopui/docs/archite
   - Do **not** call `UI::RequestNextFrame(...)` inside `EventQueue::Call` handlers or `App::Begin()` when those callbacks already woke the current frame (that queues a redundant back-to-back frame).
   - Smooth damped animations must have sensible pixel-scale convergence epsilons so rendering settles cleanly to 0% idle CPU.
 - **Endfield Theme & GPU Discipline**:
-  - Keep `Radii = { 0, 0, 0 }`, opaque `SurfaceControl`, `Elevation::Control = {}`, and `BorderHighlight = Color(0, 0, 0, 0)` so controls avoid unnecessary `LoopUIDrawFlagShadowCutout` passes and extra translucent border batches.
+  - Keep `Radii = { 0, 0 }`, opaque `SurfaceControl`, `Elevation::Control = {}`, and `BorderHighlight = Color(0, 0, 0, 0)` so controls avoid unnecessary `LoopUIDrawFlagShadowCutout` passes and extra translucent border batches.
   - Maintain `Hover` and `Pressed` alpha `< 255` (LoopUI theme contract).
 
 ---
@@ -112,9 +112,9 @@ loopui click btn_set_theme_light --wait
 loopui click btn_open_settings --wait
 loopui query --diagnostics                 #    Must return []
 loopui stop                                # 4. Always stop when done
-loopui build --config Release              # 5. Build clean Release (no harness, LOOPUI_RELEASE_HARNESS=OFF)
+loopui build --config Release              # 5. Build clean Release (AutomationMode::Off under NDEBUG)
 ```
 
 - Never run `loopui view` from an automated agent (it opens a blocking window).
-- If profiling Release frame metrics with `loopui build --config Release --release-harness`, always rebuild clean `loopui build --config Release` afterwards so the shipped executable has no harness linked in.
+- Automation is runtime opt-in (`config.Automation = Host::AutomationMode::Launch` guarded by `#if !defined(NDEBUG)` in `src/app.cpp`), so Release binaries ship with `AutomationMode::Off`.
 - Query LoopUI API documentation directly with `loopui docs <topic|symbol> --raw`.
