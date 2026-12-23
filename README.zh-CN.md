@@ -8,8 +8,8 @@
 
 前往 [GitHub Releases](https://github.com/300G-Bit/EndfieldTradeHUD/releases) 按需下载任一零配置单文件版本（Windows 10/11 `x64` + `Direct3D 11`，内置完整中英文字体，无需安装，双击即用）：
 
-1. **`EndfieldTradeHUD-v0.1.0-windows-x64.exe`** — 纯原生单文件版（依赖系统常见预装的 [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)；另提供附带说明文档与许可证的 `EndfieldTradeHUD-v0.1.0-windows-x64.zip`）。
-2. **`EndfieldTradeHUD-v0.1.0-windows-x64-standalone.exe`** — 免运行库独立单文件版（内置 MSVC `x64` 运行库并自动解包缓存至 `%LOCALAPPDATA%\EndfieldTradeHUD\runtime\`，全新裸机 Windows 亦可直接双击运行）。
+1. **`EndfieldTradeHUD-v0.2.0-windows-x64.exe`** — 纯原生单文件版（依赖系统常见预装的 [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)；另提供附带说明文档与许可证的 `EndfieldTradeHUD-v0.2.0-windows-x64.zip`）。
+2. **`EndfieldTradeHUD-v0.2.0-windows-x64-standalone.exe`** — 免运行库独立单文件版（内置 MSVC `x64` 运行库并自动解包缓存至 `%LOCALAPPDATA%\EndfieldTradeHUD\runtime\`，全新裸机 Windows 亦可直接双击运行）。
 
 ## 核心特性
 

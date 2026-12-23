@@ -1,8 +1,8 @@
 #include <winver.h>
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 #ifdef _DEBUG
 FILEFLAGS VS_FF_DEBUG
@@ -19,12 +19,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "300G-Bit"
             VALUE "FileDescription", "EndfieldTradeHUD - OKX Paper Trading Terminal (SIM-ONLY)"
-            VALUE "FileVersion", "0.1.0.0"
+            VALUE "FileVersion", "0.2.0.0"
             VALUE "InternalName", "EndfieldTradeHUD"
             VALUE "LegalCopyright", "Copyright (c) 2026 300G-Bit. MIT License (Paper-Trading Simulation Only)."
             VALUE "OriginalFilename", "EndfieldTradeHUD.exe"
             VALUE "ProductName", "EndfieldTradeHUD"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "ProductVersion", "0.2.0"
         END
     END
     BLOCK "VarFileInfo"

@@ -497,7 +497,7 @@ click close_pos_0 --wait
 click btn_open_settings --wait
 wait settings_page
 assert btn_set_tab_watchlist missing
-assert --id settings_ver_tag .text == "版本 v0.1.0 · 本地模拟只读"
+assert --id settings_ver_tag .text == "版本 v0.2.0 · 本地模拟只读"
 click btn_set_tab_live --wait
 click btn_auth_oauth --wait
 click btn_oauth_login --wait
@@ -529,10 +529,10 @@ click btn_set_tab_general --wait
 click chk_show_right_rail --wait
 click btn_set_lang_en --wait
 assert --id brand .text == "ENDFIELD // TRADE HUD"
-assert --id settings_ver_tag .text == "VER v0.1.0 · SIM-ONLY"
+assert --id settings_ver_tag .text == "VER v0.2.0 · SIM-ONLY"
 click btn_set_lang_zh --wait
 assert --id brand .text == "终末地 // 交易终端"
-assert --id settings_ver_tag .text == "版本 v0.1.0 · 本地模拟只读"
+assert --id settings_ver_tag .text == "版本 v0.2.0 · 本地模拟只读"
 click btn_set_theme_light --wait
 click btn_set_theme_dark --wait
 

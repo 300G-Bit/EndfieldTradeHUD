@@ -7,7 +7,7 @@
 
 namespace Trade::Panels
 {
-    inline constexpr const SChar* AppVersionTag = S("v0.1.0");
+    inline constexpr const SChar* AppVersionTag = S("v0.2.0");
 
     struct SatelliteWindowState
     {

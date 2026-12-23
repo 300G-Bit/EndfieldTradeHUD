@@ -8,8 +8,8 @@ A native Windows C++20 (`Direct3D 11` + `DirectWrite`, built on [**LoopUI**](htt
 
 Download one of the zero-config single-file Windows (`x64`, Direct3D 11) releases from [GitHub Releases](https://github.com/300G-Bit/EndfieldTradeHUD/releases) and double-click to run (all fonts embedded, no installation required):
 
-1. **`EndfieldTradeHUD-v0.1.0-windows-x64.exe`** — Pure native single-file `.exe` (requires [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), pre-installed on most Windows 10/11 PCs; also available in `EndfieldTradeHUD-v0.1.0-windows-x64.zip` with documentation & licenses).
-2. **`EndfieldTradeHUD-v0.1.0-windows-x64-standalone.exe`** — Self-contained bare-Windows single-file `.exe` (bundles the MSVC `x64` CRT runtime into `%LOCALAPPDATA%\EndfieldTradeHUD\runtime\`, zero VC++ Redistributable prerequisite).
+1. **`EndfieldTradeHUD-v0.2.0-windows-x64.exe`** — Pure native single-file `.exe` (requires [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), pre-installed on most Windows 10/11 PCs; also available in `EndfieldTradeHUD-v0.2.0-windows-x64.zip` with documentation & licenses).
+2. **`EndfieldTradeHUD-v0.2.0-windows-x64-standalone.exe`** — Self-contained bare-Windows single-file `.exe` (bundles the MSVC `x64` CRT runtime into `%LOCALAPPDATA%\EndfieldTradeHUD\runtime\`, zero VC++ Redistributable prerequisite).
 
 ## Key Features
 
