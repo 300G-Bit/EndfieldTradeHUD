@@ -7,7 +7,7 @@ namespace Trade
     inline constexpr u32 MaxInstruments = 64;
     inline constexpr u32 MaxCandles = 2048;
     inline constexpr u32 MaxCatalogItems = 2048;
-    inline constexpr u32 MaxBookLevels = 12;
+    inline constexpr u32 MaxBookLevels = 50;
     inline constexpr u32 MaxPositions = 24;
     inline constexpr u32 MaxOrders = 128;
     inline constexpr u32 MaxFills = 128;
@@ -16,6 +16,9 @@ namespace Trade
     inline constexpr u32 MaxEquitySamples = 96;
     inline constexpr u32 MaxRecentTrades = 48;
     inline constexpr u32 MaxAnalyticsSymbols = 16;
+    inline constexpr u32 MaxSubIndicators = 10;
+    inline constexpr u32 DefaultSubIndicatorMask = (1u << 0) | (1u << 1);
+    inline constexpr u32 AllSubIndicatorsMask = (1u << MaxSubIndicators) - 1u;
 
     inline constexpr i64 kDisplayUtcOffsetSec = 8LL * 3600LL;
     inline constexpr i64 kDisplayUtcOffsetMs = kDisplayUtcOffsetSec * 1000LL;
@@ -123,6 +126,21 @@ namespace Trade
         Tr = 3,     // tr.okx.com
     };
 
+    enum class SubIndicatorId : u8
+    {
+        Vol = 0,  // Volume + MA5/MA20
+        Macd = 1, // MACD(12,26,9)
+        Rsi = 2,  // RSI(6,14,24)
+        Kdj = 3,  // KDJ(9,3,3)
+        Atr = 4,  // ATR(14)
+        Obv = 5,  // OBV + MA20
+        Cci = 6,  // CCI(20)
+        Wr = 7,   // Williams %R(14)
+        Cvd = 8,  // Cumulative Volume Delta + MA14
+        Roc = 9,  // Rate of Change ROC(12)
+        Count = 10
+    };
+
     struct InstrumentSpec
     {
         SChar InstId[32];
@@ -149,6 +167,10 @@ namespace Trade
         u64 NextFundingTimeMs;
         f64 OpenInterestBase;
         f64 OpenInterestUsd;
+        i8 LastTickDir;   // +1 = uptick / buy sweep, -1 = downtick / sell sweep, 0 = neutral
+        f32 MomentumBps;  // Short-horizon (~1.8s EWMA) signed price velocity in basis points
+        f32 TradeRateTps; // Short-horizon (~1.8s EWMA) trade arrival rate (trades/sec)
+        f32 AggrBuyRatio; // Short-horizon [0..1] aggressive buy volume share (default 0.5f)
         bool IsFavorite;
         bool InWatchlist;
     };
@@ -407,28 +429,99 @@ namespace Trade
 
     struct UiPreferences
     {
-        bool ShowRightOrderRail;   // Default false: right order panel hidden, chart-direct order entry active
-        bool UseConfirmBand;       // Default true: show confirmation bar before executing side-ticket order
-        bool UseChartOrderConfirm; // Default false: show confirmation bar before executing chart quick order
-        bool ShowExtremes;         // Default true: annotate visible K-line high/low prices
-        bool ShowPositionLines;    // Default true: draw active entry, open limit & TP/SL lines on chart
-        bool ShowCrosshair;        // Default true: show cursor crosshair & hover OHLC card
-        bool ShowFillMarkers;      // Default true: draw historical simulated fill markers on chart candles
-        bool ShowEma;              // Default true: EMA 9/21/55 main-chart overlay
-        bool ShowMa;               // Default false: MA 20/60/120 main-chart overlay
-        bool ShowBoll;             // Default false: Bollinger Bands main-chart overlay
-        bool ShowVwap;             // Default false: cumulative VWAP main-chart overlay
-        bool ShowSar;              // Default false: Parabolic SAR main-chart overlay
-        bool ShowSubVol;           // Default true: Volume sub-pane
-        bool ShowSubMacd;          // Default true: MACD sub-pane
-        bool ShowSubRsi;           // Default false: RSI14 sub-pane
-        bool ShowSubKdj;           // Default false: KDJ sub-pane
-        bool ShowSubAtr;           // Default false: ATR14 sub-pane
-        u8 PrimaryChartMode;       // Default 0: 0=Candle..5=Baseline
-        f64 SimInitialUsdt;        // Default 100000.0; user-configurable arbitrary simulation capital
-        OkxAuthMode AuthMode;      // ApiKey (non-expiring read-only) or CliOAuth
-        OkxSite Site;              // OKX regional endpoint (global / eea / us / tr)
+        bool ShowRightOrderRail;    // Default false: right order panel hidden, chart-direct order entry active
+        bool UseConfirmBand;        // Default true: show confirmation bar before executing side-ticket order
+        bool UseChartOrderConfirm;  // Default false: show confirmation bar before executing chart quick order
+        bool ShowExtremes;          // Default true: annotate visible K-line high/low prices
+        bool ShowPositionLines;     // Default true: draw active entry, open limit & TP/SL lines on chart
+        bool ShowCrosshair;         // Default true: show cursor crosshair & hover OHLC card
+        bool ShowFillMarkers;       // Default true: draw historical simulated fill markers on chart candles
+        bool ShowEma;               // Default true: EMA 9/21/55 main-chart overlay
+        bool ShowMa;                // Default false: MA 20/60/120 main-chart overlay
+        bool ShowBoll;              // Default false: Bollinger Bands main-chart overlay
+        bool ShowVwap;              // Default false: cumulative VWAP main-chart overlay
+        bool ShowSar;               // Default false: Parabolic SAR main-chart overlay
+        bool ShowSubVol;            // Default true: Volume sub-pane (synced with bit 0)
+        bool ShowSubMacd;           // Default true: MACD sub-pane (synced with bit 1)
+        bool ShowSubRsi;            // Default false: RSI sub-pane (synced with bit 2)
+        bool ShowSubKdj;            // Default false: KDJ sub-pane (synced with bit 3)
+        bool ShowSubAtr;            // Default false: ATR sub-pane (synced with bit 4)
+        bool LightChartPaperWell;   // Default false: #0B0D0C recessed oscilloscope well in Light mode; true = #E2E1E2 mineral paper
+        bool MagneticWindowSnap;    // Default true: magnetic 0px-gap edge snapping & glued follow for detached indicator windows
+        u8 PrimaryChartMode;        // Default 1 (HollowCandle): 0=Candle..5=Baseline
+        u32 SubIndicatorActiveMask; // Bits 0..9 active sub-chart indicators (default VOL | MACD)
+        u32 DetachedIndicatorMask;  // Bits 0..9 active indicators detached into native OS windows
+        f32 SubPaneWeights[MaxSubIndicators]; // Relative sub-pane height weights [0.35f..3.0f]
+        f32 ChartDeckRatio;                   // Vertical fraction [0.42f..0.80f] allocated to Top Full-Width Chart Stage (default 0.60f)
+        f64 SimInitialUsdt;                   // Default 100000.0; user-configurable arbitrary simulation capital
+        OkxAuthMode AuthMode;                 // ApiKey (non-expiring read-only) or CliOAuth
+        OkxSite Site;                         // OKX regional endpoint (global / eea / us / tr)
         WindowPlacementState Window;
+        WindowPlacementState IndicatorWindows[MaxSubIndicators];
+
+        u32 LegacyLow5SubMask() const noexcept
+        {
+            return (ShowSubVol ? (1u << 0) : 0u) | (ShowSubMacd ? (1u << 1) : 0u) | (ShowSubRsi ? (1u << 2) : 0u) |
+                   (ShowSubKdj ? (1u << 3) : 0u) | (ShowSubAtr ? (1u << 4) : 0u);
+        }
+
+        void SyncLegacySubBoolsFromMask() noexcept
+        {
+            SubIndicatorActiveMask &= AllSubIndicatorsMask;
+            DetachedIndicatorMask &= SubIndicatorActiveMask;
+            ShowSubVol = (SubIndicatorActiveMask & (1u << 0)) != 0;
+            ShowSubMacd = (SubIndicatorActiveMask & (1u << 1)) != 0;
+            ShowSubRsi = (SubIndicatorActiveMask & (1u << 2)) != 0;
+            ShowSubKdj = (SubIndicatorActiveMask & (1u << 3)) != 0;
+            ShowSubAtr = (SubIndicatorActiveMask & (1u << 4)) != 0;
+        }
+
+        void SyncSubMaskFromLegacyBools() noexcept
+        {
+            SubIndicatorActiveMask = ((SubIndicatorActiveMask & ~0x1Fu) | LegacyLow5SubMask()) & AllSubIndicatorsMask;
+            DetachedIndicatorMask &= SubIndicatorActiveMask;
+        }
+
+        bool IsSubActive(u32 idx) const noexcept { return idx < MaxSubIndicators && ((SubIndicatorActiveMask & (1u << idx)) != 0); }
+        bool IsSubActive(SubIndicatorId id) const noexcept { return IsSubActive((u32)id); }
+
+        void SetSubActive(u32 idx, bool on) noexcept
+        {
+            if (idx >= MaxSubIndicators) return;
+            if (on)
+            {
+                SubIndicatorActiveMask |= (1u << idx);
+            }
+            else
+            {
+                SubIndicatorActiveMask &= ~(1u << idx);
+                DetachedIndicatorMask &= ~(1u << idx);
+            }
+            SyncLegacySubBoolsFromMask();
+        }
+        void SetSubActive(SubIndicatorId id, bool on) noexcept { SetSubActive((u32)id, on); }
+
+        bool IsSubDetached(u32 idx) const noexcept
+        {
+            return idx < MaxSubIndicators && ((SubIndicatorActiveMask & (1u << idx)) != 0) && ((DetachedIndicatorMask & (1u << idx)) != 0);
+        }
+        bool IsSubDetached(SubIndicatorId id) const noexcept { return IsSubDetached((u32)id); }
+
+        void SetSubDetached(u32 idx, bool det) noexcept
+        {
+            if (idx >= MaxSubIndicators) return;
+            if (det)
+            {
+                SubIndicatorActiveMask |= (1u << idx);
+                DetachedIndicatorMask |= (1u << idx);
+                SyncLegacySubBoolsFromMask();
+            }
+            else
+            {
+                DetachedIndicatorMask &= ~(1u << idx);
+            }
+        }
+        void SetSubDetached(SubIndicatorId id, bool det) noexcept { SetSubDetached((u32)id, det); }
     };
 
     using UserPrefs = UiPreferences;

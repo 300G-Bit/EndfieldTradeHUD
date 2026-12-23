@@ -1,18 +1,21 @@
 #include "loopui/loopui.h"
 #include "core/i18n.h"
 #include "engine/paper_engine.h"
+#include "services/indicator_satellite.h"
 #include "services/okx/okx_bridge.h"
 #include "services/window_placement.h"
 #include "ui/theme/endfield_theme.h"
 #include "ui/chart/chart_canvas.h"
 #include "ui/panels/ui_state.h"
+#include <cstring>
 
 namespace App
 {
     namespace
     {
         Trade::Panels::AppState* g = nullptr;
-    }
+        Trade::Panels::SatelliteWindowState* g_sat = nullptr;
+    } // namespace
 
     void Configure(Host::Config& config)
     {
@@ -20,6 +23,7 @@ namespace App
 #if !defined(NDEBUG)
         config.Automation = Host::AutomationMode::Launch;
 #endif
+        Trade::Satellite::ConfigureIfSatellite(config);
     }
 
     void Initialize(SArena* permanentArena, SArena* frameArena, const SChar* appDataDirectory)
@@ -31,9 +35,23 @@ namespace App
         Trade::Bridge::GetExecutableDirectory(exeDir, FileSystem::MaxPathLength);
         Endfield::RegisterFonts(permanentArena, exeDir);
 
+        if (Trade::Satellite::IsSatelliteProcess())
+        {
+            g_sat = SArena_Push<Trade::Panels::SatelliteWindowState>(permanentArena);
+            memset(g_sat, 0, sizeof(*g_sat));
+            Trade::Charts::InitViewState(&g_sat->ChartView);
+            g_sat->ChartView.ShowCrosshair = true;
+            Trade::Satellite::InitializeClient(permanentArena, &g_sat->Placement);
+            Trade::WindowPlacement::ApplySaved(g_sat->Placement, 360, 160);
+            return;
+        }
+
         g = SArena_Push<Trade::Panels::AppState>(permanentArena);
+        memset(g, 0, sizeof(*g));
         Trade::InitializeEngine(&g->Engine, appDataDirectory, UI::IsAutomated());
         Trade::WindowPlacement::ApplySaved(g->Engine.Prefs.Window);
+        Endfield::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
+
         Trade::Charts::InitViewState(&g->ChartView);
         g->ChartView.UseChinese = Trade::IsZh(g->Engine.Language);
         g->ChartView.ShowExtremes = g->Engine.Prefs.ShowExtremes;
@@ -45,11 +63,6 @@ namespace App
         g->ChartView.ShowBollinger = g->Engine.Prefs.ShowBoll;
         g->ChartView.ShowVwap = g->Engine.Prefs.ShowVwap;
         g->ChartView.ShowSar = g->Engine.Prefs.ShowSar;
-        g->ChartView.SubVol = g->Engine.Prefs.ShowSubVol;
-        g->ChartView.SubMacd = g->Engine.Prefs.ShowSubMacd;
-        g->ChartView.SubRsi = g->Engine.Prefs.ShowSubRsi;
-        g->ChartView.SubKdj = g->Engine.Prefs.ShowSubKdj;
-        g->ChartView.SubAtr = g->Engine.Prefs.ShowSubAtr;
         g->ChartView.RulerModeActive = false;
         if (g->Engine.Prefs.PrimaryChartMode < (u8)Trade::Charts::ChartMode::Count)
         {
@@ -59,64 +72,33 @@ namespace App
             g->ChartView.ActiveMode = savedMode;
             g->ChartView.ModeBlendT = 1.0f;
         }
+        Trade::Panels::SyncChartSubIndicatorsFromPrefs(g);
         Endfield::SetLanguageTypography(g->ChartView.UseChinese);
 
-        g->WatchFilter = 0;
-        g->WatchSortMode = 0;
-        g->CatalogFilter = 0;
-        g->WatchAddOpen = false;
-        g->CmdPaletteOpen = false;
-        g->CmdPaletteSelected = 0;
-        g->CmdPaletteQueryRev = 0;
-        g->CmdPaletteScopeId = {};
-        g->ConfirmFocusPushed = false;
-        g->ConfirmFocusScopeId = {};
-        g->SettingsOpen = false;
-        g->BlotterTab = 0;
-        g->SettingsTab = 0;
         g->SimCapitalDraft = g->Engine.Prefs.SimInitialUsdt;
         g->TicketSide = Trade::OrderSide::Buy;
         g->TicketType = Trade::OrderType::Market;
         g->TicketLeverage = 3.0;
-        g->TicketReduceOnly = false;
-        g->TicketPostOnly = false;
-        g->TicketQtyInUsdt = false;
-        g->TicketNeedsInitialPrice = false;
         g->TicketUsdtDraft = 1000.0;
         g->TicketBoundInst = UINT32_MAX;
-        g->SyncedDraftRevision = 0;
-        g->ChartPostOnly = false;
-        g->ChartDraftWasActive = false;
-        g->ChartQtyInUsdt = false;
         g->ChartUsdtDraft = 1000.0;
-        g->EditingTpSlPosId = 0;
-        g->BlotterTpDraft = 0.0;
-        g->BlotterSlDraft = 0.0;
-        g->EditingAmendOrderId = 0;
-        g->BlotterAmendPxDraft = 0.0;
         g->ActiveRangeFrac = 0.5f;
         g->ActiveStreamMode = Trade::StreamMode::OfflineSim;
-        g->LastFundingNowMs = 0;
-        g->ClockOffsetMs = 0;
-        g->ClockOffsetLatched = false;
-        g->CatalogCacheValid = false;
-        g->CmdPaletteCacheValid = false;
+        g->ScrambleInstIdx = g->Engine.SelectedInstrument;
 
         g->PriceField = UI::NumberField::MakeState();
         g->QtyField = UI::NumberField::MakeState();
         g->TpField = UI::NumberField::MakeState();
         g->SlField = UI::NumberField::MakeState();
-
         g->ChartPriceField = UI::NumberField::MakeState();
         g->ChartQtyField = UI::NumberField::MakeState();
         g->ChartTpField = UI::NumberField::MakeState();
         g->ChartSlField = UI::NumberField::MakeState();
-
         g->BlotterTpField = UI::NumberField::MakeState();
         g->BlotterSlField = UI::NumberField::MakeState();
         g->BlotterAmendPxField = UI::NumberField::MakeState();
-
         g->SimCapitalField = UI::NumberField::MakeState();
+
         g->WatchSearchInput = UI::TextInput::MakeState(128);
         g->ApiKeyInput = UI::TextInput::MakeState(128);
         g->ApiSecretInput = UI::TextInput::MakeState(128);
@@ -124,15 +106,24 @@ namespace App
         g->CmdPaletteInput = UI::TextInput::MakeState(128);
         g->CatalogListView = UI::ListView::MakeState();
         g->CmdPaletteListView = UI::ListView::MakeState();
-
         g->Toasts = UI::Toast::MakeState(8);
 
         Trade::Panels::SyncTicketToInstrument(g, g->Engine.SelectedInstrument);
         Trade::Bridge::Initialize(permanentArena, &g->Engine);
+        Trade::Satellite::InitializeMaster(permanentArena, &g->Engine);
+        Trade::Satellite::RestoreSavedDetachedWindows(&g->Engine);
+        Trade::Panels::SyncChartSubIndicatorsFromPrefs(g);
     }
 
     void Begin()
     {
+        if (Trade::Satellite::IsSatelliteProcess())
+        {
+            Trade::Panels::SyncSatelliteBeginFrame(g_sat);
+            return;
+        }
+
+        if (!g) return;
         Trade::WindowPlacement::TrackLive(&g->Engine.Prefs.Window);
         Trade::Panels::HandleGlobalChartShortcuts(g);
         Trade::Bridge::Tick(&g->Engine, UI::GetFrameTimeUs());
@@ -140,24 +131,34 @@ namespace App
         {
             Trade::Bridge::RequestMoreHistory(&g->Engine, g->Engine.SelectedInstrument);
         }
+        Trade::Panels::SyncMasterSatellitesBeginFrame(g);
         Trade::Panels::FlushEngineToast(g);
     }
 
     void Build()
     {
+        if (Trade::Satellite::IsSatelliteProcess())
+        {
+            if (!g_sat) return;
+            Endfield::SetLightChartPaperWell(g_sat->Snapshot.LightPaperWell);
+            Trade::Panels::BuildSatelliteIndicatorWindow(g_sat);
+            return;
+        }
+
+        if (!g) return;
         const bool isZh = Trade::IsZh(g->Engine.Language);
         g->ChartView.UseChinese = isZh;
         Endfield::SetLanguageTypography(isZh);
+        Endfield::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
 
         Trade::Panels::BuildTopAppBar(g);
 
-        const u16 pad = 10;
         UI::BeginContainer(S("hud_root"), UI::ElementOptions{}
                                               .Width(UI::SizeFill())
                                               .Height(UI::SizeFill())
                                               .Column()
-                                              .Gap(8)
-                                              .Padding(UI::Padding((u16)(UI::AppBar::Height() + pad), pad, pad, pad))
+                                              .Gap(0)
+                                              .Padding(UI::Padding((u16)UI::AppBar::Height(), 0, 0, 0))
                                               .Overflow(UI::Overflow::Hidden));
         {
             if (g->SettingsOpen)
@@ -169,9 +170,8 @@ namespace App
                 Trade::Panels::BuildTelemetryStrip(g);
 
                 UI::BeginContainer(S("workspace"),
-                                   UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Row().Gap(8));
+                                   UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Row().Gap(0));
                 {
-                    Trade::Panels::BuildLeftWatchlistRail(g);
                     Trade::Panels::BuildCenterStage(g);
                     if (g->Engine.Prefs.ShowRightOrderRail)
                     {
@@ -194,10 +194,20 @@ namespace App
 
     void Shutdown()
     {
-        Trade::Bridge::Shutdown();
+        if (Trade::Satellite::IsSatelliteProcess())
+        {
+            if (g_sat)
+            {
+                Trade::WindowPlacement::CaptureOnShutdown(&g_sat->Placement, 360, 160);
+                Trade::Satellite::ShutdownClient(g_sat->Placement, g_sat->RedockRequested);
+            }
+            return;
+        }
 
+        Trade::Bridge::Shutdown();
         if (!g) return;
 
+        Trade::Satellite::ShutdownMaster(&g->Engine);
         Trade::WindowPlacement::CaptureOnShutdown(&g->Engine.Prefs.Window);
         Trade::SaveEngineState(&g->Engine);
 
@@ -205,16 +215,13 @@ namespace App
         UI::NumberField::ReleaseState(g->QtyField);
         UI::NumberField::ReleaseState(g->TpField);
         UI::NumberField::ReleaseState(g->SlField);
-
         UI::NumberField::ReleaseState(g->ChartPriceField);
         UI::NumberField::ReleaseState(g->ChartQtyField);
         UI::NumberField::ReleaseState(g->ChartTpField);
         UI::NumberField::ReleaseState(g->ChartSlField);
-
         UI::NumberField::ReleaseState(g->BlotterTpField);
         UI::NumberField::ReleaseState(g->BlotterSlField);
         UI::NumberField::ReleaseState(g->BlotterAmendPxField);
-
         UI::NumberField::ReleaseState(g->SimCapitalField);
         UI::TextInput::ReleaseState(g->WatchSearchInput);
         UI::TextInput::ReleaseState(g->ApiKeyInput);
@@ -223,7 +230,6 @@ namespace App
         UI::TextInput::ReleaseState(g->CmdPaletteInput);
         UI::ListView::ReleaseState(g->CatalogListView);
         UI::ListView::ReleaseState(g->CmdPaletteListView);
-
         UI::Toast::ReleaseState(g->Toasts);
     }
 } // namespace App

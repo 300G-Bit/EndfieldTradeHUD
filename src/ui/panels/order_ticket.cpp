@@ -15,10 +15,27 @@ namespace Trade::Panels
             return BuildToolbarPill(id, label, active, true, heightPx, padX, fontSize);
         }
 
-        bool BuildTicketPctBtn(const SChar* id, const SChar* label)
+        bool BuildTicketPctBtn(const SChar* id, const SChar* label, bool hasRightSep)
         {
-            const UI::Button::Result res =
-                UI::Button::Build(id, FrameText(label), UI::Button::Options{}.Small().FlexGrow(1).Ghost().KeyboardFocusable(false));
+            UI::Button::Begin(id, UI::Button::Options{}
+                                      .FlexGrow(1)
+                                      .Height(UI::SizePixels(22))
+                                      .Border(UI::Border(0, hasRightSep ? 1 : 0, 0, 0))
+                                      .BorderColor(Endfield::RingColor())
+                                      .BackgroundColor(Endfield::SunkenBg())
+                                      .JustifyContent(UI::JustifyContent::Center)
+                                      .AlignItems(UI::AlignItems::Center)
+                                      .KeyboardFocusable(false));
+            {
+                UI::Text(S("l"), FrameText(label),
+                         UI::TextOptions{}
+                             .FontSize(10)
+                             .TabularNums(true)
+                             .FontFamily(Endfield::FontForText(label, true))
+                             .FontColor(Endfield::SecondaryText())
+                             .TextWrap(UI::TextWrap::NoWrap));
+            }
+            const UI::ElementResult res = UI::Button::End();
             if (res.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
             return res.Activated();
         }
@@ -58,416 +75,462 @@ namespace Trade::Panels
                 ResetNumberFieldState(state->SlField);
             }
 
-            UI::BeginContainer(S("ticket_panel"), UI::ElementOptions{}
-                                                      .Width(UI::SizeFill())
-                                                      .Column()
-                                                      .Gap(5)
-                                                      .Padding(UI::Padding(10))
-                                                      .PixelSnapping(false)
-                                                      .RenderBackground(Endfield::RenderDarkChamferPanel));
+            UI::BeginContainer(
+                S("ticket_panel"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(0).BackgroundColor(Endfield::PanelBg()));
             {
-                Endfield::BuildSectionHeader(S("hdr_ticket"), I18n::TicketLead(lang), I18n::TicketTitle(lang), spec.InstId,
-                                             I18n::InstSwapOrSpot(lang, spec.Type));
+                Endfield::BuildMicroBezel(S("hdr_ticket"), S("EXEC // 05 · ORDER_UNIT"), I18n::InstSwapOrSpot(lang, spec.Type));
 
-                // BUY / SELL direction buttons
-                UI::BeginContainer(S("side_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(6));
-                {
-                    const bool isBuy = state->TicketSide == Trade::OrderSide::Buy;
-                    const UI::Button::Result buyRes =
-                        UI::Button::Build(S("btn_side_buy"), FrameText(I18n::TicketBuyBtn(lang, spec.Type)),
-                                          isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Primary().KeyboardFocusable(false)
-                                                : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false));
-                    if (buyRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                    if (buyRes.Activated() && state->TicketSide != Trade::OrderSide::Buy)
-                    {
-                        const Trade::OrderSide prevSide = state->TicketSide;
-                        state->TicketSide = Trade::OrderSide::Buy;
-                        AdjustTpSlForSideChange(spec, prevSide, state->TicketSide, refPx, &state->TicketTp, &state->TicketSl);
-                        ResetNumberFieldState(state->TpField);
-                        ResetNumberFieldState(state->SlField);
-                    }
-
-                    const UI::Button::Result sellRes =
-                        UI::Button::Build(S("btn_side_sell"), FrameText(I18n::TicketSellBtn(lang, spec.Type)),
-                                          !isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Danger().KeyboardFocusable(false)
-                                                 : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false));
-                    if (sellRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                    if (sellRes.Activated() && state->TicketSide != Trade::OrderSide::Sell)
-                    {
-                        const Trade::OrderSide prevSide = state->TicketSide;
-                        state->TicketSide = Trade::OrderSide::Sell;
-                        AdjustTpSlForSideChange(spec, prevSide, state->TicketSide, refPx, &state->TicketTp, &state->TicketSl);
-                        ResetNumberFieldState(state->TpField);
-                        ResetNumberFieldState(state->SlField);
-                    }
-                }
-                UI::EndContainer();
-
-                // MARKET / LIMIT + Post-Only (Limit) + SWAP Reduce-Only row
-                UI::BeginContainer(
-                    S("type_row"),
-                    UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(4, 4));
-                {
-                    const bool isMkt = state->TicketType == Trade::OrderType::Market;
-                    if (BuildToolbarPill(S("btn_type_market"), I18n::TicketMarketBtn(lang), isMkt, false, 23, 8, 10))
-                    {
-                        state->TicketType = Trade::OrderType::Market;
-                        if (state->TicketQtyInUsdt && spec.LastPrice > 0.0)
-                        {
-                            state->TicketQty = Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / spec.LastPrice, spec.LotSize);
-                        }
-                    }
-
-                    if (BuildToolbarPill(S("btn_type_limit"), I18n::TicketLimitBtn(lang), !isMkt, false, 23, 8, 10))
-                    {
-                        state->TicketType = Trade::OrderType::Limit;
-                        if (state->TicketPrice <= 0.0) state->TicketPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
-                        if (state->TicketQtyInUsdt && state->TicketPrice > 0.0)
-                        {
-                            state->TicketQty = Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / state->TicketPrice, spec.LotSize);
-                        }
-                        ResetNumberFieldState(state->PriceField);
-                    }
-
-                    UI::MakeElement(S("sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(2)).Height(UI::SizePixels(1)));
-
-                    if (!isMkt)
-                    {
-                        const SChar* poLbl = Trade::Tr(lang, S("只做Maker"), S("Post-only"));
-                        const UI::Checkbox::Result poRes = UI::Checkbox::Build(S("chk_post_only"), state->TicketPostOnly, FrameText(poLbl),
-                                                                               UI::Checkbox::Options{}.KeyboardFocusable(false));
-                        if (poRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                        if (poRes.Toggled) state->TicketPostOnly = !state->TicketPostOnly;
-                    }
-
-                    if (spec.Type == Trade::InstType::Swap)
-                    {
-                        const SChar* roLbl = Trade::Tr(lang, S("只减仓"), S("Reduce-only"));
-                        const UI::Checkbox::Result roRes =
-                            UI::Checkbox::Build(S("chk_reduce_only"), state->TicketReduceOnly, FrameText(roLbl),
-                                                UI::Checkbox::Options{}.KeyboardFocusable(false));
-                        if (roRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                        if (roRes.Toggled) state->TicketReduceOnly = !state->TicketReduceOnly;
-                    }
-                }
-                UI::EndContainer();
-
-                // Dedicated SWAP Leverage row (dynamic contract MaxLeverage cap)
-                if (spec.Type == Trade::InstType::Swap)
-                {
-                    UI::BeginContainer(S("lev_row"), UI::ElementOptions{}
+                UI::BeginContainer(S("ticket_body"), UI::ElementOptions{}
                                                          .Width(UI::SizeFill())
-                                                         .Row()
-                                                         .AlignItems(UI::AlignItems::Center)
-                                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                         .Gap(4));
-                    {
-                        SChar levLbl[32];
-                        SStr_Format(levLbl, Trade::IsZh(lang) ? S("杠杆 (≤%.0fx)") : S("LEV (≤%.0fx)"), maxLev);
-                        UI::Text(S("lbl"), FrameText(levLbl),
-                                 UI::TextOptions{}
-                                     .FontSize(10)
-                                     .FontFamily(Endfield::FontForText(levLbl, true))
-                                     .FontColor(Endfield::SteelText()));
+                                                         .FlexGrow(1)
+                                                         .MinHeight(UI::SizePixels(0))
+                                                         .Padding(UI::Padding(6, 8))
+                                                         .Column()
+                                                         .Gap(5)
+                                                         .Overflow(UI::Overflow::Auto));
+                {
+                    Endfield::BuildSteppedUnitGroove(S("unit_05"), S("UNIT // #05"));
 
-                        UI::BeginContainer(S("pills"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(4));
+                    // BUY / SELL direction buttons
+                    UI::BeginContainer(S("side_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(6));
+                    {
+                        const bool isBuy = state->TicketSide == Trade::OrderSide::Buy;
+                        const UI::Button::Result buyRes =
+                            UI::Button::Build(S("btn_side_buy"), FrameText(I18n::TicketBuyBtn(lang, spec.Type)),
+                                              isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Primary().KeyboardFocusable(false)
+                                                    : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false));
+                        if (buyRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                        if (buyRes.Activated() && state->TicketSide != Trade::OrderSide::Buy)
                         {
-                            f64 levs[5] = {};
-                            const u32 levCount = BuildLeveragePresets(spec, levs);
-                            for (u32 li = 0; li < levCount; li++)
-                            {
-                                SChar lid[16], llbl[12];
-                                SStr_Format(lid, S("lev_%u"), li);
-                                SStr_Format(llbl, S("%.0fx"), levs[li]);
-                                const bool sel = fabs(state->TicketLeverage - levs[li]) < 0.1;
-                                if (BuildToolbarPill(UI::CopyFrameText(lid), llbl, sel, true, 22, 6, 10)) state->TicketLeverage = levs[li];
-                            }
+                            const Trade::OrderSide prevSide = state->TicketSide;
+                            state->TicketSide = Trade::OrderSide::Buy;
+                            AdjustTpSlForSideChange(spec, prevSide, state->TicketSide, refPx, &state->TicketTp, &state->TicketSl);
+                            ResetNumberFieldState(state->TpField);
+                            ResetNumberFieldState(state->SlField);
                         }
-                        UI::EndContainer();
+
+                        const UI::Button::Result sellRes =
+                            UI::Button::Build(S("btn_side_sell"), FrameText(I18n::TicketSellBtn(lang, spec.Type)),
+                                              !isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Danger().KeyboardFocusable(false)
+                                                     : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false));
+                        if (sellRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                        if (sellRes.Activated() && state->TicketSide != Trade::OrderSide::Sell)
+                        {
+                            const Trade::OrderSide prevSide = state->TicketSide;
+                            state->TicketSide = Trade::OrderSide::Sell;
+                            AdjustTpSlForSideChange(spec, prevSide, state->TicketSide, refPx, &state->TicketTp, &state->TicketSl);
+                            ResetNumberFieldState(state->TpField);
+                            ResetNumberFieldState(state->SlField);
+                        }
                     }
                     UI::EndContainer();
-                }
 
-                // Price (Limit) & Quantity fields (with [<Base> | USDT] unit toggle)
-                if (state->TicketType == Trade::OrderType::Limit)
-                {
-                    UI::BeginContainer(S("px_row"), UI::ElementOptions{}
-                                                        .Width(UI::SizeFill())
-                                                        .Row()
-                                                        .AlignItems(UI::AlignItems::Center)
-                                                        .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                        .Gap(6));
+                    // MARKET / LIMIT + Post-Only (Limit) + SWAP Reduce-Only row
+                    UI::BeginContainer(
+                        S("type_row"),
+                        UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(4, 4));
                     {
-                        const SChar* pxLbl = I18n::TicketLimitPxLabel(lang);
-                        UI::Text(
-                            S("lbl"), FrameText(pxLbl),
-                            UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(pxLbl, true)).FontColor(Endfield::SteelText()));
-                        const UI::NumberField::Result pr = UI::NumberField::Build(
-                            S("ticket_price"), state->PriceField, state->TicketPrice,
-                            UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDecimals).Width(UI::SizePixels(168)));
-                        if (pr.Changed)
+                        const bool isMkt = state->TicketType == Trade::OrderType::Market;
+                        if (BuildToolbarPill(S("btn_type_market"), I18n::TicketMarketBtn(lang), isMkt, false, 23, 8, 10))
                         {
-                            state->TicketPrice = Trade::SnapPriceToTick(pr.Value, spec.TickSize);
+                            state->TicketType = Trade::OrderType::Market;
+                            if (state->TicketQtyInUsdt && spec.LastPrice > 0.0)
+                            {
+                                state->TicketQty = Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / spec.LastPrice, spec.LotSize);
+                            }
+                        }
+
+                        if (BuildToolbarPill(S("btn_type_limit"), I18n::TicketLimitBtn(lang), !isMkt, false, 23, 8, 10))
+                        {
+                            state->TicketType = Trade::OrderType::Limit;
+                            if (state->TicketPrice <= 0.0) state->TicketPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
                             if (state->TicketQtyInUsdt && state->TicketPrice > 0.0)
                             {
                                 state->TicketQty = Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / state->TicketPrice, spec.LotSize);
                             }
+                            ResetNumberFieldState(state->PriceField);
+                        }
+
+                        UI::MakeElement(S("sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(2)).Height(UI::SizePixels(1)));
+
+                        if (!isMkt)
+                        {
+                            const SChar* poLbl = Trade::Tr(lang, S("只做Maker"), S("Post-only"));
+                            const UI::Checkbox::Result poRes =
+                                UI::Checkbox::Build(S("chk_post_only"), state->TicketPostOnly, FrameText(poLbl),
+                                                    UI::Checkbox::Options{}.KeyboardFocusable(false));
+                            if (poRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                            if (poRes.Toggled) state->TicketPostOnly = !state->TicketPostOnly;
+                        }
+
+                        if (spec.Type == Trade::InstType::Swap)
+                        {
+                            const SChar* roLbl = Trade::Tr(lang, S("只减仓"), S("Reduce-only"));
+                            const UI::Checkbox::Result roRes =
+                                UI::Checkbox::Build(S("chk_reduce_only"), state->TicketReduceOnly, FrameText(roLbl),
+                                                    UI::Checkbox::Options{}.KeyboardFocusable(false));
+                            if (roRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                            if (roRes.Toggled) state->TicketReduceOnly = !state->TicketReduceOnly;
                         }
                     }
                     UI::EndContainer();
-                }
 
-                const f64 liveRefPx =
-                    (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
-
-                UI::BeginContainer(S("qty_row"), UI::ElementOptions{}
-                                                     .Width(UI::SizeFill())
-                                                     .Row()
-                                                     .AlignItems(UI::AlignItems::Center)
-                                                     .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                     .Gap(4));
-                {
-                    UI::BeginContainer(S("q_lhs"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(3));
+                    // Dedicated SWAP Leverage row (dynamic contract MaxLeverage cap)
+                    if (spec.Type == Trade::InstType::Swap)
                     {
-                        const SChar* qLbl = Trade::Tr(lang, S("数量"), S("SIZE"));
-                        UI::Text(
-                            S("lbl"), FrameText(qLbl),
-                            UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(qLbl, true)).FontColor(Endfield::SteelText()));
-                        const SChar* baseLbl = spec.BaseCcy[0] ? spec.BaseCcy : S("BASE");
-                        if (BuildUnitTogglePill(S("btn_unit_base"), baseLbl, !state->TicketQtyInUsdt, 19, 5, 9) && state->TicketQtyInUsdt)
+                        UI::BeginContainer(S("lev_row"), UI::ElementOptions{}
+                                                             .Width(UI::SizeFill())
+                                                             .Row()
+                                                             .AlignItems(UI::AlignItems::Center)
+                                                             .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                             .Gap(4));
                         {
-                            state->TicketQtyInUsdt = false;
-                            if (liveRefPx > 0.0)
+                            SChar levLbl[32];
+                            SStr_Format(levLbl, Trade::IsZh(lang) ? S("杠杆 (≤%.0fx)") : S("LEV (≤%.0fx)"), maxLev);
+                            UI::Text(S("lbl"), FrameText(levLbl),
+                                     UI::TextOptions{}
+                                         .FontSize(10)
+                                         .FontFamily(Endfield::FontForText(levLbl, true))
+                                         .FontColor(Endfield::SteelText()));
+
+                            UI::BeginContainer(S("pills"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(4));
                             {
-                                state->TicketQty = Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / liveRefPx, spec.LotSize);
+                                f64 levs[5] = {};
+                                const u32 levCount = BuildLeveragePresets(spec, levs);
+                                for (u32 li = 0; li < levCount; li++)
+                                {
+                                    SChar lid[16], llbl[12];
+                                    SStr_Format(lid, S("lev_%u"), li);
+                                    SStr_Format(llbl, S("%.0fx"), levs[li]);
+                                    const bool sel = fabs(state->TicketLeverage - levs[li]) < 0.1;
+                                    if (BuildToolbarPill(UI::CopyFrameText(lid), llbl, sel, true, 22, 6, 10))
+                                        state->TicketLeverage = levs[li];
+                                }
                             }
-                            ResetNumberFieldState(state->QtyField);
+                            UI::EndContainer();
                         }
-                        if (BuildUnitTogglePill(S("btn_unit_usdt"), S("USDT"), state->TicketQtyInUsdt, 19, 5, 9) && !state->TicketQtyInUsdt)
+                        UI::EndContainer();
+                    }
+
+                    // Price (Limit) & Quantity fields wrapped in HUDFieldFrame (3px #FFFA00 focus spine)
+                    if (state->TicketType == Trade::OrderType::Limit)
+                    {
+                        UI::BeginContainer(S("px_row"), UI::ElementOptions{}
+                                                            .Width(UI::SizeFill())
+                                                            .Padding(UI::Padding(3, 4, 3, 7))
+                                                            .Row()
+                                                            .AlignItems(UI::AlignItems::Center)
+                                                            .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                            .Gap(6)
+                                                            .RenderBackground(Endfield::RenderHudFieldFrameBg));
                         {
-                            state->TicketQtyInUsdt = true;
-                            state->TicketUsdtDraft = (liveRefPx > 0.0) ? (floor(state->TicketQty * liveRefPx * 100.0 + 0.5) / 100.0) : 0.0;
-                            ResetNumberFieldState(state->QtyField);
+                            const SChar* pxLbl = I18n::TicketLimitPxLabel(lang);
+                            UI::Text(S("lbl"), FrameText(pxLbl),
+                                     UI::TextOptions{}
+                                         .FontSize(10)
+                                         .FontFamily(Endfield::FontForText(pxLbl, true))
+                                         .FontColor(Endfield::SteelText()));
+                            const UI::NumberField::Result pr = UI::NumberField::Build(
+                                S("ticket_price"), state->PriceField, state->TicketPrice,
+                                UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDecimals).Width(UI::SizePixels(152)));
+                            if (pr.Changed)
+                            {
+                                state->TicketPrice = Trade::SnapPriceToTick(pr.Value, spec.TickSize);
+                                if (state->TicketQtyInUsdt && state->TicketPrice > 0.0)
+                                {
+                                    state->TicketQty =
+                                        Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / state->TicketPrice, spec.LotSize);
+                                }
+                            }
+                        }
+                        UI::EndContainer();
+                    }
+
+                    const f64 liveRefPx =
+                        (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
+
+                    UI::BeginContainer(S("qty_row"), UI::ElementOptions{}
+                                                         .Width(UI::SizeFill())
+                                                         .Padding(UI::Padding(3, 4, 3, 7))
+                                                         .Row()
+                                                         .AlignItems(UI::AlignItems::Center)
+                                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                         .Gap(4)
+                                                         .RenderBackground(Endfield::RenderHudFieldFrameBg));
+                    {
+                        UI::BeginContainer(S("q_lhs"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(3));
+                        {
+                            const SChar* qLbl = Trade::Tr(lang, S("数量"), S("SIZE"));
+                            UI::Text(S("lbl"), FrameText(qLbl),
+                                     UI::TextOptions{}
+                                         .FontSize(10)
+                                         .FontFamily(Endfield::FontForText(qLbl, true))
+                                         .FontColor(Endfield::SteelText()));
+                            const SChar* baseLbl = spec.BaseCcy[0] ? spec.BaseCcy : S("BASE");
+                            if (BuildUnitTogglePill(S("btn_unit_base"), baseLbl, !state->TicketQtyInUsdt, 18, 4, 9) &&
+                                state->TicketQtyInUsdt)
+                            {
+                                state->TicketQtyInUsdt = false;
+                                if (liveRefPx > 0.0)
+                                {
+                                    state->TicketQty = Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / liveRefPx, spec.LotSize);
+                                }
+                                ResetNumberFieldState(state->QtyField);
+                            }
+                            if (BuildUnitTogglePill(S("btn_unit_usdt"), S("USDT"), state->TicketQtyInUsdt, 18, 4, 9) &&
+                                !state->TicketQtyInUsdt)
+                            {
+                                state->TicketQtyInUsdt = true;
+                                state->TicketUsdtDraft =
+                                    (liveRefPx > 0.0) ? (floor(state->TicketQty * liveRefPx * 100.0 + 0.5) / 100.0) : 0.0;
+                                ResetNumberFieldState(state->QtyField);
+                            }
+                        }
+                        UI::EndContainer();
+
+                        if (state->TicketQtyInUsdt)
+                        {
+                            const UI::NumberField::Result qr = UI::NumberField::Build(
+                                S("ticket_qty"), state->QtyField, state->TicketUsdtDraft,
+                                UI::NumberField::Options{}.Small().Min(0.0).Step(100.0).Decimals(2).Width(UI::SizePixels(126)));
+                            if (qr.Changed)
+                            {
+                                state->TicketUsdtDraft = qr.Value >= 0.0 ? qr.Value : 0.0;
+                                state->TicketQty = (liveRefPx > 0.0)
+                                                       ? Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / liveRefPx, spec.LotSize)
+                                                       : 0.0;
+                            }
+                        }
+                        else
+                        {
+                            const UI::NumberField::Result qr = UI::NumberField::Build(
+                                S("ticket_qty"), state->QtyField, state->TicketQty,
+                                UI::NumberField::Options{}.Small().Min(0.0).Step(qtyStep).Decimals(qtyDecimals).Width(UI::SizePixels(126)));
+                            if (qr.Changed)
+                            {
+                                state->TicketQty = Trade::SnapQtyToLot(qr.Value, spec.LotSize);
+                                state->TicketUsdtDraft =
+                                    (liveRefPx > 0.0) ? (floor(state->TicketQty * liveRefPx * 100.0 + 0.5) / 100.0) : 0.0;
+                            }
                         }
                     }
                     UI::EndContainer();
 
-                    if (state->TicketQtyInUsdt)
+                    const bool belowMinQty = !state->TicketReduceOnly && (state->TicketQty + 1e-12 < minOrdQty);
+                    if (state->TicketQtyInUsdt || (state->TicketQty > 0.0 && belowMinQty))
                     {
-                        const UI::NumberField::Result qr = UI::NumberField::Build(
-                            S("ticket_qty"), state->QtyField, state->TicketUsdtDraft,
-                            UI::NumberField::Options{}.Small().Min(0.0).Step(100.0).Decimals(2).Width(UI::SizePixels(142)));
-                        if (qr.Changed)
+                        SChar qBuf[24], minBuf[24], hintBuf[96];
+                        Trade::FormatQty(qBuf, 24, state->TicketQty);
+                        Trade::FormatQty(minBuf, 24, minOrdQty);
+                        if (belowMinQty)
                         {
-                            state->TicketUsdtDraft = qr.Value >= 0.0 ? qr.Value : 0.0;
-                            state->TicketQty =
-                                (liveRefPx > 0.0) ? Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / liveRefPx, spec.LotSize) : 0.0;
+                            SStr_Format(hintBuf, Trade::IsZh(lang) ? S("≈ %s %s  ·  低于最小下单量 %s") : S("≈ %s %s  ·  Min order %s"),
+                                        qBuf, spec.BaseCcy, minBuf);
                         }
-                    }
-                    else
-                    {
-                        const UI::NumberField::Result qr = UI::NumberField::Build(
-                            S("ticket_qty"), state->QtyField, state->TicketQty,
-                            UI::NumberField::Options{}.Small().Min(0.0).Step(qtyStep).Decimals(qtyDecimals).Width(UI::SizePixels(142)));
-                        if (qr.Changed)
+                        else
                         {
-                            state->TicketQty = Trade::SnapQtyToLot(qr.Value, spec.LotSize);
-                            state->TicketUsdtDraft = (liveRefPx > 0.0) ? (floor(state->TicketQty * liveRefPx * 100.0 + 0.5) / 100.0) : 0.0;
+                            SStr_Format(hintBuf, Trade::IsZh(lang) ? S("≈ %s %s  (最小 %s)") : S("≈ %s %s  (Min %s)"), qBuf, spec.BaseCcy,
+                                        minBuf);
                         }
-                    }
-                }
-                UI::EndContainer();
-
-                const bool belowMinQty = !state->TicketReduceOnly && (state->TicketQty + 1e-12 < minOrdQty);
-                if (state->TicketQtyInUsdt || (state->TicketQty > 0.0 && belowMinQty))
-                {
-                    SChar qBuf[24], minBuf[24], hintBuf[96];
-                    Trade::FormatQty(qBuf, 24, state->TicketQty);
-                    Trade::FormatQty(minBuf, 24, minOrdQty);
-                    if (belowMinQty)
-                    {
-                        SStr_Format(hintBuf, Trade::IsZh(lang) ? S("≈ %s %s  ·  低于最小下单量 %s") : S("≈ %s %s  ·  Min order %s"), qBuf,
-                                    spec.BaseCcy, minBuf);
-                    }
-                    else
-                    {
-                        SStr_Format(hintBuf, Trade::IsZh(lang) ? S("≈ %s %s  (最小 %s)") : S("≈ %s %s  (Min %s)"), qBuf, spec.BaseCcy,
-                                    minBuf);
-                    }
-                    UI::Text(S("unit_hint"), FrameText(hintBuf),
-                             UI::TextOptions{}
-                                 .Width(UI::SizeFill())
-                                 .FontSize(9)
-                                 .FontFamily(Endfield::FontForText(hintBuf, true))
-                                 .FontColor(belowMinQty ? Endfield::NegativeText() : Endfield::CyanText())
-                                 .TextWrap(UI::TextWrap::Wrap));
-                }
-
-                // Quick % sizing strip
-                UI::BeginContainer(S("pct_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(4));
-                {
-                    if (BuildTicketPctBtn(S("qty_25"), S("25%"))) ApplyQuickPercentSize(state, 0.25);
-                    if (BuildTicketPctBtn(S("qty_50"), S("50%"))) ApplyQuickPercentSize(state, 0.50);
-                    if (BuildTicketPctBtn(S("qty_75"), S("75%"))) ApplyQuickPercentSize(state, 0.75);
-                    if (BuildTicketPctBtn(S("qty_100"), I18n::TicketMaxBtn(lang))) ApplyQuickPercentSize(state, 1.0);
-                }
-                UI::EndContainer();
-
-                const f64 curRefPx =
-                    (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
-                const bool tpInvalid = allowTpSl && IsTpPriceInvalid(spec.Type, state->TicketSide, curRefPx, state->TicketTp);
-                const bool slInvalid = allowTpSl && IsSlPriceInvalid(spec.Type, state->TicketSide, curRefPx, state->TicketSl);
-
-                // TP / SL row (hidden on SPOT Sell where short positions cannot exist)
-                if (allowTpSl)
-                {
-                    UI::BeginContainer(S("tpsl_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(6));
-                    {
-                        UI::BeginContainer(S("tp_c"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(0)).Column().Gap(2));
-                        {
-                            const SChar* tpLbl = I18n::TicketTpLabel(lang);
-                            UI::Text(S("l"), FrameText(tpLbl),
-                                     UI::TextOptions{}
-                                         .FontSize(9)
-                                         .FontFamily(Endfield::FontForText(tpLbl, true))
-                                         .FontColor(Endfield::SteelText()));
-                            const UI::NumberField::Result tr =
-                                UI::NumberField::Build(S("ticket_tp"), state->TpField, state->TicketTp,
-                                                       UI::NumberField::Options{}
-                                                           .Small()
-                                                           .Min(0.0)
-                                                           .Step(tpSlStep)
-                                                           .Decimals(pxDecimals)
-                                                           .Status(tpInvalid ? UI::ValidationState::Error : UI::ValidationState::None)
-                                                           .Width(UI::SizeFill()));
-                            if (tr.Changed) state->TicketTp = tr.Value > 0.0 ? Trade::SnapPriceToTick(tr.Value, spec.TickSize) : 0.0;
-                        }
-                        UI::EndContainer();
-
-                        UI::BeginContainer(S("sl_c"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(0)).Column().Gap(2));
-                        {
-                            const SChar* slLbl = I18n::TicketSlLabel(lang);
-                            UI::Text(S("l"), FrameText(slLbl),
-                                     UI::TextOptions{}
-                                         .FontSize(9)
-                                         .FontFamily(Endfield::FontForText(slLbl, true))
-                                         .FontColor(Endfield::SteelText()));
-                            const UI::NumberField::Result sr =
-                                UI::NumberField::Build(S("ticket_sl"), state->SlField, state->TicketSl,
-                                                       UI::NumberField::Options{}
-                                                           .Small()
-                                                           .Min(0.0)
-                                                           .Step(tpSlStep)
-                                                           .Decimals(pxDecimals)
-                                                           .Status(slInvalid ? UI::ValidationState::Error : UI::ValidationState::None)
-                                                           .Width(UI::SizeFill()));
-                            if (sr.Changed) state->TicketSl = sr.Value > 0.0 ? Trade::SnapPriceToTick(sr.Value, spec.TickSize) : 0.0;
-                        }
-                        UI::EndContainer();
-                    }
-                    UI::EndContainer();
-
-                    if (tpInvalid || slInvalid)
-                    {
-                        const SChar* errMsg =
-                            (state->TicketSide == Trade::OrderSide::Buy)
-                                ? Trade::Tr(lang, S("止盈需高于委托价，止损需低于委托价"), S("BUY: TP must be > entry, SL < entry"))
-                                : Trade::Tr(lang, S("做空止盈需低于委托价，止损需高于委托价"), S("SHORT: TP must be < entry, SL > entry"));
-                        UI::Text(S("tpsl_err"), FrameText(errMsg),
+                        UI::Text(S("unit_hint"), FrameText(hintBuf),
                                  UI::TextOptions{}
                                      .Width(UI::SizeFill())
                                      .FontSize(9)
-                                     .FontFamily(Endfield::FontForText(errMsg, true))
-                                     .FontColor(Endfield::NegativeText())
+                                     .FontFamily(Endfield::FontForText(hintBuf, true))
+                                     .FontColor(belowMinQty ? Endfield::NegativeText() : Endfield::CyanText())
                                      .TextWrap(UI::TextWrap::Wrap));
                     }
-                }
 
-                // Estimated Margin & Confirm toggle (wraps/shrinks cleanly without overflowing 272px)
-                const f64 lev = spec.Type == Trade::InstType::Spot ? 1.0 : state->TicketLeverage;
-                const f64 estMargin = state->TicketReduceOnly ? 0.0 : ((curRefPx * state->TicketQty) / (lev > 0.0 ? lev : 1.0));
-                SChar estTxt[64];
-                I18n::FormatEstMargin(estTxt, 64, lang, estMargin);
-
-                UI::BeginContainer(S("opt_row"), UI::ElementOptions{}
-                                                     .Width(UI::SizeFill())
-                                                     .Row()
-                                                     .FlexWrap(true)
-                                                     .AlignItems(UI::AlignItems::Center)
-                                                     .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                     .Gap(4, 6));
-                {
-                    const UI::Checkbox::Result cbRes =
-                        UI::Checkbox::Build(S("chk_confirm_band"), state->Engine.Prefs.UseConfirmBand,
-                                            FrameText(I18n::TicketConfirmBandChk(lang)), UI::Checkbox::Options{}.KeyboardFocusable(false));
-                    if (cbRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                    if (cbRes.Toggled)
+                    // Flush 1px-divided Quick % sizing strip
+                    UI::BeginContainer(
+                        S("pct_row"),
+                        UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(0).Border(UI::Border(1)).BorderColor(Endfield::RingColor()));
                     {
-                        state->Engine.Prefs.UseConfirmBand = !state->Engine.Prefs.UseConfirmBand;
-                        Trade::SaveEngineState(&state->Engine);
+                        if (BuildTicketPctBtn(S("qty_25"), S("25%"), true)) ApplyQuickPercentSize(state, 0.25);
+                        if (BuildTicketPctBtn(S("qty_50"), S("50%"), true)) ApplyQuickPercentSize(state, 0.50);
+                        if (BuildTicketPctBtn(S("qty_75"), S("75%"), true)) ApplyQuickPercentSize(state, 0.75);
+                        if (BuildTicketPctBtn(S("qty_100"), I18n::TicketMaxBtn(lang), false)) ApplyQuickPercentSize(state, 1.0);
                     }
-                    UI::Text(S("est"), FrameText(estTxt),
-                             UI::TextOptions{}
-                                 .FlexShrink(1)
-                                 .MinWidth(UI::SizePixels(0))
-                                 .FontSize(10)
-                                 .FontFamily(Endfield::FontForText(estTxt, true))
-                                 .FontColor(Endfield::AccentText())
-                                 .TextWrap(UI::TextWrap::NoWrap));
+                    UI::EndContainer();
+
+                    const f64 curRefPx =
+                        (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
+                    const bool tpInvalid = allowTpSl && IsTpPriceInvalid(spec.Type, state->TicketSide, curRefPx, state->TicketTp);
+                    const bool slInvalid = allowTpSl && IsSlPriceInvalid(spec.Type, state->TicketSide, curRefPx, state->TicketSl);
+
+                    // TP / SL row (hidden on SPOT Sell where short positions cannot exist)
+                    if (allowTpSl)
+                    {
+                        UI::BeginContainer(S("tpsl_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(5));
+                        {
+                            UI::BeginContainer(S("tp_c"), UI::ElementOptions{}
+                                                              .FlexGrow(1)
+                                                              .MinWidth(UI::SizePixels(0))
+                                                              .Padding(UI::Padding(3, 4, 3, 7))
+                                                              .Column()
+                                                              .Gap(2)
+                                                              .RenderBackground(Endfield::RenderHudFieldFrameBg));
+                            {
+                                const SChar* tpLbl = I18n::TicketTpLabel(lang);
+                                UI::Text(S("l"), FrameText(tpLbl),
+                                         UI::TextOptions{}
+                                             .FontSize(9)
+                                             .FontFamily(Endfield::FontForText(tpLbl, true))
+                                             .FontColor(Endfield::PositiveText()));
+                                const UI::NumberField::Result tr =
+                                    UI::NumberField::Build(S("ticket_tp"), state->TpField, state->TicketTp,
+                                                           UI::NumberField::Options{}
+                                                               .Small()
+                                                               .Min(0.0)
+                                                               .Step(tpSlStep)
+                                                               .Decimals(pxDecimals)
+                                                               .Status(tpInvalid ? UI::ValidationState::Error : UI::ValidationState::None)
+                                                               .Width(UI::SizeFill()));
+                                if (tr.Changed) state->TicketTp = tr.Value > 0.0 ? Trade::SnapPriceToTick(tr.Value, spec.TickSize) : 0.0;
+                            }
+                            UI::EndContainer();
+
+                            UI::BeginContainer(S("sl_c"), UI::ElementOptions{}
+                                                              .FlexGrow(1)
+                                                              .MinWidth(UI::SizePixels(0))
+                                                              .Padding(UI::Padding(3, 4, 3, 7))
+                                                              .Column()
+                                                              .Gap(2)
+                                                              .RenderBackground(Endfield::RenderHudFieldFrameBg));
+                            {
+                                const SChar* slLbl = I18n::TicketSlLabel(lang);
+                                UI::Text(S("l"), FrameText(slLbl),
+                                         UI::TextOptions{}
+                                             .FontSize(9)
+                                             .FontFamily(Endfield::FontForText(slLbl, true))
+                                             .FontColor(Endfield::NegativeText()));
+                                const UI::NumberField::Result sr =
+                                    UI::NumberField::Build(S("ticket_sl"), state->SlField, state->TicketSl,
+                                                           UI::NumberField::Options{}
+                                                               .Small()
+                                                               .Min(0.0)
+                                                               .Step(tpSlStep)
+                                                               .Decimals(pxDecimals)
+                                                               .Status(slInvalid ? UI::ValidationState::Error : UI::ValidationState::None)
+                                                               .Width(UI::SizeFill()));
+                                if (sr.Changed) state->TicketSl = sr.Value > 0.0 ? Trade::SnapPriceToTick(sr.Value, spec.TickSize) : 0.0;
+                            }
+                            UI::EndContainer();
+                        }
+                        UI::EndContainer();
+
+                        if (tpInvalid || slInvalid)
+                        {
+                            const SChar* errMsg =
+                                (state->TicketSide == Trade::OrderSide::Buy)
+                                    ? Trade::Tr(lang, S("止盈需高于委托价，止损需低于委托价"), S("BUY: TP must be > entry, SL < entry"))
+                                    : Trade::Tr(lang, S("做空止盈需低于委托价，止损需高于委托价"),
+                                                S("SHORT: TP must be < entry, SL > entry"));
+                            UI::Text(S("tpsl_err"), FrameText(errMsg),
+                                     UI::TextOptions{}
+                                         .Width(UI::SizeFill())
+                                         .FontSize(9)
+                                         .FontFamily(Endfield::FontForText(errMsg, true))
+                                         .FontColor(Endfield::NegativeText())
+                                         .TextWrap(UI::TextWrap::Wrap));
+                        }
+                    }
+
+                    // Estimated Margin & Confirm toggle (wraps/shrinks cleanly without overflowing 272px)
+                    const f64 lev = spec.Type == Trade::InstType::Spot ? 1.0 : state->TicketLeverage;
+                    const f64 estMargin = state->TicketReduceOnly ? 0.0 : ((curRefPx * state->TicketQty) / (lev > 0.0 ? lev : 1.0));
+                    SChar estTxt[64];
+                    I18n::FormatEstMargin(estTxt, 64, lang, estMargin);
+
+                    UI::BeginContainer(S("opt_row"), UI::ElementOptions{}
+                                                         .Width(UI::SizeFill())
+                                                         .Row()
+                                                         .FlexWrap(true)
+                                                         .AlignItems(UI::AlignItems::Center)
+                                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                         .Gap(4, 6));
+                    {
+                        const UI::Checkbox::Result cbRes = UI::Checkbox::Build(S("chk_confirm_band"), state->Engine.Prefs.UseConfirmBand,
+                                                                               FrameText(I18n::TicketConfirmBandChk(lang)),
+                                                                               UI::Checkbox::Options{}.KeyboardFocusable(false));
+                        if (cbRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                        if (cbRes.Toggled)
+                        {
+                            state->Engine.Prefs.UseConfirmBand = !state->Engine.Prefs.UseConfirmBand;
+                            Trade::SaveEngineState(&state->Engine);
+                        }
+                        UI::Text(S("est"), FrameText(estTxt),
+                                 UI::TextOptions{}
+                                     .FlexShrink(1)
+                                     .MinWidth(UI::SizePixels(0))
+                                     .FontSize(10)
+                                     .FontFamily(Endfield::FontForText(estTxt, true))
+                                     .FontColor(Endfield::AccentText())
+                                     .TextWrap(UI::TextWrap::NoWrap));
+                    }
+                    UI::EndContainer();
+
+                    // Endfield Signature Chamfered Primary Submit Button (Focal Signal Yellow CTA)
+                    SChar submitLbl[64];
+                    I18n::FormatSubmitOrderBtn(submitLbl, 64, lang, state->TicketSide, state->TicketType, state->Engine.Mode);
+
+                    UI::Button::Begin(S("btn_submit_order"), UI::Button::Options{}
+                                                                 .Width(UI::SizeFill())
+                                                                 .Height(UI::SizePixels(34))
+                                                                 .Border(UI::Border(isLive ? 1 : 0))
+                                                                 .BorderColor(Endfield::SubtleRingColor())
+                                                                 .BackgroundColor(Endfield::WellBg())
+                                                                 .JustifyContent(UI::JustifyContent::Center)
+                                                                 .AlignItems(UI::AlignItems::Center)
+                                                                 .KeyboardFocusable(false)
+                                                                 .Disabled(isLive)
+                                                                 .SuppressInteractionOverlays()
+                                                                 .RenderBackground(isLive ? nullptr : Endfield::RenderNotchedPrimaryCtaBg));
+                    {
+                        UI::Text(S("lbl"), FrameText(submitLbl),
+                                 UI::TextOptions{}
+                                     .FontSize(12)
+                                     .Bold()
+                                     .FontFamily(Endfield::FontForText(submitLbl, false))
+                                     .FontColor(isLive ? Endfield::SteelText() : Endfield::Tokens::NearBlack));
+                    }
+                    const UI::ElementResult subRes = UI::Button::End();
+                    if (subRes.MousePressed(::Input::PointerButton::Left))
+                    {
+                        UI::ClearKeyboardFocus();
+                    }
+                    if (subRes.Activated() && !isLive)
+                    {
+                        const f64 subTp = allowTpSl ? state->TicketTp : 0.0;
+                        const f64 subSl = allowTpSl ? state->TicketSl : 0.0;
+                        const bool subPostOnly = (state->TicketType == Trade::OrderType::Limit) && state->TicketPostOnly;
+                        Trade::StageOrSubmitOrder(&state->Engine, state->Engine.SelectedInstrument, state->TicketSide, state->TicketType,
+                                                  state->TicketPrice, state->TicketQty, state->TicketLeverage, subTp, subSl,
+                                                  state->TicketReduceOnly, Trade::OrderSource::Manual, state->Engine.Prefs.UseConfirmBand,
+                                                  NowSeconds(), subPostOnly);
+                    }
                 }
                 UI::EndContainer();
-
-                // Endfield Signature Chamfered Primary Submit Button (Focal Signal Yellow CTA)
-                SChar submitLbl[64];
-                I18n::FormatSubmitOrderBtn(submitLbl, 64, lang, state->TicketSide, state->TicketType, state->Engine.Mode);
-
-                UI::Button::Begin(S("btn_submit_order"), UI::Button::Options{}
-                                                             .Width(UI::SizeFill())
-                                                             .Height(UI::SizePixels(34))
-                                                             .Border(UI::Border(isLive ? 1 : 0))
-                                                             .BorderColor(Endfield::SubtleRingColor())
-                                                             .BackgroundColor(Endfield::WellBg())
-                                                             .JustifyContent(UI::JustifyContent::Center)
-                                                             .AlignItems(UI::AlignItems::Center)
-                                                             .KeyboardFocusable(false)
-                                                             .Disabled(isLive)
-                                                             .PixelSnapping(false)
-                                                             .SuppressInteractionOverlays()
-                                                             .RenderBackground(isLive ? nullptr : Endfield::RenderPrimaryYellowBtnBg));
-                {
-                    UI::Text(S("lbl"), FrameText(submitLbl),
-                             UI::TextOptions{}
-                                 .FontSize(12)
-                                 .Bold()
-                                 .FontFamily(Endfield::FontForText(submitLbl, false))
-                                 .FontColor(isLive ? Endfield::SteelText() : Endfield::Tokens::NearBlack));
-                }
-                const UI::ElementResult subRes = UI::Button::End();
-                if (subRes.MousePressed(::Input::PointerButton::Left))
-                {
-                    UI::ClearKeyboardFocus();
-                }
-                if (subRes.Activated() && !isLive)
-                {
-                    const f64 subTp = allowTpSl ? state->TicketTp : 0.0;
-                    const f64 subSl = allowTpSl ? state->TicketSl : 0.0;
-                    const bool subPostOnly = (state->TicketType == Trade::OrderType::Limit) && state->TicketPostOnly;
-                    Trade::StageOrSubmitOrder(&state->Engine, state->Engine.SelectedInstrument, state->TicketSide, state->TicketType,
-                                              state->TicketPrice, state->TicketQty, state->TicketLeverage, subTp, subSl,
-                                              state->TicketReduceOnly, Trade::OrderSource::Manual, state->Engine.Prefs.UseConfirmBand,
-                                              NowSeconds(), subPostOnly);
-                }
             }
             UI::EndContainer();
         }
     } // namespace
 
     // =========================================================================
-    // 5. Optional Right Rail (Hidden by default; toggleable in Settings)
+    // 5. Optional Collapsible Right Rail (Hidden by default; toggleable via AppBar or Settings)
     // =========================================================================
     void BuildRightRail(AppState* state)
     {
-        UI::BeginContainer(S("right_rail"), UI::ElementOptions{}.Width(UI::SizePixels(292)).Height(UI::SizeFill()).Column().Gap(8));
+        UI::BeginContainer(S("right_rail"), UI::ElementOptions{}
+                                                .FlexShrink(0)
+                                                .Width(UI::SizePixels(268))
+                                                .Height(UI::SizeFill())
+                                                .Column()
+                                                .Gap(0)
+                                                .BackgroundColor(Endfield::PanelBg())
+                                                .Border(UI::Border(0, 0, 0, 1))
+                                                .BorderColor(Endfield::CadLineColor()));
         {
             BuildOrderTicketSection(state);
         }

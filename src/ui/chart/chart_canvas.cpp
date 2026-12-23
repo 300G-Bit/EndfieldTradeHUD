@@ -30,7 +30,7 @@ namespace Trade::Charts
         case ChartMode::Count:
             break;
         }
-        return zh ? S("蜡烛") : S("CNDL");
+        return zh ? S("空心") : S("HLLW");
     }
 
     const SChar* ChartModeFullName(ChartMode mode, bool zh)
@@ -52,7 +52,7 @@ namespace Trade::Charts
         case ChartMode::Count:
             break;
         }
-        return zh ? S("实心蜡烛") : S("CANDLE");
+        return zh ? S("空心蜡烛") : S("HOLLOW");
     }
 
     void InitViewState(ViewState* vs)
@@ -65,7 +65,8 @@ namespace Trade::Charts
         vs->ShowCrosshair = true;
         vs->ShowPositionLines = true;
 
-        vs->Mode = ChartMode::Candlestick;
+        // Prototype v3 default: Hollow Wireframe Bullish Candles (#8CE03C)
+        vs->Mode = ChartMode::HollowCandle;
         vs->ShowMa = false;
         vs->ShowBollinger = false;
         vs->ShowVwap = false;
@@ -73,16 +74,14 @@ namespace Trade::Charts
         vs->ShowExtremes = true;
         vs->UseChinese = true;
 
-        vs->SubVol = true;
-        vs->SubMacd = true;
-        vs->SubRsi = false;
-        vs->SubKdj = false;
-        vs->SubAtr = false;
+        vs->SubActiveMask = DefaultSubIndicatorMask;
+        vs->DetachedSubMask = 0u;
+        vs->SyncSubBoolsFromMask();
         vs->ChartMaximized = false;
 
         vs->ShowFillMarkers = true;
         vs->RulerModeActive = false;
-        for (u32 i = 0; i < 5; i++)
+        for (u32 i = 0; i < MaxSubIndicators; i++)
             vs->SubPaneWeights[i] = 1.0f;
 
         vs->Draft = {};
@@ -98,12 +97,14 @@ namespace Trade::Charts
         vs->AnimMinPx = 0.0;
         vs->AnimMaxPx = 0.0;
         vs->AnimLastPx = 0.0;
+        vs->PrevObservedLastPx = 0.0;
+        vs->LastTickDir = 1;
         vs->ScaleInitialized = false;
         vs->BoundInstIdx = 0xFFFFFFFFu;
         vs->BoundBarIdx = 0xFFFFFFFFu;
 
-        vs->PrevMode = ChartMode::Candlestick;
-        vs->ActiveMode = ChartMode::Candlestick;
+        vs->PrevMode = ChartMode::HollowCandle;
+        vs->ActiveMode = ChartMode::HollowCandle;
         vs->ModeBlendT = 1.0f;
 
         vs->SyncedVisibleBars = 64;
@@ -114,6 +115,8 @@ namespace Trade::Charts
     {
         if (!eng || !vs) return;
         Internal::ChartRuntimeState& rt = Internal::RuntimeState();
+
+        vs->ReconcileSubMask();
 
         if (vs->VisibleBarsF < 4.0f || vs->TargetVisibleBarsF < 4.0f)
         {
@@ -151,11 +154,22 @@ namespace Trade::Charts
             vs->HoverInitialized = false;
             vs->CrosshairAlpha = 0.0f;
             vs->PanVelocityF = 0.0f;
+            vs->PrevObservedLastPx = 0.0;
+            vs->LastTickDir = spec.Change24hPct >= 0.0 ? 1 : -1;
             DismissChartOrder(vs);
             rt.LineDrag = {};
             rt.InlineHits = {};
             rt.LineHits = {};
             rt.Ruler = {};
+            rt.DetachDrag = {};
+            rt.HoverCardLeft = false;
+            rt.TopStripHasMom = false;
+            rt.TopStripMomBull = spec.Change24hPct >= 0.0;
+            rt.CountdownAbove = false;
+            for (u32 s = 0; s < MaxSubIndicators; s++)
+                rt.SubScaleLatches[s] = {};
+            for (u32 t = 0; t < 24u; t++)
+                rt.TagLatches[t] = {};
             rt.Splitters.HoverIdx = -1;
             rt.Splitters.DragIdx = -1;
 
@@ -215,7 +229,6 @@ namespace Trade::Charts
             vs->PanVelocityF = 0.0f;
         }
 
-        // Pre-resolve plot hit-box & desired mouse cursor before creating element
         const Point32 mouse = UI::GetMousePosition();
         const UI::Cursor desiredCursor = Internal::ResolveCanvasCursor(eng, vs, instIdx, mouse);
 
@@ -227,7 +240,7 @@ namespace Trade::Charts
         UI::Element& canvas = UI::MakeElement(id, UI::ElementOptions{}
                                                       .Width(UI::SizeFill())
                                                       .FlexGrow(1)
-                                                      .MinHeight(UI::SizePixels(220))
+                                                      .MinHeight(UI::SizePixels(180))
                                                       .Overflow(UI::Overflow::Scroll)
                                                       .HideScrollbar(true)
                                                       .Hoverable()
@@ -235,14 +248,13 @@ namespace Trade::Charts
                                                       .Draggable(UI::DragMode::Threshold)
                                                       .SuppressInteractionOverlays()
                                                       .TouchAction(UI::TouchAction::None)
-                                                      .PixelSnapping(false)
                                                       .SetCursor(desiredCursor)
                                                       .RenderBackground(Internal::RenderCandlestickCanvasBg));
         UI::ReportScrollEnds(&canvas, false, false, false, false);
 
         const i32 fallbackLeft = canvas.Geometry.BorderRect.Left + 8;
-        const i32 fallbackTop = canvas.Geometry.BorderRect.Top + 24;
-        const i32 fallbackW = Internal::MaxI32(120, (canvas.Geometry.BorderRect.Right - canvas.Geometry.BorderRect.Left) - 80);
+        const i32 fallbackTop = canvas.Geometry.BorderRect.Top + 18;
+        const i32 fallbackW = Internal::MaxI32(120, (canvas.Geometry.BorderRect.Right - canvas.Geometry.BorderRect.Left) - 84);
         const i32 fallbackPriceH = Internal::MaxI32(100, (canvas.Geometry.BorderRect.Bottom - canvas.Geometry.BorderRect.Top) - 48);
 
         const i32 plotLeft = vs->LastKnownPlotWidth > 40 ? vs->LastKnownPlotLeft : fallbackLeft;
@@ -261,13 +273,13 @@ namespace Trade::Charts
             const f32 newVis = Internal::ClampF32(oldVis * zoomFactor, minVisF, maxVisF);
             const f32 maxPanNew = Internal::MaxF32(0.0f, (f32)totalBars - newVis);
             const f32 newPan = Internal::ClampF32(vs->TargetPanBarsF + (1.0f - u) * (oldVis - newVis), 0.0f, maxPanNew);
-            if (fabsf(newVis - vs->VisibleBarsF) > 0.002f || fabsf(newPan - vs->PanBarsF) > 0.002f) needAnim = true;
+            if (fabsf(newVis - vs->VisibleBarsF) > 0.003f || fabsf(newPan - vs->PanBarsF) > 0.003f) needAnim = true;
             vs->TargetVisibleBarsF = newVis;
             vs->TargetPanBarsF = newPan;
             vs->PanVelocityF = 0.0f;
         };
 
-        // IMPORTANT: Consume Magnify & Scroll events BEFORE ResultFromElement(&canvas) (which consumes EventKind::Scroll on Overflow::Scroll)
+        // Consume Magnify & Scroll events BEFORE ResultFromElement(&canvas)
         for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
         {
             if (evt->Kind != UI::EventKind::Magnify || evt->TargetID != canvas.ID) continue;
@@ -297,7 +309,7 @@ namespace Trade::Charts
                                         const f32 maxPan = Internal::MaxF32(0.0f, (f32)totalBars - vs->TargetVisibleBarsF);
                                         const f32 nextPan =
                                             Internal::ClampF32(vs->TargetPanBarsF + delta.X / Internal::MaxF32(1.0f, stepX), 0.0f, maxPan);
-                                        if (fabsf(nextPan - vs->PanBarsF) > 0.002f) needAnim = true;
+                                        if (fabsf(nextPan - vs->PanBarsF) > 0.003f) needAnim = true;
                                         vs->TargetPanBarsF = nextPan;
                                         vs->PanVelocityF = 0.0f;
                                         return;
@@ -316,10 +328,10 @@ namespace Trade::Charts
         Internal::HandleCanvasOrderLineInput(eng, vs, instIdx, spec, canvas, canvasRes, mouse, plotLeft, plotTop, plotW, priceH);
 
         if (!awaitingLiveCandles && !rt.SuppressPanUntilRelease && rt.LineDrag.Kind == Internal::LineDragKind::None &&
-            !vs->RulerModeActive && !rt.Ruler.Dragging && rt.Splitters.DragIdx < 0 &&
+            !vs->RulerModeActive && !rt.Ruler.Dragging && rt.Splitters.DragIdx < 0 && !rt.DetachDrag.Active &&
             canvasRes.MouseDoubleClicked(::Input::PointerButton::Left))
         {
-            if (vs->PanBarsF > 0.002f) needAnim = true;
+            if (vs->PanBarsF > 0.003f) needAnim = true;
             vs->TargetPanBarsF = 0.0f;
             vs->PanVelocityF = 0.0f;
         }
@@ -328,10 +340,10 @@ namespace Trade::Charts
         const bool reduced = Internal::IsMotionReduced();
         const f32 stepXForDrag = innerW / Internal::MaxF32(1.0f, vs->VisibleBarsF);
 
-        // 1:1 Drag panning across historical bars (suppressed while dragging price line, ruler, or subpane splitter)
         const UI::DragState drag = UI::GetDragState(canvas.ID);
-        const bool allowHorizDrag = !awaitingLiveCandles && (rt.LineDrag.Kind == Internal::LineDragKind::None && !rt.Ruler.Dragging &&
-                                                             rt.Splitters.DragIdx < 0 && !rt.SuppressPanUntilRelease);
+        const bool allowHorizDrag =
+            !awaitingLiveCandles && (rt.LineDrag.Kind == Internal::LineDragKind::None && !rt.Ruler.Dragging && rt.Splitters.DragIdx < 0 &&
+                                     !rt.DetachDrag.Active && !rt.SuppressPanUntilRelease);
         const bool activeDrag = allowHorizDrag && (drag.DragID == canvas.ID && !drag.Released && !drag.Cancelled);
         if (allowHorizDrag && drag.Started && drag.DragID == canvas.ID)
         {
@@ -386,8 +398,8 @@ namespace Trade::Charts
                 }
                 else
                 {
-                    vs->PanVelocityF *= expf(-8.5f * dt);
-                    if (fabsf(vs->PanVelocityF) < 0.4f)
+                    vs->PanVelocityF *= expf(-10.5f * dt);
+                    if (fabsf(vs->PanVelocityF) < 0.45f)
                         vs->PanVelocityF = 0.0f;
                     else
                         needAnim = true;
@@ -395,9 +407,10 @@ namespace Trade::Charts
             }
         }
 
+        // Razor-sharp 50.0f damping rate for zero-sluggishness zoom & pan
         bool zoomPanGliding = false;
-        Internal::DampF32(vs->VisibleBarsF, vs->TargetVisibleBarsF, 26.0f, dt, 0.002f, reduced, zoomPanGliding);
-        Internal::DampF32(vs->PanBarsF, vs->TargetPanBarsF, 26.0f, dt, 0.002f, reduced, zoomPanGliding);
+        Internal::DampF32(vs->VisibleBarsF, vs->TargetVisibleBarsF, 50.0f, dt, 0.003f, reduced, zoomPanGliding);
+        Internal::DampF32(vs->PanBarsF, vs->TargetPanBarsF, 50.0f, dt, 0.003f, reduced, zoomPanGliding);
         if (zoomPanGliding) needAnim = true;
         rt.HorizMoving = activeDrag || zoomPanGliding || (fabsf(vs->PanVelocityF) > 0.0f);
 
@@ -420,7 +433,7 @@ namespace Trade::Charts
             }
             else
             {
-                vs->ModeBlendT += dt * 4.8f;
+                vs->ModeBlendT += dt * 7.5f;
                 if (vs->ModeBlendT >= 0.999f)
                     vs->ModeBlendT = 1.0f;
                 else
@@ -429,5 +442,68 @@ namespace Trade::Charts
         }
 
         if (needAnim) UI::RequestNextFrame(UI::FrameReason::Animation);
+    }
+
+    void ZoomChart(ViewState* vs, f32 factor, u32 totalBars)
+    {
+        if (!vs || factor <= 0.0f) return;
+        const u32 safeTotal = totalBars > 2u ? totalBars : 64u;
+        const f32 minVis = Internal::MinZoomBarsForCount(safeTotal);
+        const f32 maxVis = Internal::MaxZoomBarsForCount(safeTotal);
+        const f32 baseVis = vs->TargetVisibleBarsF >= 2.0f ? vs->TargetVisibleBarsF : 64.0f;
+        const f32 newVis = Internal::ClampF32(baseVis * factor, minVis, maxVis);
+        const f32 maxPan = Internal::MaxF32(0.0f, (f32)safeTotal - newVis);
+
+        vs->TargetVisibleBarsF = newVis;
+        vs->TargetPanBarsF = Internal::ClampF32(vs->TargetPanBarsF, 0.0f, maxPan);
+        vs->PanVelocityF = 0.0f;
+
+        if (Internal::IsMotionReduced())
+        {
+            vs->VisibleBarsF = vs->TargetVisibleBarsF;
+            vs->PanBarsF = vs->TargetPanBarsF;
+        }
+        else if (fabsf(vs->VisibleBarsF - vs->TargetVisibleBarsF) > 0.004f || fabsf(vs->PanBarsF - vs->TargetPanBarsF) > 0.004f)
+        {
+            UI::RequestNextFrame(UI::FrameReason::Animation);
+        }
+        vs->VisibleBars = (u32)Internal::ClampI32((i32)roundf(vs->TargetVisibleBarsF), (i32)roundf(minVis), (i32)roundf(maxVis));
+        vs->PanBars = Internal::ClampI32((i32)roundf(vs->TargetPanBarsF), 0, Internal::MaxI32(0, (i32)safeTotal - (i32)vs->VisibleBars));
+        vs->SyncedVisibleBars = vs->VisibleBars;
+        vs->SyncedPanBars = vs->PanBars;
+    }
+
+    void ResetChartViewport(ViewState* vs)
+    {
+        if (!vs) return;
+        vs->TargetVisibleBarsF = 64.0f;
+        vs->TargetPanBarsF = 0.0f;
+        vs->PanVelocityF = 0.0f;
+        if (Internal::IsMotionReduced())
+        {
+            vs->VisibleBarsF = 64.0f;
+            vs->PanBarsF = 0.0f;
+        }
+        else if (fabsf(vs->VisibleBarsF - 64.0f) > 0.004f || fabsf(vs->PanBarsF) > 0.004f)
+        {
+            UI::RequestNextFrame(UI::FrameReason::Animation);
+        }
+        vs->VisibleBars = 64u;
+        vs->PanBars = 0;
+        vs->SyncedVisibleBars = 64u;
+        vs->SyncedPanBars = 0;
+    }
+
+    bool NeedsMoreHistory(const EngineState* eng, const ViewState* vs)
+    {
+        if (!eng || !vs || eng->InstrumentCount == 0) return false;
+        const u32 inst = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
+        const u32 totalBars = eng->CandleCounts[inst];
+        if (totalBars == 0 || totalBars >= MaxCandles) return false;
+        if (eng->CandleHistoryExhausted[inst] || eng->CandleHistoryLoading[inst]) return false;
+
+        const f32 vis = Internal::MaxF32(vs->VisibleBarsF, vs->TargetVisibleBarsF);
+        const f32 pan = Internal::MaxF32(vs->PanBarsF, vs->TargetPanBarsF);
+        return ((f32)totalBars - pan - vis) < 48.0f;
     }
 } // namespace Trade::Charts

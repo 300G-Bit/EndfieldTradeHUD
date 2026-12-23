@@ -11,35 +11,40 @@ namespace Trade::Panels
         using Trade::FrameText;
         namespace I18n = Trade::I18n;
 
+        i32 g_lastResolvedCardH = 0;
+
+        i32 ClampI32(i32 v, i32 lo, i32 hi)
+        {
+            return v < lo ? lo : (v > hi ? hi : v);
+        }
+
         void RenderFloatingOrderCardBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
             const bool dark = Endfield::IsDark();
-            const Color top = dark ? Endfield::Tokens::DarkControl.WithOpacity(0.97f) : Endfield::Tokens::LightField.WithOpacity(0.98f);
-            const Color bot = dark ? Endfield::Tokens::DarkField.WithOpacity(0.98f) : Endfield::Tokens::LightTabBar.WithOpacity(0.99f);
-            const Color ring = dark ? Endfield::Tokens::Yellow.WithOpacity(0.55f) : Endfield::AccentBorder();
-            Endfield::DrawChamferPlate(r, top, bot, ring, 9.0f, !dark);
-            if (r.Right - r.Left > 64)
+            const Color fill = dark ? Color(23, 25, 24, 250) : Color(239, 240, 240, 252);
+            const Color innerRing = dark ? Endfield::Tokens::DarkRingFld : Endfield::Tokens::LightRingFld;
+            Renderer::FillRect(r, fill);
+            Renderer::DrawRect(r, Endfield::Tokens::NearBlack, 1);
+            if (r.Right - r.Left > 4 && r.Bottom - r.Top > 4)
             {
-                Renderer::FillRect({r.Left + 1, r.Top, r.Left + 52, r.Top + 2}, Endfield::AccentBorder());
+                Renderer::DrawRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Bottom - 1}, innerRing, 1);
+                Renderer::FillRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Top + 3}, Endfield::Tokens::Yellow);
             }
-        }
-
-        bool BuildChartUnitPill(const SChar* id, const SChar* label, bool active)
-        {
-            return BuildToolbarPill(id, label, active, true, 18, 4, 9);
         }
 
         UI::Element& BeginWheelRow(const SChar* id, u16 gap = 4)
         {
             UI::Element& el = UI::MakeElement(id, UI::ElementOptions{}
                                                       .Width(UI::SizeFill())
+                                                      .Padding(UI::Padding(2, 4, 2, 7))
                                                       .Row()
                                                       .AlignItems(UI::AlignItems::Center)
                                                       .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                       .Gap(gap)
                                                       .Overflow(UI::Overflow::Scroll)
-                                                      .HideScrollbar());
+                                                      .HideScrollbar()
+                                                      .RenderBackground(Endfield::RenderHudFieldFrameBg));
             UI::BeginParent(&el);
             return el;
         }
@@ -93,34 +98,24 @@ namespace Trade::Panels
 
             if (allowTpSl)
             {
-                if (draft.Side == Trade::OrderSide::Buy)
+                auto pushGuard = [&](f64& target, bool mustBeAbove, UI::NumberField::State*& fld)
                 {
-                    if (draft.TpPrice > 0.0 && draft.TpPrice <= draft.Price)
+                    if (target <= 0.0) return;
+                    if (mustBeAbove && target <= draft.Price)
                     {
-                        draft.TpPrice = Trade::SnapPriceToTick(draft.Price + minPx, spec.TickSize);
-                        ResetNumberFieldState(state->ChartTpField);
+                        target = Trade::SnapPriceToTick(draft.Price + minPx, spec.TickSize);
+                        ResetNumberFieldState(fld);
                     }
-                    if (draft.SlPrice > 0.0 && draft.SlPrice >= draft.Price)
+                    else if (!mustBeAbove && target >= draft.Price)
                     {
                         const f64 pushed = draft.Price - minPx;
-                        draft.SlPrice = (pushed >= minPx) ? Trade::SnapPriceToTick(pushed, spec.TickSize) : 0.0;
-                        ResetNumberFieldState(state->ChartSlField);
+                        target = (pushed >= minPx) ? Trade::SnapPriceToTick(pushed, spec.TickSize) : 0.0;
+                        ResetNumberFieldState(fld);
                     }
-                }
-                else
-                {
-                    if (draft.TpPrice > 0.0 && draft.TpPrice >= draft.Price)
-                    {
-                        const f64 pushed = draft.Price - minPx;
-                        draft.TpPrice = (pushed >= minPx) ? Trade::SnapPriceToTick(pushed, spec.TickSize) : 0.0;
-                        ResetNumberFieldState(state->ChartTpField);
-                    }
-                    if (draft.SlPrice > 0.0 && draft.SlPrice <= draft.Price)
-                    {
-                        draft.SlPrice = Trade::SnapPriceToTick(draft.Price + minPx, spec.TickSize);
-                        ResetNumberFieldState(state->ChartSlField);
-                    }
-                }
+                };
+                const bool isBuy = (draft.Side == Trade::OrderSide::Buy);
+                pushGuard(draft.TpPrice, isBuy, state->ChartTpField);
+                pushGuard(draft.SlPrice, !isBuy, state->ChartSlField);
             }
 
             if (state->ChartQtyInUsdt)
@@ -174,7 +169,7 @@ namespace Trade::Panels
                                                .Step(tpSlStep)
                                                .Decimals(pxDec)
                                                .Status(invalid ? UI::ValidationState::Error : UI::ValidationState::None)
-                                               .Width(UI::SizePixels(178)));
+                                               .Width(UI::SizePixels(166)));
                 if (nr.Changed)
                 {
                     *ioValue = nr.Value > 0.0 ? Trade::SnapPriceToTick(nr.Value, spec.TickSize) : 0.0;
@@ -197,6 +192,9 @@ namespace Trade::Panels
         {
             state->ChartDraftWasActive = false;
             state->ChartPostOnly = false;
+            state->ChartCardHasPos = false;
+            state->ChartCardDragging = false;
+            g_lastResolvedCardH = 0;
             return;
         }
         if (!state->ChartDraftWasActive)
@@ -205,13 +203,21 @@ namespace Trade::Panels
             state->ChartPostOnly = false;
         }
 
-        // Single-press Esc dismissal even when an inner NumberField currently holds active focus
-        if (!state->Engine.Confirm.Active && UI::CancelPressed())
+        auto closeChartCard = [&]()
         {
             state->ChartPostOnly = false;
             state->ChartDraftWasActive = false;
+            state->ChartCardHasPos = false;
+            state->ChartCardDragging = false;
+            g_lastResolvedCardH = 0;
             ResetChartOrderFields(state);
             Trade::Charts::DismissChartOrder(&state->ChartView);
+        };
+
+        // Single-press Esc dismissal even when an inner NumberField currently holds active focus
+        if (!state->Engine.Confirm.Active && UI::CancelPressed())
+        {
+            closeChartCard();
             UI::ClearKeyboardFocus();
             return;
         }
@@ -250,435 +256,523 @@ namespace Trade::Panels
         }
 
         const Size32 winSz = UI::GetWindowSize();
-        const i32 availCardH = winSz.Height - 220;
-        const u16 maxCardH = (u16)(availCardH > 240 ? availCardH : 240);
+        const Rect32 stageRect = state->LastChartStageRect;
+        const i32 fallbackStageW = winSz.Width - (state->Engine.Prefs.ShowRightOrderRail ? 268 : 0);
+        const i32 stageW = (stageRect.Right - stageRect.Left) > 200 ? (stageRect.Right - stageRect.Left) : fallbackStageW;
+        const i32 stageRefH = state->LastChartStageHeight > 190 ? state->LastChartStageHeight : (winSz.Height - 240);
+        const i32 stageH = (stageRect.Bottom - stageRect.Top) > 120 ? (stageRect.Bottom - stageRect.Top) : stageRefH;
+        const i32 clampedCardH = ClampI32(stageH - 8, 180, 520);
+        const u16 maxCardH = (u16)clampedCardH;
+        const i32 cardW = 268;
+        const i32 estNaturalH = spec.Type == Trade::InstType::Swap ? 306 : (allowTpSl ? 282 : 224);
+        const i32 estCardH = clampedCardH < estNaturalH ? clampedCardH : estNaturalH;
+        const i32 activeCardH = (g_lastResolvedCardH > 80 && g_lastResolvedCardH <= clampedCardH) ? g_lastResolvedCardH : estCardH;
+        const i32 maxCardX = (stageW - cardW - 2) > 2 ? (stageW - cardW - 2) : 2;
+        const i32 maxCardY = (stageH - activeCardH - 2) > 2 ? (stageH - activeCardH - 2) : 2;
+
+        if (draft.SpawnSeq != state->SyncedCardSpawnSeq || !state->ChartCardHasPos)
+        {
+            const bool hadPos = state->ChartCardHasPos;
+            state->SyncedCardSpawnSeq = draft.SpawnSeq;
+            state->ChartCardHasPos = true;
+            state->ChartCardDragging = false;
+
+            if (draft.SpawnScreenX > 0 || draft.SpawnScreenY > 0)
+            {
+                const i32 relX = draft.SpawnScreenX - stageRect.Left;
+                const i32 relY = draft.SpawnScreenY - stageRect.Top;
+                i32 cardX = relX + 16;
+                if (cardX + cardW > stageW - 8) cardX = relX - cardW - 16;
+                const i32 maxSpawnY = (stageH - estCardH - 4) > 4 ? (stageH - estCardH - 4) : 4;
+                state->ChartCardX = ClampI32(cardX, 2, maxCardX);
+                state->ChartCardY = ClampI32(relY - 18, 4, maxSpawnY);
+            }
+            else if (!hadPos)
+            {
+                state->ChartCardX = ClampI32(stageW - cardW - 78, 2, maxCardX);
+                state->ChartCardY = 6;
+            }
+        }
+
+        if (state->ChartCardDragging)
+        {
+            const Point32 mp = UI::GetMousePosition();
+            state->ChartCardX = ClampI32((mp.X - stageRect.Left) - state->ChartCardGrabDX, 2, maxCardX);
+            state->ChartCardY = ClampI32((mp.Y - stageRect.Top) - state->ChartCardGrabDY, 2, maxCardY);
+            if (!UI::IsMouseButtonDown(::Input::PointerButton::Left)) state->ChartCardDragging = false;
+        }
+
+        const i32 dispX = ClampI32(state->ChartCardX, 2, maxCardX);
+        const i32 dispY = ClampI32(state->ChartCardY, 2, maxCardY);
 
         UI::ElementOptions cardOpts = UI::ElementOptions{}
                                           .Position(UI::Position::Absolute)
-                                          .Inset(UI::Inset(8, 58, UI::InsetAuto, UI::InsetAuto))
+                                          .Inset(UI::Inset(dispY, UI::InsetAuto, UI::InsetAuto, dispX))
                                           .Layer(UI::Layer::Overlay)
-                                          .Width(UI::SizePixels(262))
+                                          .Width(UI::SizePixels((u16)cardW))
                                           .MaxHeight(UI::SizePixels(maxCardH))
-                                          .Padding(UI::Padding(7, 9))
+                                          .Padding(UI::Padding(3, 2, 2, 2))
                                           .Column()
-                                          .Gap(3)
-                                          .Overflow(UI::Overflow::Auto)
-                                          .ScrollChaining(false)
+                                          .Gap(0)
+                                          .Overflow(UI::Overflow::Hidden)
                                           .Hoverable()
                                           .Clickable()
-                                          .PixelSnapping(false)
                                           .RenderBackground(RenderFloatingOrderCardBg);
 
-        UI::BeginContainer(S("chart_ord_card"), cardOpts);
+        UI::Element& cardEl = UI::BeginContainer(S("chart_ord_card"), cardOpts);
         {
-            // Header row + close button
-            UI::BeginContainer(S("co_hdr"), UI::ElementOptions{}
-                                                .Width(UI::SizeFill())
-                                                .Row()
-                                                .AlignItems(UI::AlignItems::Center)
-                                                .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                .Gap(4));
+            const i32 resolvedCardH = cardEl.Geometry.BorderRect.Bottom - cardEl.Geometry.BorderRect.Top;
+            if (resolvedCardH > 80) g_lastResolvedCardH = resolvedCardH;
+
+            bool closedThisFrame = false;
+            UI::Element& hdrEl = UI::BeginContainer(S("co_hdr"), UI::ElementOptions{}
+                                                                     .Width(UI::SizeFill())
+                                                                     .Height(UI::SizePixels(22))
+                                                                     .FlexShrink(0)
+                                                                     .Padding(UI::Padding(0, 3, 0, 7))
+                                                                     .Row()
+                                                                     .AlignItems(UI::AlignItems::Center)
+                                                                     .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                     .Gap(4)
+                                                                     .Hoverable()
+                                                                     .Clickable()
+                                                                     .SetCursor(UI::Cursor::SizeAll)
+                                                                     .SuppressInteractionOverlays()
+                                                                     .BackgroundColor(Endfield::Tokens::ObsidianBezel)
+                                                                     .Border(UI::Border(0, 0, 1, 0))
+                                                                     .BorderColor(Endfield::Tokens::NearBlack));
             {
-                const SChar* ttl = I18n::ChartOrderCardTitle(lang);
-                UI::Text(S("ttl"), FrameText(ttl),
-                         UI::TextOptions{}
-                             .FlexShrink(1)
-                             .MinWidth(UI::SizePixels(0))
-                             .FontSize(10)
-                             .Bold()
-                             .FontFamily(Endfield::FontForText(ttl, false))
-                             .FontColor(Endfield::AccentText())
-                             .TextWrap(UI::TextWrap::NoWrap));
-
-                if (BuildToolbarPill(S("chart_ord_close"), S("×"), false, false, 18, 6, 11))
+                UI::BeginContainer(
+                    S("lhs"),
+                    UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Row().AlignItems(UI::AlignItems::Center).Gap(6));
                 {
-                    state->ChartPostOnly = false;
-                    state->ChartDraftWasActive = false;
-                    ResetChartOrderFields(state);
-                    Trade::Charts::DismissChartOrder(&state->ChartView);
-                }
-            }
-            UI::EndContainer();
-
-            // Side selector: chart_ord_buy / chart_ord_sell
-            UI::BeginContainer(S("co_side"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(4));
-            {
-                const bool isBuy = (draft.Side == Trade::OrderSide::Buy);
-                auto applySide = [&](Trade::OrderSide targetSide)
-                {
-                    if (draft.Side == targetSide) return;
-                    const Trade::OrderSide prevSide = draft.Side;
-                    draft.Side = targetSide;
-                    AdjustTpSlForSideChange(spec, prevSide, draft.Side, refPx, &draft.TpPrice, &draft.SlPrice);
-                    ResetNumberFieldState(state->ChartTpField);
-                    ResetNumberFieldState(state->ChartSlField);
-                    state->SyncedDraftRevision = ++draft.Revision;
-                };
-                const UI::Button::Result buyRes =
-                    UI::Button::Build(S("chart_ord_buy"), FrameText(I18n::ChartOrderBuyLong(lang, spec.Type)),
-                                      isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Primary().KeyboardFocusable(false)
-                                            : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false));
-                if (buyRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                if (buyRes.Activated()) applySide(Trade::OrderSide::Buy);
-
-                const UI::Button::Result sellRes =
-                    UI::Button::Build(S("chart_ord_sell"), FrameText(I18n::ChartOrderSellShort(lang, spec.Type)),
-                                      !isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Danger().KeyboardFocusable(false)
-                                             : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false));
-                if (sellRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                if (sellRes.Activated()) applySide(Trade::OrderSide::Sell);
-            }
-            UI::EndContainer();
-
-            // Order Type row (chart_ord_limit / chart_ord_mkt + chart_chk_post_only on Limit)
-            UI::BeginContainer(
-                S("co_type"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(4, 3));
-            {
-                const bool isLim = (draft.Type == Trade::OrderType::Limit);
-                if (BuildToolbarPill(S("chart_ord_limit"), I18n::ChartOrderLimit(lang), isLim, false, 20, 8, 10))
-                {
-                    draft.Type = Trade::OrderType::Limit;
-                    if (draft.Price <= 0.0) draft.Price = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
-                    if (state->ChartQtyInUsdt && draft.Price > 0.0)
-                        draft.Quantity = Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / draft.Price, spec.LotSize);
-                    ResetNumberFieldState(state->ChartPriceField);
-                    state->SyncedDraftRevision = ++draft.Revision;
-                }
-                if (BuildToolbarPill(S("chart_ord_mkt"), I18n::ChartOrderMarket(lang), !isLim, false, 20, 8, 10))
-                {
-                    draft.Type = Trade::OrderType::Market;
-                    if (state->ChartQtyInUsdt && spec.LastPrice > 0.0)
-                        draft.Quantity = Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / spec.LastPrice, spec.LotSize);
-                    state->SyncedDraftRevision = ++draft.Revision;
-                }
-                if (isLim)
-                {
-                    UI::MakeElement(S("sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(2)).Height(UI::SizePixels(1)));
-                    const SChar* poLbl = Trade::Tr(lang, S("只做Maker"), S("Post-only"));
-                    const UI::Checkbox::Result poRes = UI::Checkbox::Build(S("chart_chk_post_only"), state->ChartPostOnly, FrameText(poLbl),
-                                                                           UI::Checkbox::Options{}.KeyboardFocusable(false));
-                    if (poRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                    if (poRes.Toggled)
-                    {
-                        state->ChartPostOnly = !state->ChartPostOnly;
-                    }
-                }
-            }
-            UI::EndContainer();
-
-            // Dedicated SWAP Leverage row (dynamic contract MaxLeverage cap)
-            if (spec.Type == Trade::InstType::Swap)
-            {
-                UI::BeginContainer(S("co_lev_row"), UI::ElementOptions{}
-                                                        .Width(UI::SizeFill())
-                                                        .Row()
-                                                        .AlignItems(UI::AlignItems::Center)
-                                                        .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                        .Gap(3));
-                {
-                    SChar levLbl[28];
-                    SStr_Format(levLbl, Trade::IsZh(lang) ? S("杠杆 ≤%.0fx") : S("LEV ≤%.0fx"), maxLev);
-                    UI::Text(
-                        S("l"), FrameText(levLbl),
-                        UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(levLbl, true)).FontColor(Endfield::SteelText()));
-
-                    UI::BeginContainer(S("pills"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(3));
-                    {
-                        f64 levs[5] = {};
-                        const u32 levCount = BuildLeveragePresets(spec, levs);
-                        for (u32 li = 0; li < levCount; li++)
-                        {
-                            SChar lid[20], llbl[10];
-                            SStr_Format(lid, S("chart_lev_%u"), li);
-                            SStr_Format(llbl, S("%.0fx"), levs[li]);
-                            const bool sel = fabs(draft.Leverage - levs[li]) < 0.1;
-                            if (BuildToolbarPill(UI::CopyFrameText(lid), llbl, sel, true, 19, 6, 9))
-                            {
-                                draft.Leverage = levs[li];
-                                state->SyncedDraftRevision = ++draft.Revision;
-                            }
-                        }
-                    }
-                    UI::EndContainer();
+                    UI::MakeElement(S("pip"), UI::ElementOptions{}
+                                                  .FlexShrink(0)
+                                                  .Width(UI::SizePixels(3))
+                                                  .Height(UI::SizePixels(8))
+                                                  .BackgroundColor(Endfield::Tokens::Yellow));
+                    const SChar* ttl = I18n::ChartOrderCardTitle(lang);
+                    UI::Text(S("ttl"), FrameText(ttl),
+                             UI::TextOptions{}
+                                 .FlexShrink(1)
+                                 .MinWidth(UI::SizePixels(0))
+                                 .FontSize(10)
+                                 .Bold()
+                                 .FontFamily(Endfield::FontForText(ttl, true))
+                                 .FontColor(Color(0xF0F2F0))
+                                 .TextWrap(UI::TextWrap::NoWrap)
+                                 .TextOverflow(Renderer::TextOverflow::Ellipsis));
                 }
                 UI::EndContainer();
+
+                if (BuildBezelPill(S("chart_ord_close"), S("×"), false, false, 16, 6, 10))
+                {
+                    closedThisFrame = true;
+                    closeChartCard();
+                }
+            }
+            const UI::ElementResult hdrRes = UI::EndContainer();
+            if (!closedThisFrame && hdrRes.MousePressed(::Input::PointerButton::Left))
+            {
+                const Point32 mp = UI::GetMousePosition();
+                if (hdrEl.Geometry.BorderRect.Right <= hdrEl.Geometry.BorderRect.Left || mp.X < hdrEl.Geometry.BorderRect.Right - 26)
+                {
+                    UI::ClearKeyboardFocus();
+                    state->ChartCardDragging = true;
+                    state->ChartCardX = dispX;
+                    state->ChartCardY = dispY;
+                    state->ChartCardGrabDX = mp.X - (stageRect.Left + dispX);
+                    state->ChartCardGrabDY = mp.Y - (stageRect.Top + dispY);
+                }
             }
 
-            // Price row (Limit NumberField or hover-wheelable Market price pill that auto-promotes to Limit on wheel/click)
-            UI::Element& pxRowEl = BeginWheelRow(S("co_px_row"), 4);
+            UI::BeginContainer(S("co_body"), UI::ElementOptions{}
+                                                 .Width(UI::SizeFill())
+                                                 .FlexGrow(1)
+                                                 .MinHeight(UI::SizePixels(0))
+                                                 .Padding(UI::Padding(5, 6))
+                                                 .Column()
+                                                 .Gap(3)
+                                                 .Overflow(UI::Overflow::Auto)
+                                                 .ScrollChaining(false));
             {
-                const SChar* pxLbl = I18n::ChartOrderPrice(lang);
-                UI::Text(S("l"), FrameText(pxLbl),
-                         UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(pxLbl, true)).FontColor(Endfield::SteelText()));
-                if (draft.Type == Trade::OrderType::Limit)
+
+                // Side selector: chart_ord_buy / chart_ord_sell
+                UI::BeginContainer(S("co_side"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(4));
                 {
-                    const UI::NumberField::Result pr = UI::NumberField::Build(
-                        S("chart_ord_px"), state->ChartPriceField, draft.Price,
-                        UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDec).Width(UI::SizePixels(178)));
-                    if (pr.Changed)
+                    const bool isBuy = (draft.Side == Trade::OrderSide::Buy);
+                    auto applySide = [&](Trade::OrderSide targetSide)
                     {
-                        draft.Price = Trade::SnapPriceToTick(pr.Value, spec.TickSize);
-                        if (state->ChartQtyInUsdt && draft.Price > 0.0)
-                            draft.Quantity = Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / draft.Price, spec.LotSize);
+                        if (draft.Side == targetSide) return;
+                        const Trade::OrderSide prevSide = draft.Side;
+                        draft.Side = targetSide;
+                        AdjustTpSlForSideChange(spec, prevSide, draft.Side, refPx, &draft.TpPrice, &draft.SlPrice);
+                        ResetNumberFieldState(state->ChartTpField);
+                        ResetNumberFieldState(state->ChartSlField);
                         state->SyncedDraftRevision = ++draft.Revision;
-                    }
+                    };
+                    const UI::Button::Result buyRes =
+                        UI::Button::Build(S("chart_ord_buy"), FrameText(I18n::ChartOrderBuyLong(lang, spec.Type)),
+                                          isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Primary().KeyboardFocusable(false)
+                                                : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false));
+                    if (buyRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                    if (buyRes.Activated()) applySide(Trade::OrderSide::Buy);
+
+                    const UI::Button::Result sellRes =
+                        UI::Button::Build(S("chart_ord_sell"), FrameText(I18n::ChartOrderSellShort(lang, spec.Type)),
+                                          !isBuy ? UI::Button::Options{}.Small().FlexGrow(1).Danger().KeyboardFocusable(false)
+                                                 : UI::Button::Options{}.Small().FlexGrow(1).Secondary().KeyboardFocusable(false));
+                    if (sellRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                    if (sellRes.Activated()) applySide(Trade::OrderSide::Sell);
                 }
-                else
+                UI::EndContainer();
+
+                // Order Type row (chart_ord_limit / chart_ord_mkt + chart_chk_post_only on Limit)
+                UI::BeginContainer(
+                    S("co_type"),
+                    UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(4, 3));
                 {
-                    SChar mktPxStr[28], mktTag[64];
-                    Trade::FormatPrice(mktPxStr, 28, spec.LastPrice, spec.TickSize);
-                    SStr_Format(mktTag, Trade::IsZh(lang) ? S("市价 %s · 滚轮限价") : S("MKT %s · WHEEL"), mktPxStr);
-                    if (BuildToolbarPill(S("chart_ord_mkt_px"), mktTag, false, false, 24, 8, 9) && !isLive)
+                    const bool isLim = (draft.Type == Trade::OrderType::Limit);
+                    if (BuildToolbarPill(S("chart_ord_limit"), I18n::ChartOrderLimit(lang), isLim, false, 20, 8, 10))
                     {
                         draft.Type = Trade::OrderType::Limit;
-                        draft.Price = Trade::SnapPriceToTick(spec.LastPrice > 0.0 ? spec.LastPrice : draft.Price, spec.TickSize);
+                        if (draft.Price <= 0.0) draft.Price = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
+                        if (state->ChartQtyInUsdt && draft.Price > 0.0)
+                            draft.Quantity = Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / draft.Price, spec.LotSize);
                         ResetNumberFieldState(state->ChartPriceField);
                         state->SyncedDraftRevision = ++draft.Revision;
                     }
-                }
-
-                const UI::NumberField::State* focusGuard = (draft.Type == Trade::OrderType::Limit) ? state->ChartPriceField : nullptr;
-                const i32 pxWheelSteps = ConsumeUnfocusedWheelSteps(pxRowEl, !isLive, focusGuard);
-                if (pxWheelSteps != 0) StepDraftPriceByWheel(state, spec, pxStep, allowTpSl, pxWheelSteps);
-            }
-            EndWheelRow(pxRowEl);
-
-            const f64 curRefPx = (draft.Type == Trade::OrderType::Limit && draft.Price > 0.0) ? draft.Price : spec.LastPrice;
-
-            // Quantity field + [<Base> | USDT] unit toggle + hover-wheel stepping
-            UI::Element& qtyRowEl = BeginWheelRow(S("co_qty_row"), 3);
-            {
-                UI::BeginContainer(S("q_lhs"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(2));
-                {
-                    const SChar* qLbl = I18n::ChartOrderQty(lang);
-                    UI::Text(S("l"), FrameText(qLbl),
-                             UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(qLbl, true)).FontColor(Endfield::SteelText()));
-                    const SChar* baseLbl = spec.BaseCcy[0] ? spec.BaseCcy : S("BASE");
-                    if (BuildChartUnitPill(S("chart_unit_base"), baseLbl, !state->ChartQtyInUsdt) && state->ChartQtyInUsdt)
+                    if (BuildToolbarPill(S("chart_ord_mkt"), I18n::ChartOrderMarket(lang), !isLim, false, 20, 8, 10))
                     {
-                        state->ChartQtyInUsdt = false;
-                        if (curRefPx > 0.0) draft.Quantity = Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / curRefPx, spec.LotSize);
-                        ResetNumberFieldState(state->ChartQtyField);
+                        draft.Type = Trade::OrderType::Market;
+                        if (state->ChartQtyInUsdt && spec.LastPrice > 0.0)
+                            draft.Quantity = Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / spec.LastPrice, spec.LotSize);
                         state->SyncedDraftRevision = ++draft.Revision;
                     }
-                    if (BuildChartUnitPill(S("chart_unit_usdt"), S("USDT"), state->ChartQtyInUsdt) && !state->ChartQtyInUsdt)
+                    if (isLim)
                     {
-                        state->ChartQtyInUsdt = true;
-                        state->ChartUsdtDraft = (curRefPx > 0.0) ? (floor(draft.Quantity * curRefPx * 100.0 + 0.5) / 100.0) : 0.0;
-                        ResetNumberFieldState(state->ChartQtyField);
+                        UI::MakeElement(S("sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(2)).Height(UI::SizePixels(1)));
+                        const SChar* poLbl = Trade::Tr(lang, S("只做Maker"), S("Post-only"));
+                        const UI::Checkbox::Result poRes =
+                            UI::Checkbox::Build(S("chart_chk_post_only"), state->ChartPostOnly, FrameText(poLbl),
+                                                UI::Checkbox::Options{}.KeyboardFocusable(false));
+                        if (poRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                        if (poRes.Toggled) state->ChartPostOnly = !state->ChartPostOnly;
                     }
                 }
                 UI::EndContainer();
 
-                auto syncQtyFromInput = [&](f64 rawVal, bool clampMinLot)
+                // Dedicated SWAP Leverage row (dynamic contract MaxLeverage cap)
+                if (spec.Type == Trade::InstType::Swap)
                 {
-                    if (state->ChartQtyInUsdt)
+                    UI::BeginContainer(S("co_lev_row"), UI::ElementOptions{}
+                                                            .Width(UI::SizeFill())
+                                                            .Row()
+                                                            .AlignItems(UI::AlignItems::Center)
+                                                            .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                            .Gap(3));
                     {
-                        state->ChartUsdtDraft = rawVal >= 0.0 ? (floor(rawVal * 100.0 + 0.5) / 100.0) : 0.0;
-                        draft.Quantity =
-                            (curRefPx > 0.0) ? Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / curRefPx, spec.LotSize) : 0.0;
+                        SChar levLbl[28];
+                        SStr_Format(levLbl, Trade::IsZh(lang) ? S("杠杆 ≤%.0fx") : S("LEV ≤%.0fx"), maxLev);
+                        UI::Text(S("l"), FrameText(levLbl),
+                                 UI::TextOptions{}
+                                     .FontSize(10)
+                                     .FontFamily(Endfield::FontForText(levLbl, true))
+                                     .FontColor(Endfield::SteelText()));
+
+                        UI::BeginContainer(S("pills"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(3));
+                        {
+                            f64 levs[5] = {};
+                            const u32 levCount = BuildLeveragePresets(spec, levs);
+                            for (u32 li = 0; li < levCount; li++)
+                            {
+                                SChar lid[20], llbl[10];
+                                SStr_Format(lid, S("chart_lev_%u"), li);
+                                SStr_Format(llbl, S("%.0fx"), levs[li]);
+                                const bool sel = fabs(draft.Leverage - levs[li]) < 0.1;
+                                if (BuildToolbarPill(UI::CopyFrameText(lid), llbl, sel, true, 19, 6, 9))
+                                {
+                                    draft.Leverage = levs[li];
+                                    state->SyncedDraftRevision = ++draft.Revision;
+                                }
+                            }
+                        }
+                        UI::EndContainer();
+                    }
+                    UI::EndContainer();
+                }
+
+                // Price row (Limit NumberField or hover-wheelable Market price pill that auto-promotes to Limit on wheel/click)
+                UI::Element& pxRowEl = BeginWheelRow(S("co_px_row"), 4);
+                {
+                    const SChar* pxLbl = I18n::ChartOrderPrice(lang);
+                    UI::Text(
+                        S("l"), FrameText(pxLbl),
+                        UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(pxLbl, true)).FontColor(Endfield::SteelText()));
+                    if (draft.Type == Trade::OrderType::Limit)
+                    {
+                        const UI::NumberField::Result pr = UI::NumberField::Build(
+                            S("chart_ord_px"), state->ChartPriceField, draft.Price,
+                            UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDec).Width(UI::SizePixels(166)));
+                        if (pr.Changed)
+                        {
+                            draft.Price = Trade::SnapPriceToTick(pr.Value, spec.TickSize);
+                            if (state->ChartQtyInUsdt && draft.Price > 0.0)
+                                draft.Quantity = Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / draft.Price, spec.LotSize);
+                            state->SyncedDraftRevision = ++draft.Revision;
+                        }
                     }
                     else
                     {
-                        const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : qtyStep;
-                        const f64 clamped = (clampMinLot && rawVal < lot) ? lot : (rawVal >= 0.0 ? rawVal : 0.0);
-                        draft.Quantity = Trade::SnapQtyToLot(clamped, spec.LotSize);
-                        state->ChartUsdtDraft = (curRefPx > 0.0) ? (floor(draft.Quantity * curRefPx * 100.0 + 0.5) / 100.0) : 0.0;
+                        SChar mktPxStr[28], mktTag[64];
+                        Trade::FormatPrice(mktPxStr, 28, spec.LastPrice, spec.TickSize);
+                        SStr_Format(mktTag, Trade::IsZh(lang) ? S("市价 %s · 滚轮限价") : S("MKT %s · WHEEL"), mktPxStr);
+                        if (BuildToolbarPill(S("chart_ord_mkt_px"), mktTag, false, false, 24, 8, 9) && !isLive)
+                        {
+                            draft.Type = Trade::OrderType::Limit;
+                            draft.Price = Trade::SnapPriceToTick(spec.LastPrice > 0.0 ? spec.LastPrice : draft.Price, spec.TickSize);
+                            ResetNumberFieldState(state->ChartPriceField);
+                            state->SyncedDraftRevision = ++draft.Revision;
+                        }
                     }
-                    state->SyncedDraftRevision = ++draft.Revision;
-                };
 
-                const UI::NumberField::Result qr = UI::NumberField::Build(S("chart_ord_qty"), state->ChartQtyField,
-                                                                          state->ChartQtyInUsdt ? state->ChartUsdtDraft : draft.Quantity,
-                                                                          UI::NumberField::Options{}
-                                                                              .Small()
-                                                                              .Min(0.0)
-                                                                              .Step(state->ChartQtyInUsdt ? 100.0 : qtyStep)
-                                                                              .Decimals(state->ChartQtyInUsdt ? (u8)2 : qtyDec)
-                                                                              .Width(UI::SizePixels(134)));
-                if (qr.Changed) syncQtyFromInput(qr.Value, false);
-
-                const i32 qtyWheelSteps = ConsumeUnfocusedWheelSteps(qtyRowEl, !isLive, state->ChartQtyField);
-                if (qtyWheelSteps != 0)
-                {
-                    const f64 baseVal = state->ChartQtyInUsdt ? state->ChartUsdtDraft : draft.Quantity;
-                    const f64 stepVal = state->ChartQtyInUsdt ? 100.0 : qtyStep;
-                    syncQtyFromInput(baseVal + (f64)qtyWheelSteps * stepVal, true);
-                    ResetNumberFieldState(state->ChartQtyField);
+                    const UI::NumberField::State* focusGuard = (draft.Type == Trade::OrderType::Limit) ? state->ChartPriceField : nullptr;
+                    const i32 pxWheelSteps = ConsumeUnfocusedWheelSteps(pxRowEl, !isLive, focusGuard);
+                    if (pxWheelSteps != 0) StepDraftPriceByWheel(state, spec, pxStep, allowTpSl, pxWheelSteps);
                 }
-            }
-            EndWheelRow(qtyRowEl);
+                EndWheelRow(pxRowEl);
 
-            const bool belowMinQty = (draft.Quantity + 1e-12 < minOrdQty);
-            if (state->ChartQtyInUsdt || (draft.Quantity > 0.0 && belowMinQty))
-            {
-                SChar qBuf[24], minBuf[24], hintBuf[96];
-                Trade::FormatQty(qBuf, 24, draft.Quantity);
-                Trade::FormatQty(minBuf, 24, minOrdQty);
-                if (belowMinQty)
-                    SStr_Format(hintBuf, Trade::IsZh(lang) ? S("≈ %s %s · 最小 %s") : S("≈ %s %s · Min %s"), qBuf, spec.BaseCcy, minBuf);
+                const f64 curRefPx = (draft.Type == Trade::OrderType::Limit && draft.Price > 0.0) ? draft.Price : spec.LastPrice;
+
+                // Quantity field + [<Base> | USDT] unit toggle + hover-wheel stepping
+                UI::Element& qtyRowEl = BeginWheelRow(S("co_qty_row"), 3);
+                {
+                    UI::BeginContainer(S("q_lhs"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(2));
+                    {
+                        const SChar* qLbl = I18n::ChartOrderQty(lang);
+                        UI::Text(
+                            S("l"), FrameText(qLbl),
+                            UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(qLbl, true)).FontColor(Endfield::SteelText()));
+                        const SChar* baseLbl = spec.BaseCcy[0] ? spec.BaseCcy : S("BASE");
+                        if (BuildToolbarPill(S("chart_unit_base"), baseLbl, !state->ChartQtyInUsdt, true, 18, 4, 9) &&
+                            state->ChartQtyInUsdt)
+                        {
+                            state->ChartQtyInUsdt = false;
+                            if (curRefPx > 0.0)
+                                draft.Quantity = Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / curRefPx, spec.LotSize);
+                            ResetNumberFieldState(state->ChartQtyField);
+                            state->SyncedDraftRevision = ++draft.Revision;
+                        }
+                        if (BuildToolbarPill(S("chart_unit_usdt"), S("USDT"), state->ChartQtyInUsdt, true, 18, 4, 9) &&
+                            !state->ChartQtyInUsdt)
+                        {
+                            state->ChartQtyInUsdt = true;
+                            state->ChartUsdtDraft = (curRefPx > 0.0) ? (floor(draft.Quantity * curRefPx * 100.0 + 0.5) / 100.0) : 0.0;
+                            ResetNumberFieldState(state->ChartQtyField);
+                        }
+                    }
+                    UI::EndContainer();
+
+                    auto syncQtyFromInput = [&](f64 rawVal, bool clampMinLot)
+                    {
+                        if (state->ChartQtyInUsdt)
+                        {
+                            state->ChartUsdtDraft = rawVal >= 0.0 ? (floor(rawVal * 100.0 + 0.5) / 100.0) : 0.0;
+                            draft.Quantity =
+                                (curRefPx > 0.0) ? Trade::SnapQtyToLot((state->ChartUsdtDraft + 1e-9) / curRefPx, spec.LotSize) : 0.0;
+                        }
+                        else
+                        {
+                            const f64 lot = spec.LotSize > 0.0 ? spec.LotSize : qtyStep;
+                            const f64 clamped = (clampMinLot && rawVal < lot) ? lot : (rawVal >= 0.0 ? rawVal : 0.0);
+                            draft.Quantity = Trade::SnapQtyToLot(clamped, spec.LotSize);
+                            state->ChartUsdtDraft = (curRefPx > 0.0) ? (floor(draft.Quantity * curRefPx * 100.0 + 0.5) / 100.0) : 0.0;
+                        }
+                        state->SyncedDraftRevision = ++draft.Revision;
+                    };
+
+                    const UI::NumberField::Result qr = UI::NumberField::Build(
+                        S("chart_ord_qty"), state->ChartQtyField, state->ChartQtyInUsdt ? state->ChartUsdtDraft : draft.Quantity,
+                        UI::NumberField::Options{}
+                            .Small()
+                            .Min(0.0)
+                            .Step(state->ChartQtyInUsdt ? 100.0 : qtyStep)
+                            .Decimals(state->ChartQtyInUsdt ? (u8)2 : qtyDec)
+                            .Width(UI::SizePixels(126)));
+                    if (qr.Changed) syncQtyFromInput(qr.Value, false);
+
+                    const i32 qtyWheelSteps = ConsumeUnfocusedWheelSteps(qtyRowEl, !isLive, state->ChartQtyField);
+                    if (qtyWheelSteps != 0)
+                    {
+                        const f64 baseVal = state->ChartQtyInUsdt ? state->ChartUsdtDraft : draft.Quantity;
+                        const f64 stepVal = state->ChartQtyInUsdt ? 100.0 : qtyStep;
+                        syncQtyFromInput(baseVal + (f64)qtyWheelSteps * stepVal, true);
+                        ResetNumberFieldState(state->ChartQtyField);
+                    }
+                }
+                EndWheelRow(qtyRowEl);
+
+                const bool belowMinQty = (draft.Quantity + 1e-12 < minOrdQty);
+                if (state->ChartQtyInUsdt || (draft.Quantity > 0.0 && belowMinQty))
+                {
+                    SChar qBuf[24], minBuf[24], hintBuf[96];
+                    Trade::FormatQty(qBuf, 24, draft.Quantity);
+                    Trade::FormatQty(minBuf, 24, minOrdQty);
+                    if (belowMinQty)
+                        SStr_Format(hintBuf, Trade::IsZh(lang) ? S("≈ %s %s · 最小 %s") : S("≈ %s %s · Min %s"), qBuf, spec.BaseCcy,
+                                    minBuf);
+                    else
+                        SStr_Format(hintBuf, Trade::IsZh(lang) ? S("≈ %s %s (最小 %s)") : S("≈ %s %s (Min %s)"), qBuf, spec.BaseCcy,
+                                    minBuf);
+                    UI::Text(S("co_unit_hint"), FrameText(hintBuf),
+                             UI::TextOptions{}
+                                 .Width(UI::SizeFill())
+                                 .FontSize(9)
+                                 .FontFamily(Endfield::FontForText(hintBuf, true))
+                                 .FontColor(belowMinQty ? Endfield::NegativeText() : Endfield::CyanText())
+                                 .TextWrap(UI::TextWrap::Wrap));
+                }
+
+                UI::BeginContainer(
+                    S("co_pct_row"),
+                    UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(3, 3));
+                {
+                    const f64 c_pcts[3] = {0.25, 0.50, 1.0};
+                    const SChar* c_pctIds[3] = {S("chart_ord_pct_25"), S("chart_ord_pct_50"), S("chart_ord_pct_100")};
+                    const SChar* c_pctLbls[3] = {S("25%"), S("50%"), I18n::TicketMaxBtn(lang)};
+                    for (u32 pi = 0; pi < 3; pi++)
+                    {
+                        if (BuildToolbarPill(c_pctIds[pi], c_pctLbls[pi], false, false, 19, 5, 9))
+                        {
+                            draft.Quantity =
+                                ComputePercentOrderQty(state, spec, draft.Side, draft.Type, curRefPx, draft.Leverage, c_pcts[pi]);
+                            state->ChartUsdtDraft = (curRefPx > 0.0) ? (floor(draft.Quantity * curRefPx * 100.0 + 0.5) / 100.0) : 0.0;
+                            ResetNumberFieldState(state->ChartQtyField);
+                            state->SyncedDraftRevision = ++draft.Revision;
+                        }
+                    }
+                    if (allowTpSl)
+                    {
+                        auto buildPresetPill =
+                            [&](const SChar* id, const SChar* baseTxt, f64& target, f64 mult, UI::NumberField::State*& fld)
+                        {
+                            SChar preLbl[24];
+                            SStr_Format(preLbl, S("+%s"), baseTxt);
+                            if (BuildToolbarPill(id, preLbl, target > 0.0, true, 19, 5, 9))
+                            {
+                                target = (target > 0.0) ? 0.0 : Trade::SnapPriceToTick(curRefPx * mult, spec.TickSize);
+                                ResetNumberFieldState(fld);
+                                state->SyncedDraftRevision = ++draft.Revision;
+                            }
+                        };
+                        const bool isBuy = (draft.Side == Trade::OrderSide::Buy);
+                        buildPresetPill(S("chart_ord_tp_preset"), I18n::ChartOrderTp(lang), draft.TpPrice, isBuy ? 1.02 : 0.98,
+                                        state->ChartTpField);
+                        buildPresetPill(S("chart_ord_sl_preset"), I18n::ChartOrderSl(lang), draft.SlPrice, isBuy ? 0.99 : 1.01,
+                                        state->ChartSlField);
+                    }
+                }
+                UI::EndContainer();
+
+                const bool tpInvalid = allowTpSl && IsTpPriceInvalid(spec.Type, draft.Side, curRefPx, draft.TpPrice);
+                const bool slInvalid = allowTpSl && IsSlPriceInvalid(spec.Type, draft.Side, curRefPx, draft.SlPrice);
+
+                if (allowTpSl)
+                {
+                    const f64 tickGuard = spec.TickSize > 0.0 ? spec.TickSize : pxStep;
+                    BuildChartTpSlRow(state, spec, true, S("co_tp_row"), S("chart_ord_tp"), I18n::ChartOrderTp(lang),
+                                      Endfield::PositiveText(), state->ChartTpField, &draft.TpPrice, curRefPx, tpSlStep, tickGuard, pxDec,
+                                      tpInvalid, isLive);
+                    BuildChartTpSlRow(state, spec, false, S("co_sl_row"), S("chart_ord_sl"), I18n::ChartOrderSl(lang),
+                                      Endfield::NegativeText(), state->ChartSlField, &draft.SlPrice, curRefPx, tpSlStep, tickGuard, pxDec,
+                                      slInvalid, isLive);
+                }
+
+                // Live Read-Only notice, TP/SL error feedback, or R:R / Est Margin telemetry line
+                SChar rrLine[120];
+                Color rrColor = Endfield::AccentText();
+                if (isLive)
+                {
+                    SStr_Copy(rrLine,
+                              Trade::Tr(lang, S("实盘只读模式 — 切换至「模拟盘」可下单"), S("LIVE READ-ONLY — SWITCH TO SIM TO TRADE")));
+                    rrColor = Endfield::CyanText();
+                }
+                else if (tpInvalid || slInvalid)
+                {
+                    SStr_Copy(rrLine, (draft.Side == Trade::OrderSide::Buy) ? Trade::Tr(lang, S("止盈需高于委托价，止损需低于委托价"),
+                                                                                        S("BUY: TP must be > entry, SL < entry"))
+                                                                            : Trade::Tr(lang, S("做空止盈需低于委托价，止损需高于委托价"),
+                                                                                        S("SHORT: TP must be < entry, SL > entry")));
+                    rrColor = Endfield::NegativeText();
+                }
+                else if (allowTpSl && draft.TpPrice > 0.0 && draft.SlPrice > 0.0 && curRefPx > 0.0)
+                {
+                    const f64 dir = draft.Side == Trade::OrderSide::Buy ? 1.0 : -1.0;
+                    const f64 tpDist = (draft.TpPrice - curRefPx) * dir;
+                    const f64 slDist = (curRefPx - draft.SlPrice) * dir;
+                    const f64 tpUsdt = (tpDist > 0.0 ? tpDist : 0.0) * draft.Quantity;
+                    const f64 slUsdt = (slDist > 0.0 ? slDist : 0.0) * draft.Quantity;
+                    const f64 rr = slUsdt > 1e-6 ? (tpUsdt / slUsdt) : 0.0;
+                    I18n::FormatChartRrSummary(rrLine, 120, lang, tpUsdt, slUsdt, rr);
+                }
                 else
-                    SStr_Format(hintBuf, Trade::IsZh(lang) ? S("≈ %s %s (最小 %s)") : S("≈ %s %s (Min %s)"), qBuf, spec.BaseCcy, minBuf);
-                UI::Text(S("co_unit_hint"), FrameText(hintBuf),
+                {
+                    const f64 lev = spec.Type == Trade::InstType::Spot ? 1.0 : (draft.Leverage > 1.0 ? draft.Leverage : 1.0);
+                    I18n::FormatEstMargin(rrLine, 120, lang, (curRefPx * draft.Quantity) / lev);
+                }
+                UI::Text(S("co_rr"), FrameText(rrLine),
                          UI::TextOptions{}
                              .Width(UI::SizeFill())
                              .FontSize(9)
-                             .FontFamily(Endfield::FontForText(hintBuf, true))
-                             .FontColor(belowMinQty ? Endfield::NegativeText() : Endfield::CyanText())
+                             .FontFamily(Endfield::FontForText(rrLine, true))
+                             .FontColor(rrColor)
                              .TextWrap(UI::TextWrap::Wrap));
-            }
 
-            UI::BeginContainer(
-                S("co_pct_row"),
-                UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(3, 3));
-            {
-                const f64 c_pcts[3] = {0.25, 0.50, 1.0};
-                const SChar* c_pctIds[3] = {S("chart_ord_pct_25"), S("chart_ord_pct_50"), S("chart_ord_pct_100")};
-                const SChar* c_pctLbls[3] = {S("25%"), S("50%"), I18n::TicketMaxBtn(lang)};
-                for (u32 pi = 0; pi < 3; pi++)
+                // Cancel & Signal-Yellow Submit buttons
+                UI::BeginContainer(S("co_acts"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(6));
                 {
-                    if (BuildToolbarPill(c_pctIds[pi], c_pctLbls[pi], false, false, 19, 5, 9))
+                    const UI::Button::Result canRes = UI::Button::Build(S("chart_ord_cancel"), FrameText(I18n::ChartOrderCancel(lang)),
+                                                                        UI::Button::Options{}.Small().Secondary().KeyboardFocusable(false));
+                    if (canRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                    if (canRes.Activated()) closeChartCard();
+
+                    UI::Button::Begin(S("chart_ord_submit"), UI::Button::Options{}
+                                                                 .FlexGrow(1)
+                                                                 .Height(UI::SizePixels(27))
+                                                                 .Border(UI::Border(isLive ? 1 : 0))
+                                                                 .BorderColor(Endfield::SubtleRingColor())
+                                                                 .BackgroundColor(Endfield::WellBg())
+                                                                 .JustifyContent(UI::JustifyContent::Center)
+                                                                 .AlignItems(UI::AlignItems::Center)
+                                                                 .KeyboardFocusable(false)
+                                                                 .Disabled(isLive)
+                                                                 .SuppressInteractionOverlays()
+                                                                 .RenderBackground(isLive ? nullptr : Endfield::RenderNotchedPrimaryCtaBg));
                     {
-                        draft.Quantity = ComputePercentOrderQty(state, spec, draft.Side, draft.Type, curRefPx, draft.Leverage, c_pcts[pi]);
-                        state->ChartUsdtDraft = (curRefPx > 0.0) ? (floor(draft.Quantity * curRefPx * 100.0 + 0.5) / 100.0) : 0.0;
-                        ResetNumberFieldState(state->ChartQtyField);
-                        state->SyncedDraftRevision = ++draft.Revision;
+                        const SChar* subTxt = isLive ? Trade::Tr(lang, S("实盘只读"), S("READ-ONLY")) : I18n::ChartOrderSubmit(lang);
+                        UI::Text(S("lbl"), FrameText(subTxt),
+                                 UI::TextOptions{}
+                                     .FontSize(11)
+                                     .Bold()
+                                     .FontFamily(Endfield::FontForText(subTxt, false))
+                                     .FontColor(isLive ? Endfield::SteelText() : Endfield::Tokens::NearBlack));
+                    }
+                    const UI::ElementResult subRes = UI::Button::End();
+                    if (subRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
+                    if (subRes.Activated() && !isLive)
+                    {
+                        const f64 lev = spec.Type == Trade::InstType::Spot ? 1.0 : draft.Leverage;
+                        const f64 subTp = allowTpSl ? draft.TpPrice : 0.0;
+                        const f64 subSl = allowTpSl ? draft.SlPrice : 0.0;
+                        const bool subPostOnly = (draft.Type == Trade::OrderType::Limit) && state->ChartPostOnly;
+                        const bool ok =
+                            Trade::StageOrSubmitOrder(&state->Engine, state->Engine.SelectedInstrument, draft.Side, draft.Type, draft.Price,
+                                                      draft.Quantity, lev, subTp, subSl, false, Trade::OrderSource::Manual,
+                                                      state->Engine.Prefs.UseChartOrderConfirm, NowSeconds(), subPostOnly);
+                        if (ok) closeChartCard();
                     }
                 }
-                if (allowTpSl)
-                {
-                    SChar tpPre[24], slPre[24];
-                    SStr_Format(tpPre, S("+%s"), I18n::ChartOrderTp(lang));
-                    SStr_Format(slPre, S("+%s"), I18n::ChartOrderSl(lang));
-                    if (BuildToolbarPill(S("chart_ord_tp_preset"), tpPre, draft.TpPrice > 0.0, true, 19, 5, 9))
-                    {
-                        draft.TpPrice =
-                            (draft.TpPrice > 0.0)
-                                ? 0.0
-                                : Trade::SnapPriceToTick(curRefPx * (draft.Side == Trade::OrderSide::Buy ? 1.02 : 0.98), spec.TickSize);
-                        ResetNumberFieldState(state->ChartTpField);
-                        state->SyncedDraftRevision = ++draft.Revision;
-                    }
-                    if (BuildToolbarPill(S("chart_ord_sl_preset"), slPre, draft.SlPrice > 0.0, true, 19, 5, 9))
-                    {
-                        draft.SlPrice =
-                            (draft.SlPrice > 0.0)
-                                ? 0.0
-                                : Trade::SnapPriceToTick(curRefPx * (draft.Side == Trade::OrderSide::Buy ? 0.99 : 1.01), spec.TickSize);
-                        ResetNumberFieldState(state->ChartSlField);
-                        state->SyncedDraftRevision = ++draft.Revision;
-                    }
-                }
-            }
-            UI::EndContainer();
-
-            const bool tpInvalid = allowTpSl && IsTpPriceInvalid(spec.Type, draft.Side, curRefPx, draft.TpPrice);
-            const bool slInvalid = allowTpSl && IsSlPriceInvalid(spec.Type, draft.Side, curRefPx, draft.SlPrice);
-
-            if (allowTpSl)
-            {
-                const f64 tickGuard = spec.TickSize > 0.0 ? spec.TickSize : pxStep;
-                BuildChartTpSlRow(state, spec, true, S("co_tp_row"), S("chart_ord_tp"), I18n::ChartOrderTp(lang), Endfield::PositiveText(),
-                                  state->ChartTpField, &draft.TpPrice, curRefPx, tpSlStep, tickGuard, pxDec, tpInvalid, isLive);
-                BuildChartTpSlRow(state, spec, false, S("co_sl_row"), S("chart_ord_sl"), I18n::ChartOrderSl(lang), Endfield::NegativeText(),
-                                  state->ChartSlField, &draft.SlPrice, curRefPx, tpSlStep, tickGuard, pxDec, slInvalid, isLive);
-            }
-
-            // Live Read-Only notice, TP/SL error feedback, or R:R / Est Margin telemetry line
-            SChar rrLine[120];
-            Color rrColor = Endfield::AccentText();
-            if (isLive)
-            {
-                SStr_Copy(rrLine,
-                          Trade::Tr(lang, S("实盘只读模式 — 切换至「模拟盘」可下单"), S("LIVE READ-ONLY — SWITCH TO SIM TO TRADE")));
-                rrColor = Endfield::CyanText();
-            }
-            else if (tpInvalid || slInvalid)
-            {
-                SStr_Copy(rrLine,
-                          (draft.Side == Trade::OrderSide::Buy)
-                              ? Trade::Tr(lang, S("止盈需高于委托价，止损需低于委托价"), S("BUY: TP must be > entry, SL < entry"))
-                              : Trade::Tr(lang, S("做空止盈需低于委托价，止损需高于委托价"), S("SHORT: TP must be < entry, SL > entry")));
-                rrColor = Endfield::NegativeText();
-            }
-            else if (allowTpSl && draft.TpPrice > 0.0 && draft.SlPrice > 0.0 && curRefPx > 0.0)
-            {
-                const f64 dir = draft.Side == Trade::OrderSide::Buy ? 1.0 : -1.0;
-                const f64 tpDist = (draft.TpPrice - curRefPx) * dir;
-                const f64 slDist = (curRefPx - draft.SlPrice) * dir;
-                const f64 tpUsdt = (tpDist > 0.0 ? tpDist : 0.0) * draft.Quantity;
-                const f64 slUsdt = (slDist > 0.0 ? slDist : 0.0) * draft.Quantity;
-                const f64 rr = slUsdt > 1e-6 ? (tpUsdt / slUsdt) : 0.0;
-                I18n::FormatChartRrSummary(rrLine, 120, lang, tpUsdt, slUsdt, rr);
-            }
-            else
-            {
-                const f64 lev = spec.Type == Trade::InstType::Spot ? 1.0 : (draft.Leverage > 1.0 ? draft.Leverage : 1.0);
-                I18n::FormatEstMargin(rrLine, 120, lang, (curRefPx * draft.Quantity) / lev);
-            }
-            UI::Text(S("co_rr"), FrameText(rrLine),
-                     UI::TextOptions{}
-                         .Width(UI::SizeFill())
-                         .FontSize(9)
-                         .FontFamily(Endfield::FontForText(rrLine, true))
-                         .FontColor(rrColor)
-                         .TextWrap(UI::TextWrap::Wrap));
-
-            // Cancel & Signal-Yellow Submit buttons
-            UI::BeginContainer(S("co_acts"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(6));
-            {
-                const UI::Button::Result canRes = UI::Button::Build(S("chart_ord_cancel"), FrameText(I18n::ChartOrderCancel(lang)),
-                                                                    UI::Button::Options{}.Small().Secondary().KeyboardFocusable(false));
-                if (canRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                if (canRes.Activated())
-                {
-                    state->ChartPostOnly = false;
-                    state->ChartDraftWasActive = false;
-                    ResetChartOrderFields(state);
-                    Trade::Charts::DismissChartOrder(&state->ChartView);
-                }
-
-                UI::Button::Begin(S("chart_ord_submit"), UI::Button::Options{}
-                                                             .FlexGrow(1)
-                                                             .Height(UI::SizePixels(27))
-                                                             .Border(UI::Border(isLive ? 1 : 0))
-                                                             .BorderColor(Endfield::SubtleRingColor())
-                                                             .BackgroundColor(Endfield::WellBg())
-                                                             .JustifyContent(UI::JustifyContent::Center)
-                                                             .AlignItems(UI::AlignItems::Center)
-                                                             .KeyboardFocusable(false)
-                                                             .Disabled(isLive)
-                                                             .PixelSnapping(false)
-                                                             .SuppressInteractionOverlays()
-                                                             .RenderBackground(isLive ? nullptr : Endfield::RenderPrimaryYellowBtnBg));
-                {
-                    const SChar* subTxt = isLive ? Trade::Tr(lang, S("实盘只读"), S("READ-ONLY")) : I18n::ChartOrderSubmit(lang);
-                    UI::Text(S("lbl"), FrameText(subTxt),
-                             UI::TextOptions{}
-                                 .FontSize(11)
-                                 .Bold()
-                                 .FontFamily(Endfield::FontForText(subTxt, false))
-                                 .FontColor(isLive ? Endfield::SteelText() : Endfield::Tokens::NearBlack));
-                }
-                const UI::ElementResult subRes = UI::Button::End();
-                if (subRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                if (subRes.Activated() && !isLive)
-                {
-                    const f64 lev = spec.Type == Trade::InstType::Spot ? 1.0 : draft.Leverage;
-                    const f64 subTp = allowTpSl ? draft.TpPrice : 0.0;
-                    const f64 subSl = allowTpSl ? draft.SlPrice : 0.0;
-                    const bool subPostOnly = (draft.Type == Trade::OrderType::Limit) && state->ChartPostOnly;
-                    const bool ok = Trade::StageOrSubmitOrder(
-                        &state->Engine, state->Engine.SelectedInstrument, draft.Side, draft.Type, draft.Price, draft.Quantity, lev, subTp,
-                        subSl, false, Trade::OrderSource::Manual, state->Engine.Prefs.UseChartOrderConfirm, NowSeconds(), subPostOnly);
-                    if (ok)
-                    {
-                        state->ChartPostOnly = false;
-                        state->ChartDraftWasActive = false;
-                        ResetChartOrderFields(state);
-                        Trade::Charts::DismissChartOrder(&state->ChartView);
-                    }
-                }
+                UI::EndContainer();
             }
             UI::EndContainer();
         }

@@ -113,6 +113,54 @@ namespace Trade::Bridge::Detail
             }
         }
 
+        void PruneOuterL2SideBeyondBest(WsL2PriceLevel* levels, u32* ioCount, f64 newBestPx, bool isAskSide)
+        {
+            if (!levels || !ioCount || *ioCount == 0 || newBestPx <= 0.0) return;
+            const f64 eps = newBestPx * 1e-12;
+            u32 drop = 0;
+            while (drop < *ioCount)
+            {
+                const bool stale = isAskSide ? (levels[drop].Price < newBestPx - eps) : (levels[drop].Price > newBestPx + eps);
+                if (!stale) break;
+                drop++;
+            }
+            if (drop > 0)
+            {
+                const u32 rem = *ioCount - drop;
+                if (rem > 0) memmove(&levels[0], &levels[drop], rem * sizeof(WsL2PriceLevel));
+                *ioCount = rem;
+            }
+        }
+
+        bool PeekFirstSidePrice(const Json::Value* sideArr, f64* outPx)
+        {
+            if (!Json::IsArray(sideArr) || sideArr->ArrayValue.Count == 0) return false;
+            const Json::Value* row = &sideArr->ArrayValue.Items[0];
+            if (!Json::IsArray(row) || row->ArrayValue.Count < 2) return false;
+            f64 px = 0.0, sz = 0.0;
+            if (!TryParseJsonNumberFlexible(&row->ArrayValue.Items[0], &px) || !TryParseJsonNumberFlexible(&row->ArrayValue.Items[1], &sz))
+                return false;
+            if (px <= 0.0 || sz <= 0.0) return false;
+            *outPx = px;
+            return true;
+        }
+
+        void ExportL2BookToWsEvent(const WsL2BookTable& tbl, WsEvent* outEv)
+        {
+            outEv->Book.AskCount = tbl.AskCount < MaxBookLevels ? tbl.AskCount : MaxBookLevels;
+            for (u32 i = 0; i < outEv->Book.AskCount; i++)
+            {
+                outEv->Book.AskPx[i] = tbl.Asks[i].Price;
+                outEv->Book.AskRawSz[i] = tbl.Asks[i].RawSize;
+            }
+            outEv->Book.BidCount = tbl.BidCount < MaxBookLevels ? tbl.BidCount : MaxBookLevels;
+            for (u32 i = 0; i < outEv->Book.BidCount; i++)
+            {
+                outEv->Book.BidPx[i] = tbl.Bids[i].Price;
+                outEv->Book.BidRawSz[i] = tbl.Bids[i].RawSize;
+            }
+        }
+
         bool TryParseJsonI64Flexible(const Json::Value* v, i64* outVal)
         {
             if (!v || !outVal) return false;
@@ -422,6 +470,8 @@ namespace Trade::Bridge::Detail
             return;
         }
 
+        WsEvent* ev = SArena_Push<WsEvent>(scratchArena);
+
         if (SStr_Compare(channel, S("tickers")) == 0)
         {
             for (u32 i = 0; i < data->ArrayValue.Count; i++)
@@ -432,18 +482,69 @@ namespace Trade::Bridge::Detail
                 if (!instId || !instId[0]) continue;
                 const SChar* instType = Json::AsString(Json::Get(item, S("instType")));
 
-                WsEvent ev = {};
-                ev.Kind = WsEventKind::Ticker;
-                ev.IsSwap = (SStr_CompareIgnoreCaseAscii(instType, S("SWAP")) == 0) || EndsWithIgnoreCaseAscii(instId, S("-SWAP"));
-                SStr_Copy(ev.InstId, instId);
-                ev.TsMs = ParseJsonU64Flexible(Json::Get(item, S("ts")), 0);
-                ev.Ticker.Last = ParseJsonNumberFlexible(Json::Get(item, S("last")), 0.0);
-                ev.Ticker.Open24h = ParseJsonNumberFlexible(Json::Get(item, S("open24h")), 0.0);
-                ev.Ticker.High24h = ParseJsonNumberFlexible(Json::Get(item, S("high24h")), 0.0);
-                ev.Ticker.Low24h = ParseJsonNumberFlexible(Json::Get(item, S("low24h")), 0.0);
-                ev.Ticker.Vol24hRaw = ParseJsonNumberFlexible(Json::Get(item, S("vol24h")), 0.0);
-                ev.Ticker.VolCcy24hRaw = ParseJsonNumberFlexible(Json::Get(item, S("volCcy24h")), 0.0);
-                EnqueueWsEvent(ws, ev);
+                memset(ev, 0, sizeof(*ev));
+                ev->Kind = WsEventKind::Ticker;
+                ev->IsSwap = (SStr_CompareIgnoreCaseAscii(instType, S("SWAP")) == 0) || EndsWithIgnoreCaseAscii(instId, S("-SWAP"));
+                SStr_Copy(ev->InstId, instId);
+                ev->TsMs = ParseJsonU64Flexible(Json::Get(item, S("ts")), 0);
+                ev->Ticker.Last = ParseJsonNumberFlexible(Json::Get(item, S("last")), 0.0);
+                ev->Ticker.Open24h = ParseJsonNumberFlexible(Json::Get(item, S("open24h")), 0.0);
+                ev->Ticker.High24h = ParseJsonNumberFlexible(Json::Get(item, S("high24h")), 0.0);
+                ev->Ticker.Low24h = ParseJsonNumberFlexible(Json::Get(item, S("low24h")), 0.0);
+                ev->Ticker.Vol24hRaw = ParseJsonNumberFlexible(Json::Get(item, S("vol24h")), 0.0);
+                ev->Ticker.VolCcy24hRaw = ParseJsonNumberFlexible(Json::Get(item, S("volCcy24h")), 0.0);
+                EnqueueWsEvent(ws, *ev);
+            }
+        }
+        else if (SStr_Compare(channel, S("bbo-tbt")) == 0)
+        {
+            const Json::Value* bObj = &data->ArrayValue.Items[0];
+            const SChar* instId = Json::IsObject(bObj) ? Json::AsString(Json::Get(bObj, S("instId")), argInstId) : nullptr;
+            if (Json::IsObject(bObj) && instId && instId[0])
+            {
+                memset(ev, 0, sizeof(*ev));
+                ev->Kind = WsEventKind::Book;
+                SStr_Copy(ev->InstId, instId);
+                ev->TsMs = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
+                bool shouldEmit = false;
+
+                const Json::Value* jAsks = Json::Get(bObj, S("asks"));
+                const Json::Value* jBids = Json::Get(bObj, S("bids"));
+                f64 bestAskPx = 0.0, bestBidPx = 0.0;
+                const bool hasBestAsk = PeekFirstSidePrice(jAsks, &bestAskPx);
+                const bool hasBestBid = PeekFirstSidePrice(jBids, &bestBidPx);
+
+                SLockAcquire(&ws->L2BookLock);
+                if (SStr_CompareIgnoreCaseAscii(ws->L2Book.InstId, instId) != 0)
+                {
+                    memset(&ws->L2Book, 0, sizeof(ws->L2Book));
+                    SStr_Copy(ws->L2Book.InstId, instId);
+                    ws->L2Book.HasSnapshot = false;
+                }
+                if (ws->L2Book.HasSnapshot)
+                {
+                    if (hasBestAsk) PruneOuterL2SideBeyondBest(ws->L2Book.Asks, &ws->L2Book.AskCount, bestAskPx, true);
+                    if (hasBestBid) PruneOuterL2SideBeyondBest(ws->L2Book.Bids, &ws->L2Book.BidCount, bestBidPx, false);
+
+                    const bool touchedAsk = ApplyJsonRowsToL2Side(jAsks, ws->L2Book.Asks, MaxL2BookTableLevels, &ws->L2Book.AskCount, true);
+                    const bool touchedBid =
+                        ApplyJsonRowsToL2Side(jBids, ws->L2Book.Bids, MaxL2BookTableLevels, &ws->L2Book.BidCount, false);
+                    if (ws->L2Book.AskCount > 0 && ws->L2Book.BidCount > 0 && ws->L2Book.Asks[0].Price <= ws->L2Book.Bids[0].Price)
+                    {
+                        if (touchedBid && !touchedAsk)
+                            PruneCrossedL2Levels(ws->L2Book.Asks, &ws->L2Book.AskCount, ws->L2Book.Bids[0].Price, true);
+                        else
+                            PruneCrossedL2Levels(ws->L2Book.Bids, &ws->L2Book.BidCount, ws->L2Book.Asks[0].Price, false);
+                    }
+                    if (touchedAsk || touchedBid)
+                    {
+                        ExportL2BookToWsEvent(ws->L2Book, ev);
+                        shouldEmit = (ev->Book.AskCount > 0 || ev->Book.BidCount > 0);
+                    }
+                }
+                SLockRelease(&ws->L2BookLock);
+
+                if (shouldEmit) EnqueueWsEvent(ws, *ev);
             }
         }
         else if (SStr_Compare(channel, S("books")) == 0 || SStr_Compare(channel, S("books5")) == 0)
@@ -462,17 +563,17 @@ namespace Trade::Bridge::Detail
                 const bool hasSeq = !isBooks5 && TryParseJsonI64Flexible(Json::Get(bObj, S("seqId")), &seqId);
                 const bool hasPrevSeq = !isBooks5 && TryParseJsonI64Flexible(Json::Get(bObj, S("prevSeqId")), &prevSeqId);
 
-                WsEvent ev = {};
-                ev.Kind = WsEventKind::Book;
-                SStr_Copy(ev.InstId, instId);
-                ev.TsMs = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
+                memset(ev, 0, sizeof(*ev));
+                ev->Kind = WsEventKind::Book;
+                SStr_Copy(ev->InstId, instId);
+                ev->TsMs = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
                 bool shouldEmit = false;
                 bool requestResync = false;
 
                 SLockAcquire(&ws->L2BookLock);
                 if (!isUpdate)
                 {
-                    ws->L2Book = {};
+                    memset(&ws->L2Book, 0, sizeof(ws->L2Book));
                     SStr_Copy(ws->L2Book.InstId, instId);
                     ws->L2Book.HasSnapshot = true;
                     if (hasSeq && seqId > 0) ws->L2Book.LastSeqId = seqId;
@@ -487,7 +588,7 @@ namespace Trade::Bridge::Detail
 
                     if (seqGap)
                     {
-                        ws->L2Book = {};
+                        memset(&ws->L2Book, 0, sizeof(ws->L2Book));
                         requestResync = true;
                     }
                     else if (!duplicateReplay)
@@ -511,24 +612,13 @@ namespace Trade::Bridge::Detail
 
                         if (isUpdate && hadBothSides && (ws->L2Book.AskCount == 0 || ws->L2Book.BidCount == 0))
                         {
-                            ws->L2Book = {};
+                            memset(&ws->L2Book, 0, sizeof(ws->L2Book));
                             requestResync = true;
                         }
                         else
                         {
-                            ev.Book.AskCount = ws->L2Book.AskCount < MaxBookLevels ? ws->L2Book.AskCount : MaxBookLevels;
-                            for (u32 i = 0; i < ev.Book.AskCount; i++)
-                            {
-                                ev.Book.AskPx[i] = ws->L2Book.Asks[i].Price;
-                                ev.Book.AskRawSz[i] = ws->L2Book.Asks[i].RawSize;
-                            }
-                            ev.Book.BidCount = ws->L2Book.BidCount < MaxBookLevels ? ws->L2Book.BidCount : MaxBookLevels;
-                            for (u32 i = 0; i < ev.Book.BidCount; i++)
-                            {
-                                ev.Book.BidPx[i] = ws->L2Book.Bids[i].Price;
-                                ev.Book.BidRawSz[i] = ws->L2Book.Bids[i].RawSize;
-                            }
-                            shouldEmit = (ev.Book.AskCount > 0 || ev.Book.BidCount > 0);
+                            ExportL2BookToWsEvent(ws->L2Book, ev);
+                            shouldEmit = (ev->Book.AskCount > 0 || ev->Book.BidCount > 0);
                         }
                     }
                 }
@@ -545,7 +635,7 @@ namespace Trade::Bridge::Detail
                     SEventSignal(&ws->ControlWakeEvent);
                     NotifyWsUiThread(ws);
                 }
-                if (shouldEmit) EnqueueWsEvent(ws, ev);
+                if (shouldEmit) EnqueueWsEvent(ws, *ev);
             }
         }
         else if (SStr_Compare(channel, S("trades")) == 0)
@@ -563,15 +653,15 @@ namespace Trade::Bridge::Detail
                 ParsedRawTrade tr = {};
                 if (ParseOkxTradeObject(&data->ArrayValue.Items[idx], argInstId, &tr))
                 {
-                    WsEvent ev = {};
-                    ev.Kind = WsEventKind::Trade;
-                    SStr_Copy(ev.InstId, tr.InstId);
-                    ev.TsMs = tr.TimestampMs;
-                    ev.Trade.Price = tr.Price;
-                    ev.Trade.RawSize = tr.RawSize;
-                    ev.Trade.TradeId = tr.TradeId;
-                    ev.Trade.Side = tr.Side;
-                    EnqueueWsEvent(ws, ev);
+                    memset(ev, 0, sizeof(*ev));
+                    ev->Kind = WsEventKind::Trade;
+                    SStr_Copy(ev->InstId, tr.InstId);
+                    ev->TsMs = tr.TimestampMs;
+                    ev->Trade.Price = tr.Price;
+                    ev->Trade.RawSize = tr.RawSize;
+                    ev->Trade.TradeId = tr.TradeId;
+                    ev->Trade.Side = tr.Side;
+                    EnqueueWsEvent(ws, *ev);
                 }
             }
         }
@@ -579,37 +669,34 @@ namespace Trade::Bridge::Detail
         {
             const bool isMark = (SStr_Compare(channel, S("mark-price")) == 0);
             const Json::Value* item = nullptr;
-            WsEvent ev = {};
-            if (InitWsSingleObjEvent(data, argInstId, isMark ? WsEventKind::MarkPrice : WsEventKind::IndexPrice, &item, &ev))
+            if (InitWsSingleObjEvent(data, argInstId, isMark ? WsEventKind::MarkPrice : WsEventKind::IndexPrice, &item, ev))
             {
-                ev.Aux.Val1 = ParseJsonNumberFlexible(Json::Get(item, isMark ? S("markPx") : S("idxPx")), 0.0);
-                if (ev.Aux.Val1 > 0.0) EnqueueWsEvent(ws, ev);
+                ev->Aux.Val1 = ParseJsonNumberFlexible(Json::Get(item, isMark ? S("markPx") : S("idxPx")), 0.0);
+                if (ev->Aux.Val1 > 0.0) EnqueueWsEvent(ws, *ev);
             }
         }
         else if (SStr_Compare(channel, S("funding-rate")) == 0)
         {
             const Json::Value* item = nullptr;
-            WsEvent ev = {};
-            if (InitWsSingleObjEvent(data, argInstId, WsEventKind::FundingRate, &item, &ev) &&
-                TryParseJsonNumberFlexible(Json::Get(item, S("fundingRate")), &ev.Aux.Val1))
+            if (InitWsSingleObjEvent(data, argInstId, WsEventKind::FundingRate, &item, ev) &&
+                TryParseJsonNumberFlexible(Json::Get(item, S("fundingRate")), &ev->Aux.Val1))
             {
-                ev.HasAux2 = TryParseJsonNumberFlexible(Json::Get(item, S("nextFundingRate")), &ev.Aux.Val2);
+                ev->HasAux2 = TryParseJsonNumberFlexible(Json::Get(item, S("nextFundingRate")), &ev->Aux.Val2);
                 const u64 fTime = ParseJsonU64Flexible(Json::Get(item, S("fundingTime")), 0);
                 const u64 nextTime = ParseJsonU64Flexible(Json::Get(item, S("nextFundingTime")), 0);
-                ev.Aux.TimeMs = (fTime > 0 && (ev.TsMs == 0 || fTime > ev.TsMs)) ? fTime : (nextTime > 0 ? nextTime : fTime);
-                EnqueueWsEvent(ws, ev);
+                ev->Aux.TimeMs = (fTime > 0 && (ev->TsMs == 0 || fTime > ev->TsMs)) ? fTime : (nextTime > 0 ? nextTime : fTime);
+                EnqueueWsEvent(ws, *ev);
             }
         }
         else if (SStr_Compare(channel, S("open-interest")) == 0)
         {
             const Json::Value* item = nullptr;
-            WsEvent ev = {};
-            if (InitWsSingleObjEvent(data, argInstId, WsEventKind::OpenInterest, &item, &ev))
+            if (InitWsSingleObjEvent(data, argInstId, WsEventKind::OpenInterest, &item, ev))
             {
-                ev.Aux.Val1 = ParseJsonNumberFlexible(Json::Get(item, S("oiCcy")), 0.0);
-                ev.Aux.Val2 = ParseJsonNumberFlexible(Json::Get(item, S("oiUsd")), 0.0);
-                ev.Aux.Val3 = ParseJsonNumberFlexible(Json::Get(item, S("oi")), 0.0);
-                EnqueueWsEvent(ws, ev);
+                ev->Aux.Val1 = ParseJsonNumberFlexible(Json::Get(item, S("oiCcy")), 0.0);
+                ev->Aux.Val2 = ParseJsonNumberFlexible(Json::Get(item, S("oiUsd")), 0.0);
+                ev->Aux.Val3 = ParseJsonNumberFlexible(Json::Get(item, S("oi")), 0.0);
+                EnqueueWsEvent(ws, *ev);
             }
         }
         else if (StartsWithAscii(channel, "candle") && SStr_Length(channel) > 6 && argInstId && argInstId[0])
@@ -617,16 +704,16 @@ namespace Trade::Bridge::Detail
             const bool isSwap = EndsWithIgnoreCaseAscii(argInstId, S("-SWAP"));
             for (u32 i = 0; i < data->ArrayValue.Count; i++)
             {
-                WsEvent ev = {};
-                ev.Kind = WsEventKind::Candle;
-                ev.IsSwap = isSwap;
-                SStr_Copy(ev.InstId, argInstId);
-                SStr_Copy(ev.BarName, channel + 6);
+                memset(ev, 0, sizeof(*ev));
+                ev->Kind = WsEventKind::Candle;
+                ev->IsSwap = isSwap;
+                SStr_Copy(ev->InstId, argInstId);
+                SStr_Copy(ev->BarName, channel + 6);
                 bool usedBaseVol = false;
-                if (ParseOkxCandleRow(&data->ArrayValue.Items[i], isSwap, 0.0, &ev.Candle, &usedBaseVol))
+                if (ParseOkxCandleRow(&data->ArrayValue.Items[i], isSwap, 0.0, &ev->Candle, &usedBaseVol))
                 {
-                    ev.HasAux2 = usedBaseVol;
-                    EnqueueWsEvent(ws, ev);
+                    ev->HasAux2 = usedBaseVol;
+                    EnqueueWsEvent(ws, *ev);
                 }
             }
         }

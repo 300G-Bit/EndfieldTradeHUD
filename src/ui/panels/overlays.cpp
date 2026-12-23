@@ -8,6 +8,11 @@ namespace Trade::Panels
     {
         using Trade::FrameText;
         namespace I18n = Trade::I18n;
+
+        void RenderConfirmTriStripFg(UI::Element* el)
+        {
+            Endfield::DrawTriStrip(el->Geometry.BorderRect);
+        }
     } // namespace
 
     // =========================================================================
@@ -103,45 +108,56 @@ namespace Trade::Panels
                                                                             .Hoverable()
                                                                             .Clickable()
                                                                             .FocusScope(true)
-                                                                            .PixelSnapping(false)
                                                                             .SuppressInteractionOverlays()
                                                                             .RenderBackground(Endfield::RenderConfirmBandBg));
             state->ConfirmFocusScopeId = bandEl.ID;
             state->ConfirmFocusPushed = true;
             UI::PushFocusScope(bandEl.ID, {.HoldsCancel = true});
             {
-                UI::BeginContainer(S("cb_text"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(4));
+                UI::BeginContainer(
+                    S("cb_lhs"),
+                    UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Row().AlignItems(UI::AlignItems::Center).Gap(14));
                 {
-                    SChar title[160];
-                    I18n::FormatConfirmTitle(title, 160, lang, c.InstId, Trade::ActiveLedger(&state->Engine).Name);
-                    UI::Text(S("t"), FrameText(title),
-                             UI::TextOptions{}
-                                 .FontSize(15)
-                                 .Bold()
-                                 .FontFamily(Endfield::FontForText(title, false))
-                                 .FontColor(Endfield::Tokens::Yellow));
+                    UI::MakeElement(S("cb_tristrip"), UI::ElementOptions{}
+                                                          .FlexShrink(0)
+                                                          .Width(UI::SizePixels(5))
+                                                          .Height(UI::SizePixels(40))
+                                                          .RenderForeground(RenderConfirmTriStripFg));
 
-                    const i32 cInstIdx = Trade::FindInstrumentIndex(&state->Engine, c.InstId);
-                    const f64 cTick = (cInstIdx >= 0) ? state->Engine.Instruments[(u32)cInstIdx].TickSize : 0.0;
-                    SChar qStr[24], pStr[28], desc[288];
-                    Trade::FormatQty(qStr, 24, c.Quantity);
-                    Trade::FormatPrice(pStr, 28, c.Price, cTick);
-                    I18n::FormatConfirmDesc(desc, 288, lang, c.Side, c.OrdType, qStr, pStr, c.Leverage, c.EstMargin, c.EstFee);
-                    if (c.OrdType == Trade::OrderType::Limit && c.PostOnly)
+                    UI::BeginContainer(S("cb_text"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(4));
                     {
-                        SStr_Append(desc, 288, Trade::Tr(lang, S("  [只做Maker]"), S("  [POST-ONLY]")));
+                        SChar title[160];
+                        I18n::FormatConfirmTitle(title, 160, lang, c.InstId, Trade::ActiveLedger(&state->Engine).Name);
+                        UI::Text(S("t"), FrameText(title),
+                                 UI::TextOptions{}
+                                     .FontSize(15)
+                                     .Bold()
+                                     .FontFamily(Endfield::FontForText(title, false))
+                                     .FontColor(Endfield::Tokens::Yellow));
+
+                        const i32 cInstIdx = Trade::FindInstrumentIndex(&state->Engine, c.InstId);
+                        const f64 cTick = (cInstIdx >= 0) ? state->Engine.Instruments[(u32)cInstIdx].TickSize : 0.0;
+                        SChar qStr[24], pStr[28], desc[288];
+                        Trade::FormatQty(qStr, 24, c.Quantity);
+                        Trade::FormatPrice(pStr, 28, c.Price, cTick);
+                        I18n::FormatConfirmDesc(desc, 288, lang, c.Side, c.OrdType, qStr, pStr, c.Leverage, c.EstMargin, c.EstFee);
+                        if (c.OrdType == Trade::OrderType::Limit && c.PostOnly)
+                        {
+                            SStr_Append(desc, 288, Trade::Tr(lang, S("  [只做Maker]"), S("  [POST-ONLY]")));
+                        }
+                        UI::Text(S("d"), FrameText(desc),
+                                 UI::TextOptions{}
+                                     .Width(UI::SizeFill())
+                                     .FontSize(12)
+                                     .FontFamily(Endfield::FontForText(desc, true))
+                                     .FontColor(Color(0xF0F2F0))
+                                     .TextWrap(UI::TextWrap::Wrap));
                     }
-                    UI::Text(S("d"), FrameText(desc),
-                             UI::TextOptions{}
-                                 .Width(UI::SizeFill())
-                                 .FontSize(12)
-                                 .FontFamily(Endfield::FontForText(desc, true))
-                                 .FontColor(Endfield::Tokens::DarkText)
-                                 .TextWrap(UI::TextWrap::Wrap));
+                    UI::EndContainer();
                 }
                 UI::EndContainer();
 
-                UI::BeginContainer(S("cb_btns"), UI::ElementOptions{}.FlexShrink(0).Row().Gap(10));
+                UI::BeginContainer(S("cb_btns"), UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(10));
                 {
                     if (UI::Button::Build(S("btn_confirm_cancel"), FrameText(I18n::ConfirmCancelBtn(lang)),
                                           UI::Button::Options{}.Secondary())
@@ -149,8 +165,27 @@ namespace Trade::Panels
                     {
                         cancelActivated = true;
                     }
-                    if (UI::Button::Build(S("btn_confirm_accept"), FrameText(I18n::ConfirmAcceptBtn(lang)), UI::Button::Options{}.Primary())
-                            .Activated())
+
+                    UI::Button::Begin(S("btn_confirm_accept"), UI::Button::Options{}
+                                                                   .Height(UI::SizePixels(34))
+                                                                   .Padding(UI::Padding(0, 18))
+                                                                   .Border(UI::Border(0))
+                                                                   .BackgroundColor(Color(0, 0, 0, 0))
+                                                                   .JustifyContent(UI::JustifyContent::Center)
+                                                                   .AlignItems(UI::AlignItems::Center)
+                                                                   .SuppressInteractionOverlays()
+                                                                   .RenderBackground(Endfield::RenderNotchedPrimaryCtaBg));
+                    {
+                        const SChar* accTxt = I18n::ConfirmAcceptBtn(lang);
+                        UI::Text(S("lbl"), FrameText(accTxt),
+                                 UI::TextOptions{}
+                                     .FontSize(12)
+                                     .Bold()
+                                     .FontFamily(Endfield::FontForText(accTxt, false))
+                                     .FontColor(Endfield::Tokens::NearBlack)
+                                     .TextWrap(UI::TextWrap::NoWrap));
+                    }
+                    if (UI::Button::End().Activated())
                     {
                         acceptActivated = true;
                     }

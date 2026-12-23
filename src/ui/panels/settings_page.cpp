@@ -61,7 +61,6 @@ namespace Trade::Panels
                                       .JustifyContent(UI::JustifyContent::Start)
                                       .AlignItems(UI::AlignItems::Center)
                                       .KeyboardFocusable(false)
-                                      .PixelSnapping(false)
                                       .SuppressInteractionOverlays()
                                       .RenderBackground(active ? RenderNavActiveBg : RenderNavIdleBg));
             {
@@ -268,7 +267,6 @@ namespace Trade::Panels
                                                                       .JustifyContent(UI::JustifyContent::Center)
                                                                       .AlignItems(UI::AlignItems::Center)
                                                                       .KeyboardFocusable(false)
-                                                                      .PixelSnapping(false)
                                                                       .SuppressInteractionOverlays()
                                                                       .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
                     {
@@ -404,6 +402,33 @@ namespace Trade::Panels
             }
             SettingsDetail::EndSettingRowCard();
 
+            SettingsDetail::BeginSettingRowCard(S("card_light_paper_well"), Icons::Id::Brightness, I18n::SettingsLightPaperWellChk(lang),
+                                                I18n::SettingsLightPaperWellDesc(lang));
+            {
+                if (UI::Toggle::Build(S("chk_chart_light_paper_well"), state->Engine.Prefs.LightChartPaperWell,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                        .Toggled)
+                {
+                    state->Engine.Prefs.LightChartPaperWell = !state->Engine.Prefs.LightChartPaperWell;
+                    Endfield::SetLightChartPaperWell(state->Engine.Prefs.LightChartPaperWell);
+                    Trade::SaveEngineState(&state->Engine);
+                }
+            }
+            SettingsDetail::EndSettingRowCard();
+
+            SettingsDetail::BeginSettingRowCard(S("card_magnetic_snap"), Icons::Id::Grid, I18n::SettingsMagneticSnapChk(lang),
+                                                I18n::SettingsMagneticSnapDesc(lang));
+            {
+                if (UI::Toggle::Build(S("chk_magnetic_window_snap"), state->Engine.Prefs.MagneticWindowSnap,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                        .Toggled)
+                {
+                    state->Engine.Prefs.MagneticWindowSnap = !state->Engine.Prefs.MagneticWindowSnap;
+                    Trade::SaveEngineState(&state->Engine);
+                }
+            }
+            SettingsDetail::EndSettingRowCard();
+
             SettingsDetail::BeginSettingBlockCard(S("card_chart_mode"), Icons::Id::Edit, I18n::SettingsChartModeLabel(lang),
                                                   I18n::SettingsChartModeDesc(lang));
             {
@@ -470,35 +495,21 @@ namespace Trade::Panels
 
                 UI::BeginContainer(S("set_sub_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).Gap(6));
                 {
-                    if (BuildToolbarPill(S("set_sub_vol"), I18n::SubChartVol(lang), state->ChartView.SubVol, true, 26, 10, 11))
+                    for (u32 si = 0; si < Trade::MaxSubIndicators; si++)
                     {
-                        state->ChartView.SubVol = !state->ChartView.SubVol;
-                        state->Engine.Prefs.ShowSubVol = state->ChartView.SubVol;
-                        Trade::SaveEngineState(&state->Engine);
-                    }
-                    if (BuildToolbarPill(S("set_sub_macd"), I18n::SubChartMacd(lang), state->ChartView.SubMacd, true, 26, 10, 11))
-                    {
-                        state->ChartView.SubMacd = !state->ChartView.SubMacd;
-                        state->Engine.Prefs.ShowSubMacd = state->ChartView.SubMacd;
-                        Trade::SaveEngineState(&state->Engine);
-                    }
-                    if (BuildToolbarPill(S("set_sub_rsi"), I18n::SubChartRsi(lang), state->ChartView.SubRsi, true, 26, 10, 11))
-                    {
-                        state->ChartView.SubRsi = !state->ChartView.SubRsi;
-                        state->Engine.Prefs.ShowSubRsi = state->ChartView.SubRsi;
-                        Trade::SaveEngineState(&state->Engine);
-                    }
-                    if (BuildToolbarPill(S("set_sub_kdj"), I18n::SubChartKdj(lang), state->ChartView.SubKdj, true, 26, 10, 11))
-                    {
-                        state->ChartView.SubKdj = !state->ChartView.SubKdj;
-                        state->Engine.Prefs.ShowSubKdj = state->ChartView.SubKdj;
-                        Trade::SaveEngineState(&state->Engine);
-                    }
-                    if (BuildToolbarPill(S("set_sub_atr"), I18n::SubChartAtr(lang), state->ChartView.SubAtr, true, 26, 10, 11))
-                    {
-                        state->ChartView.SubAtr = !state->ChartView.SubAtr;
-                        state->Engine.Prefs.ShowSubAtr = state->ChartView.SubAtr;
-                        Trade::SaveEngineState(&state->Engine);
+                        const bool active = state->Engine.Prefs.IsSubActive(si);
+                        const bool detached = state->Engine.Prefs.IsSubDetached(si);
+                        const SChar* baseLbl = I18n::SubChartShortName(lang, si);
+                        SChar pillLbl[32];
+                        if (detached)
+                            SStr_Format(pillLbl, S("%s↗"), baseLbl);
+                        else
+                            SStr_Copy(pillLbl, 32, baseLbl);
+
+                        if (BuildToolbarPill(SettingsSubIndicatorBtnId(si), pillLbl, active, !detached, 26, 10, 11))
+                        {
+                            ToggleSubIndicatorPill(state, (u8)si);
+                        }
                     }
                 }
                 UI::EndContainer();
@@ -561,7 +572,6 @@ namespace Trade::Panels
                                        .JustifyContent(UI::JustifyContent::SpaceBetween)
                                        .Gap(16)
                                        .Hoverable()
-                                       .PixelSnapping(false)
                                        .SuppressInteractionOverlays()
                                        .RenderBackground(RenderSettingCardBg));
             {
@@ -613,7 +623,6 @@ namespace Trade::Panels
                                        .Column()
                                        .Gap(12)
                                        .Hoverable()
-                                       .PixelSnapping(false)
                                        .SuppressInteractionOverlays()
                                        .RenderBackground(RenderSettingCardBg));
             {

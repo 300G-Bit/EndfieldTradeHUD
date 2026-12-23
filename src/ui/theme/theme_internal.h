@@ -11,5 +11,6 @@ namespace Endfield
         }
 
         void DrawChamferPlateInternal(Rect32 rect, Color topColor, Color bottomColor, Color borderColor, f32 cutPx, Color specularColor);
+        void DrawOutsetSelectionBrackets(Rect32 rect, Color color, i32 outsetPx = 2, i32 armLen = 6);
     } // namespace Detail
 } // namespace Endfield

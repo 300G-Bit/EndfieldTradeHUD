@@ -9,11 +9,21 @@ namespace Endfield
         bool g_hasHarmony = false;
         bool g_hasNotoSc = false;
         bool g_chineseTypographyActive = true;
+        bool g_lightChartPaperWell = false;
 
         Font::Family g_uiFont = Font::SystemUI;
         Font::Family g_displayFont = Font::SystemUI;
         Font::Family g_cjkFont = Font::SystemUI;
         Font::Family g_monoFont = Font::Monospace;
+
+        u32 DetScrambleHash(u32 n)
+        {
+            u32 x = (n ^ 0x9E3779B9u) * 0x85EBCA6Bu;
+            x ^= (x >> 13);
+            x *= 0xC2B2AE35u;
+            x ^= (x >> 16);
+            return x;
+        }
 
         bool LoadAndRegisterFontFile(SArena* permanentArena, const SChar* path)
         {
@@ -44,6 +54,21 @@ namespace Endfield
     bool IsDark()
     {
         return UI::Settings::IsEffectiveThemeDark();
+    }
+
+    void SetLightChartPaperWell(bool enabled)
+    {
+        g_lightChartPaperWell = enabled;
+    }
+
+    bool IsLightChartPaperWell()
+    {
+        return g_lightChartPaperWell;
+    }
+
+    bool IsChartWellDark()
+    {
+        return IsDark() || !g_lightChartPaperWell;
     }
 
     Color AccentFill()
@@ -133,22 +158,22 @@ namespace Endfield
 
     Color ModalScrim()
     {
-        return IsDark() ? Color(0, 0, 0, 155) : Color(16, 18, 22, 115);
+        return IsDark() ? Color(6, 8, 7, 168) : Color(16, 18, 16, 122);
     }
 
     Color ChartBg()
     {
-        return IsDark() ? Color(0x131416) : Color(0xEDEDEA);
+        return IsChartWellDark() ? Tokens::ChartWellDark : Tokens::ChartWellPaper;
     }
 
     Color ChartBadgeBg()
     {
-        return IsDark() ? Tokens::CounterBg : Color(0xF6F6F2);
+        return IsChartWellDark() ? Tokens::ObsidianBezel : Color(0xECEEEA);
     }
 
     Color ChartBadgeText()
     {
-        return IsDark() ? Tokens::MicroTagText : Tokens::LightTitle;
+        return IsChartWellDark() ? Tokens::MicroTagText : Tokens::LightTitle;
     }
 
     Color AppBarBg()
@@ -166,9 +191,24 @@ namespace Endfield
         return IsDark() ? Tokens::DarkWell : Tokens::LightWell;
     }
 
+    Color SunkenBg()
+    {
+        return IsDark() ? Tokens::DarkField : Color(0xD3D5D5);
+    }
+
+    Color TapeWellBg()
+    {
+        return Tokens::TapeWellDark;
+    }
+
+    Color GhostTrackColor(bool darkWell)
+    {
+        return darkWell ? Tokens::GhostTrackDark : Tokens::GhostTrackLight;
+    }
+
     Color ElevatedBg()
     {
-        return IsDark() ? Tokens::DarkControl : Color(0xFFFFFF);
+        return IsDark() ? Tokens::DarkControl : Tokens::LightField;
     }
 
     Color RingColor()
@@ -184,6 +224,16 @@ namespace Endfield
     Color StrongRingColor()
     {
         return IsDark() ? Tokens::DarkRingFld : Tokens::LightRingFld;
+    }
+
+    Color CadLineColor()
+    {
+        return IsDark() ? Tokens::CadLineDark : Tokens::CadLineLight;
+    }
+
+    Color CadCrossColor()
+    {
+        return IsDark() ? Tokens::CadCrossDark : Tokens::CadCrossLight;
     }
 
     Color GridColor()
@@ -213,7 +263,37 @@ namespace Endfield
 
     Color SpecularHairline()
     {
-        return IsDark() ? Color(255, 255, 255, 18) : Color(255, 255, 255, 210);
+        return IsDark() ? Color(255, 255, 255, 16) : Color(255, 255, 255, 190);
+    }
+
+    Color ActivePlateText()
+    {
+        return IsDark() ? Tokens::PlateInk : Tokens::BraunPlateInk;
+    }
+
+    Color ActivePlateSubText()
+    {
+        return IsDark() ? Tokens::PlateSub : Tokens::BraunPlateSub;
+    }
+
+    Color ActivePlatePositiveText()
+    {
+        return IsDark() ? Tokens::PositiveTextLight : Tokens::Green;
+    }
+
+    Color ActivePlateNegativeText()
+    {
+        return IsDark() ? Tokens::NegativeTextLight : Tokens::PeakBearDark;
+    }
+
+    Color ActivePlateAccentText()
+    {
+        return IsDark() ? Tokens::LightPlateInk : Tokens::Yellow;
+    }
+
+    Color ActivePlateCyanText()
+    {
+        return IsDark() ? Tokens::CyanInkLight : Tokens::Cyan;
     }
 
     const UI::Theme::Definition& DarkThemeDefinition()
@@ -221,7 +301,7 @@ namespace Endfield
         static const UI::Theme::Definition def = []()
         {
             UI::Theme::Definition d = {};
-            SStr_Copy(d.Name, S("Endfield Ink Terminal"));
+            SStr_Copy(d.Name, S("Endfield Obsidian CAD"));
             d.Appearance = UI::Theme::Appearance::Dark;
             d.FontSize = 13;
             d.FontFamily = Font::SystemUI;
@@ -231,7 +311,7 @@ namespace Endfield
 
             using CT = UI::Theme::ColorToken;
             d.Colors[(u8)CT::Background] = Tokens::DarkBg;
-            d.Colors[(u8)CT::SurfaceSunken] = Tokens::DarkWell;
+            d.Colors[(u8)CT::SurfaceSunken] = Tokens::DarkField;
             d.Colors[(u8)CT::Surface] = Tokens::DarkPanel;
             d.Colors[(u8)CT::SurfaceSubtle] = Tokens::DarkWell;
             d.Colors[(u8)CT::SurfaceControl] = Tokens::DarkControl;
@@ -243,7 +323,7 @@ namespace Endfield
             d.Colors[(u8)CT::Border] = Tokens::DarkRing;
             d.Colors[(u8)CT::BorderHover] = Tokens::DarkRingFld;
             d.Colors[(u8)CT::BorderFocus] = Tokens::Yellow;
-            d.Colors[(u8)CT::BorderStrong] = Color(0x4A4E57);
+            d.Colors[(u8)CT::BorderStrong] = Color(0x474E4A);
             d.Colors[(u8)CT::BorderHighlight] = Color(0, 0, 0, 0);
             d.Colors[(u8)CT::Accent] = Tokens::Yellow;
             d.Colors[(u8)CT::AccentSubtle] = Color(0xFF, 0xFA, 0x00, 30);
@@ -255,24 +335,24 @@ namespace Endfield
             d.Colors[(u8)CT::Danger] = Tokens::Red;
             d.Colors[(u8)CT::DangerSubtle] = Color(0xE5, 0x38, 0x3B, 34);
             d.Colors[(u8)CT::Info] = Tokens::Cyan;
-            d.Colors[(u8)CT::InfoSubtle] = Color(0x22, 0xA6, 0xF2, 30);
-            // Must stay translucent (< 255 alpha) per LoopUI #58 theme validation contract
+            d.Colors[(u8)CT::InfoSubtle] = Color(0x15, 0xCE, 0xDE, 30);
+            // Must stay translucent (< 255 alpha) per LoopUI theme validation contract
             d.Colors[(u8)CT::Hover] = Color(255, 255, 255, 15);
             d.Colors[(u8)CT::Pressed] = Color(255, 255, 255, 26);
             d.Colors[(u8)CT::Selection] = Color(0xFF, 0xFA, 0x00, 40);
             d.Colors[(u8)CT::FocusRing] = Tokens::Yellow;
-            d.Colors[(u8)CT::Scrim] = Color(6, 7, 9, 184);
-            d.Colors[(u8)CT::ControlTrack] = Color(0x282B32);
-            d.Colors[(u8)CT::ControlThumb] = Color(0x9EA2AB);
+            d.Colors[(u8)CT::Scrim] = Color(8, 10, 9, 186);
+            d.Colors[(u8)CT::ControlTrack] = Color(0x252927);
+            d.Colors[(u8)CT::ControlThumb] = Color(0x9EA6A1);
 
             using El = UI::Theme::Elevation;
             d.Shadows[(u8)El::None] = {};
             d.Shadows[(u8)El::Control] = {};
             d.Shadows[(u8)El::Raised] = {
-                .Ambient = {Color(0, 0, 0, 72), 12.0f, 0.0f, 4.0f, 0.0f},
+                .Ambient = {Color(0, 0, 0, 128), 0.0f, 5.0f, 5.0f, 0.0f},
             };
             d.Shadows[(u8)El::Floating] = {
-                .Ambient = {Color(0, 0, 0, 118), 24.0f, 0.0f, 10.0f, 0.0f},
+                .Ambient = {Color(0, 0, 0, 152), 0.0f, 8.0f, 8.0f, 0.0f},
             };
             return d;
         }();
@@ -284,7 +364,7 @@ namespace Endfield
         static const UI::Theme::Definition def = []()
         {
             UI::Theme::Definition d = {};
-            SStr_Copy(d.Name, S("Endfield Mineral Paper"));
+            SStr_Copy(d.Name, S("Endfield Mineral Blueprint"));
             d.Appearance = UI::Theme::Appearance::Light;
             d.FontSize = 13;
             d.FontFamily = Font::SystemUI;
@@ -294,11 +374,11 @@ namespace Endfield
 
             using CT = UI::Theme::ColorToken;
             d.Colors[(u8)CT::Background] = Tokens::LightBg;
-            d.Colors[(u8)CT::SurfaceSunken] = Tokens::LightWell;
+            d.Colors[(u8)CT::SurfaceSunken] = Color(0xD3D5D5);
             d.Colors[(u8)CT::Surface] = Tokens::LightPanel;
             d.Colors[(u8)CT::SurfaceSubtle] = Tokens::LightWell;
-            d.Colors[(u8)CT::SurfaceControl] = Tokens::LightField;
-            d.Colors[(u8)CT::SurfaceRaised] = Tokens::LightControl;
+            d.Colors[(u8)CT::SurfaceControl] = Tokens::LightControl;
+            d.Colors[(u8)CT::SurfaceRaised] = Tokens::LightField;
             d.Colors[(u8)CT::Text] = Tokens::LightText;
             d.Colors[(u8)CT::TextSecondary] = Tokens::LightSecondary;
             d.Colors[(u8)CT::TextMuted] = Tokens::LightSteel;
@@ -306,36 +386,36 @@ namespace Endfield
             d.Colors[(u8)CT::Border] = Tokens::LightRing;
             d.Colors[(u8)CT::BorderHover] = Tokens::LightRingFld;
             d.Colors[(u8)CT::BorderFocus] = Tokens::NearBlack;
-            d.Colors[(u8)CT::BorderStrong] = Color(0x888982);
+            d.Colors[(u8)CT::BorderStrong] = Color(0x7C8180);
             d.Colors[(u8)CT::BorderHighlight] = Color(0, 0, 0, 0);
-            d.Colors[(u8)CT::Accent] = Tokens::YellowLow;
+            d.Colors[(u8)CT::Accent] = Tokens::ObsidianBezel;
             d.Colors[(u8)CT::AccentSubtle] = Color(0xE9, 0xCF, 0x12, 42);
-            d.Colors[(u8)CT::AccentForeground] = Tokens::NearBlack;
+            d.Colors[(u8)CT::AccentForeground] = Tokens::Yellow;
             d.Colors[(u8)CT::Success] = Tokens::GreenInkLight;
-            d.Colors[(u8)CT::SuccessSubtle] = Color(0x2F, 0x7D, 0x0F, 24);
+            d.Colors[(u8)CT::SuccessSubtle] = Color(0x2D, 0x7D, 0x14, 24);
             d.Colors[(u8)CT::Warning] = Tokens::OrangeInkLight;
-            d.Colors[(u8)CT::WarningSubtle] = Color(0xBF, 0x51, 0x00, 24);
+            d.Colors[(u8)CT::WarningSubtle] = Color(0xC4, 0x52, 0x00, 24);
             d.Colors[(u8)CT::Danger] = Tokens::RedInkLight;
-            d.Colors[(u8)CT::DangerSubtle] = Color(0xC4, 0x23, 0x27, 24);
+            d.Colors[(u8)CT::DangerSubtle] = Color(0xC8, 0x28, 0x2C, 24);
             d.Colors[(u8)CT::Info] = Tokens::CyanInkLight;
-            d.Colors[(u8)CT::InfoSubtle] = Color(0x09, 0x72, 0xB2, 24);
-            // Must stay translucent (< 255 alpha) per LoopUI #58 theme validation contract
-            d.Colors[(u8)CT::Hover] = Color(18, 18, 18, 13);
-            d.Colors[(u8)CT::Pressed] = Color(18, 18, 18, 24);
-            d.Colors[(u8)CT::Selection] = Color(0xE9, 0xCF, 0x12, 50);
+            d.Colors[(u8)CT::InfoSubtle] = Color(0x07, 0x5E, 0x68, 24);
+            // Must stay translucent (< 255 alpha) per LoopUI theme validation contract
+            d.Colors[(u8)CT::Hover] = Color(16, 18, 16, 14);
+            d.Colors[(u8)CT::Pressed] = Color(16, 18, 16, 25);
+            d.Colors[(u8)CT::Selection] = Color(0x18, 0x1A, 0x19, 36);
             d.Colors[(u8)CT::FocusRing] = Tokens::NearBlack;
-            d.Colors[(u8)CT::Scrim] = Color(15, 15, 14, 146);
-            d.Colors[(u8)CT::ControlTrack] = Color(0xCFD0C9);
-            d.Colors[(u8)CT::ControlThumb] = Color(0x787A73);
+            d.Colors[(u8)CT::Scrim] = Color(16, 18, 16, 142);
+            d.Colors[(u8)CT::ControlTrack] = Color(0xC8CBCB);
+            d.Colors[(u8)CT::ControlThumb] = Color(0x5E6361);
 
             using El = UI::Theme::Elevation;
             d.Shadows[(u8)El::None] = {};
             d.Shadows[(u8)El::Control] = {};
             d.Shadows[(u8)El::Raised] = {
-                .Ambient = {Color(18, 18, 16, 18), 8.0f, 0.0f, 2.0f, 0.0f},
+                .Ambient = {Color(16, 18, 16, 54), 0.0f, 4.0f, 4.0f, 0.0f},
             };
             d.Shadows[(u8)El::Floating] = {
-                .Ambient = {Color(18, 18, 16, 28), 14.0f, 0.0f, 5.0f, 0.0f},
+                .Ambient = {Color(16, 18, 16, 78), 0.0f, 7.0f, 7.0f, 0.0f},
             };
             return d;
         }();
@@ -347,7 +427,6 @@ namespace Endfield
         if (g_fontsRegistered) return;
         g_fontsRegistered = true;
 
-        // Probe exe-relative <exeDir>/assets/fonts first, then CWD-relative assets/fonts, else OS built-in fonts
         LoadFontWithFallback(permanentArena, exeDir, S("assets/fonts/HarmonyOS_Sans_Light.ttf"));
         const bool hReg = LoadFontWithFallback(permanentArena, exeDir, S("assets/fonts/HarmonyOS_Sans_Regular.ttf"));
         LoadFontWithFallback(permanentArena, exeDir, S("assets/fonts/HarmonyOS_Sans_Medium.ttf"));
@@ -361,7 +440,6 @@ namespace Endfield
         g_cjkFont = Font::FamilyOf(nReg ? S("Noto Sans SC") : S("Microsoft YaHei UI"));
         g_monoFont = Font::FamilyOf(S("Consolas"));
 
-        // Default boot language is Simplified Chinese (ZhCN): Noto Sans SC provides authored SC glyphs + tabular digits + generous CJK line boxes
         g_chineseTypographyActive = true;
         if (nReg)
         {
@@ -443,5 +521,63 @@ namespace Endfield
     {
         if (HasCjk(text)) return g_cjkFont;
         return preferMono ? g_monoFont : g_displayFont;
+    }
+
+    Renderer::FontSpec MonoTabularSpec(u16 size, u8 style)
+    {
+        return {g_monoFont, size, style, Renderer::FontWeight::Default,
+                (u8)(Renderer::FontFeature_TabularNums | Renderer::FontFeature_SlashedZero)};
+    }
+
+    bool FormatScrambleDecode(SChar* out, u32 cap, const SChar* target, u64 switchStartUs, u64 nowUs, bool* outAnimating)
+    {
+        if (!out || cap == 0) return false;
+        if (!target)
+        {
+            out[0] = u'\0';
+            if (outAnimating) *outAnimating = false;
+            return false;
+        }
+
+        const bool reduced = UI::IsAutomated() || UI::GetEnvironment().ReducedMotion || UI::Settings::IsMotionReduced();
+        const u64 durUs = 220000ull;
+        if (reduced || switchStartUs == 0 || nowUs < switchStartUs || (nowUs - switchStartUs) >= durUs)
+        {
+            SStr_Copy(out, cap, target);
+            if (outAnimating) *outAnimating = false;
+            return false;
+        }
+
+        static constexpr SChar kCipherPool[] = S("/:+=01#*<>");
+        constexpr u32 kPoolLen = 10u;
+
+        const u64 elapsedUs = nowUs - switchStartUs;
+        const f32 progress = (f32)elapsedUs / (f32)durUs;
+        const u32 bucket = (u32)(elapsedUs / 28000ull);
+        const u32 rawLen = (u32)SStr_Length(target);
+        const u32 len = (rawLen + 1u < cap) ? rawLen : (cap - 1u);
+
+        for (u32 i = 0; i < len; i++)
+        {
+            const SChar ch = target[i];
+            if (ch == u'-' || ch == u'/' || ch == u':' || ch == u'.' || ch == u' ' || ch == u'_')
+            {
+                out[i] = ch;
+                continue;
+            }
+            const f32 lockAt = 0.24f + 0.76f * ((f32)i / (f32)(len > 1u ? (len - 1u) : 1u));
+            if (progress >= lockAt)
+            {
+                out[i] = ch;
+            }
+            else
+            {
+                const u32 h = DetScrambleHash(i * 31u + bucket * 17u + (u32)ch * 13u);
+                out[i] = kCipherPool[h % kPoolLen];
+            }
+        }
+        out[len] = u'\0';
+        if (outAnimating) *outAnimating = true;
+        return true;
     }
 } // namespace Endfield

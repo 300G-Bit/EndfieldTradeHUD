@@ -275,7 +275,6 @@ namespace Trade::Panels::SettingsDetail
                                                                   .JustifyContent(UI::JustifyContent::Center)
                                                                   .AlignItems(UI::AlignItems::Center)
                                                                   .KeyboardFocusable(false)
-                                                                  .PixelSnapping(false)
                                                                   .SuppressInteractionOverlays()
                                                                   .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
                     {
@@ -334,7 +333,6 @@ namespace Trade::Panels::SettingsDetail
                                                                 .JustifyContent(UI::JustifyContent::Center)
                                                                 .AlignItems(UI::AlignItems::Center)
                                                                 .KeyboardFocusable(false)
-                                                                .PixelSnapping(false)
                                                                 .Disabled(oauthBusy)
                                                                 .SuppressInteractionOverlays()
                                                                 .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));

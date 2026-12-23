@@ -11,6 +11,71 @@ namespace Trade
             return v;
         }
 
+        f32 ClampF32(f32 v, f32 minVal, f32 maxVal, f32 fallback)
+        {
+            if (!std::isfinite(v)) return fallback;
+            if (v < minVal) return minVal;
+            if (v > maxVal) return maxVal;
+            return v;
+        }
+
+        bool TryParseWindowPlacement(const Json::Value* win, i32 minW, i32 minH, WindowPlacementState* outState)
+        {
+            if (!outState || !Json::IsObject(win)) return false;
+            const Json::Value* jx = Json::Get(win, S("x"));
+            const Json::Value* jy = Json::Get(win, S("y"));
+            const Json::Value* jw = Json::Get(win, S("width"));
+            const Json::Value* jh = Json::Get(win, S("height"));
+            if (!Json::IsNumber(jx) || !Json::IsNumber(jy) || !Json::IsNumber(jw) || !Json::IsNumber(jh)) return false;
+
+            const f64 x = Json::AsNumber(jx, 0.0);
+            const f64 y = Json::AsNumber(jy, 0.0);
+            const f64 w = Json::AsNumber(jw, 0.0);
+            const f64 h = Json::AsNumber(jh, 0.0);
+            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) || !std::isfinite(h) || w < (f64)minW || w > 32768.0 ||
+                h < (f64)minH || h > 32768.0 || x <= -30000.0 || x > 32768.0 || y <= -30000.0 || y > 32768.0)
+            {
+                return false;
+            }
+
+            const i32 ix = (i32)std::llround(x);
+            const i32 iy = (i32)std::llround(y);
+            const i32 iw = (i32)std::llround(w);
+            const i32 ih = (i32)std::llround(h);
+            if (iw < minW || iw > 32768 || ih < minH || ih > 32768 || ix <= -30000 || ix > 32768 || iy <= -30000 || iy > 32768)
+            {
+                return false;
+            }
+
+            *outState = {true, Json::AsBool(Json::Get(win, S("maximized")), false), ix, iy, iw, ih};
+            return true;
+        }
+
+        Json::Value SerializeWindowPlacement(SArena* a, const WindowPlacementState& wp, i32 optId = -1)
+        {
+            Json::Value jw = Json::MakeObject(a, optId >= 0 ? 6 : 5);
+            if (optId >= 0) Json::ObjectSet(a, &jw, S("id"), Json::MakeNumber((f64)optId));
+            Json::ObjectSet(a, &jw, S("x"), Json::MakeNumber((f64)wp.X));
+            Json::ObjectSet(a, &jw, S("y"), Json::MakeNumber((f64)wp.Y));
+            Json::ObjectSet(a, &jw, S("width"), Json::MakeNumber((f64)wp.Width));
+            Json::ObjectSet(a, &jw, S("height"), Json::MakeNumber((f64)wp.Height));
+            Json::ObjectSet(a, &jw, S("maximized"), Json::MakeBool(wp.Maximized));
+            return jw;
+        }
+
+        const Json::Value* LookupPrefOrRootNumber(const Json::Value* prefs, const Json::Value* root, const SChar* key)
+        {
+            if (Json::IsObject(prefs))
+            {
+                if (const Json::Value* v = Json::Get(prefs, key); Json::IsNumber(v)) return v;
+            }
+            if (Json::IsObject(root))
+            {
+                if (const Json::Value* v = Json::Get(root, key); Json::IsNumber(v)) return v;
+            }
+            return nullptr;
+        }
+
         Json::Value SerializeLedger(SArena* a, const PaperLedger& pl)
         {
             Json::Value jl = Json::MakeObject(a, 17);
@@ -320,7 +385,7 @@ namespace Trade
         SArenaTemp scratch = SArena_BeginScratch();
         SArena* a = scratch.Arena;
 
-        Json::Value root = Json::MakeObject(a, 11);
+        Json::Value root = Json::MakeObject(a, 12);
         Json::ObjectSet(a, &root, S("mode"), Json::MakeNumber((f64)(u8)eng->Mode));
         Json::ObjectSet(a, &root, S("selectedInstrument"), Json::MakeNumber((f64)eng->SelectedInstrument));
         Json::ObjectSet(a, &root, S("selectedInstId"), Json::MakeString(a, ActiveInstrument(eng).InstId));
@@ -330,16 +395,36 @@ namespace Trade
         const WindowPlacementState& wp = eng->Prefs.Window;
         if (wp.HasSaved && wp.Width >= 640 && wp.Height >= 480 && wp.X > -30000 && wp.Y > -30000)
         {
-            Json::Value jwin = Json::MakeObject(a, 5);
-            Json::ObjectSet(a, &jwin, S("x"), Json::MakeNumber((f64)wp.X));
-            Json::ObjectSet(a, &jwin, S("y"), Json::MakeNumber((f64)wp.Y));
-            Json::ObjectSet(a, &jwin, S("width"), Json::MakeNumber((f64)wp.Width));
-            Json::ObjectSet(a, &jwin, S("height"), Json::MakeNumber((f64)wp.Height));
-            Json::ObjectSet(a, &jwin, S("maximized"), Json::MakeBool(wp.Maximized));
-            Json::ObjectSet(a, &root, S("window"), jwin);
+            Json::ObjectSet(a, &root, S("window"), SerializeWindowPlacement(a, wp));
         }
 
-        Json::Value prefs = Json::MakeObject(a, 21);
+        u32 savedIndWins = 0;
+        for (u32 i = 0; i < MaxSubIndicators; i++)
+        {
+            const WindowPlacementState& iw = eng->Prefs.IndicatorWindows[i];
+            if (iw.HasSaved && iw.Width >= 360 && iw.Height >= 160 && iw.X > -30000 && iw.Y > -30000) savedIndWins++;
+        }
+        if (savedIndWins > 0)
+        {
+            Json::Value indWinArr = Json::MakeArray(a, savedIndWins);
+            for (u32 i = 0; i < MaxSubIndicators; i++)
+            {
+                const WindowPlacementState& iw = eng->Prefs.IndicatorWindows[i];
+                if (!iw.HasSaved || iw.Width < 360 || iw.Height < 160 || iw.X <= -30000 || iw.Y <= -30000) continue;
+                Json::ArrayPush(a, &indWinArr, SerializeWindowPlacement(a, iw, (i32)i));
+            }
+            Json::ObjectSet(a, &root, S("indicatorWindows"), indWinArr);
+        }
+
+        u32 effSubMask = eng->Prefs.SubIndicatorActiveMask & AllSubIndicatorsMask;
+        const u32 legLow5 = eng->Prefs.LegacyLow5SubMask();
+        if ((effSubMask & 0x1Fu) != legLow5 && effSubMask == DefaultSubIndicatorMask)
+        {
+            effSubMask = (effSubMask & ~0x1Fu) | legLow5;
+        }
+        const u32 effDetachedMask = eng->Prefs.DetachedIndicatorMask & effSubMask;
+
+        Json::Value prefs = Json::MakeObject(a, 27);
         Json::ObjectSet(a, &prefs, S("showRightOrderRail"), Json::MakeBool(eng->Prefs.ShowRightOrderRail));
         Json::ObjectSet(a, &prefs, S("useConfirmBand"), Json::MakeBool(eng->Prefs.UseConfirmBand));
         Json::ObjectSet(a, &prefs, S("useChartOrderConfirm"), Json::MakeBool(eng->Prefs.UseChartOrderConfirm));
@@ -352,13 +437,24 @@ namespace Trade
         Json::ObjectSet(a, &prefs, S("showBoll"), Json::MakeBool(eng->Prefs.ShowBoll));
         Json::ObjectSet(a, &prefs, S("showVwap"), Json::MakeBool(eng->Prefs.ShowVwap));
         Json::ObjectSet(a, &prefs, S("showSar"), Json::MakeBool(eng->Prefs.ShowSar));
-        Json::ObjectSet(a, &prefs, S("showSubVol"), Json::MakeBool(eng->Prefs.ShowSubVol));
-        Json::ObjectSet(a, &prefs, S("showSubMacd"), Json::MakeBool(eng->Prefs.ShowSubMacd));
-        Json::ObjectSet(a, &prefs, S("showSubRsi"), Json::MakeBool(eng->Prefs.ShowSubRsi));
-        Json::ObjectSet(a, &prefs, S("showSubKdj"), Json::MakeBool(eng->Prefs.ShowSubKdj));
-        Json::ObjectSet(a, &prefs, S("showSubAtr"), Json::MakeBool(eng->Prefs.ShowSubAtr));
+        Json::ObjectSet(a, &prefs, S("showSubVol"), Json::MakeBool((effSubMask & (1u << 0)) != 0));
+        Json::ObjectSet(a, &prefs, S("showSubMacd"), Json::MakeBool((effSubMask & (1u << 1)) != 0));
+        Json::ObjectSet(a, &prefs, S("showSubRsi"), Json::MakeBool((effSubMask & (1u << 2)) != 0));
+        Json::ObjectSet(a, &prefs, S("showSubKdj"), Json::MakeBool((effSubMask & (1u << 3)) != 0));
+        Json::ObjectSet(a, &prefs, S("showSubAtr"), Json::MakeBool((effSubMask & (1u << 4)) != 0));
+        Json::ObjectSet(a, &prefs, S("subIndicatorActiveMask"), Json::MakeNumber((f64)effSubMask));
+        Json::ObjectSet(a, &prefs, S("detachedIndicatorMask"), Json::MakeNumber((f64)effDetachedMask));
+        Json::Value weightsArr = Json::MakeArray(a, MaxSubIndicators);
+        for (u32 i = 0; i < MaxSubIndicators; i++)
+        {
+            Json::ArrayPush(a, &weightsArr, Json::MakeNumber((f64)ClampF32(eng->Prefs.SubPaneWeights[i], 0.35f, 3.0f, 1.0f)));
+        }
+        Json::ObjectSet(a, &prefs, S("subPaneWeights"), weightsArr);
+        Json::ObjectSet(a, &prefs, S("chartDeckRatio"), Json::MakeNumber((f64)ClampF32(eng->Prefs.ChartDeckRatio, 0.42f, 0.80f, 0.60f)));
+        Json::ObjectSet(a, &prefs, S("lightChartPaperWell"), Json::MakeBool(eng->Prefs.LightChartPaperWell));
+        Json::ObjectSet(a, &prefs, S("magneticWindowSnap"), Json::MakeBool(eng->Prefs.MagneticWindowSnap));
         Json::ObjectSet(a, &prefs, S("primaryChartMode"),
-                        Json::MakeNumber((f64)(eng->Prefs.PrimaryChartMode < 6 ? eng->Prefs.PrimaryChartMode : 0)));
+                        Json::MakeNumber((f64)(eng->Prefs.PrimaryChartMode < 6 ? eng->Prefs.PrimaryChartMode : 1)));
         Json::ObjectSet(a, &prefs, S("simInitialUsdt"), Json::MakeNumber(eng->Prefs.SimInitialUsdt));
         Json::ObjectSet(a, &prefs, S("authMode"), Json::MakeNumber((f64)(u8)eng->Prefs.AuthMode));
         Json::ObjectSet(a, &prefs, S("okxSite"), Json::MakeNumber((f64)(u8)eng->Prefs.Site));
@@ -433,7 +529,8 @@ namespace Trade
         const u32 barVal = Json::AsUInt(Json::Get(&root, S("selectedBarIndex")), eng->SelectedBarIndex);
         eng->SelectedBarIndex = barVal < 6 ? barVal : 2;
 
-        if (const Json::Value* prefs = Json::Get(&root, S("prefs")); Json::IsObject(prefs))
+        const Json::Value* prefs = Json::Get(&root, S("prefs"));
+        if (Json::IsObject(prefs))
         {
             eng->Prefs.ShowRightOrderRail = Json::AsBool(Json::Get(prefs, S("showRightOrderRail")), false);
             eng->Prefs.UseConfirmBand = Json::AsBool(Json::Get(prefs, S("useConfirmBand")), true);
@@ -452,8 +549,30 @@ namespace Trade
             eng->Prefs.ShowSubRsi = Json::AsBool(Json::Get(prefs, S("showSubRsi")), eng->Prefs.ShowSubRsi);
             eng->Prefs.ShowSubKdj = Json::AsBool(Json::Get(prefs, S("showSubKdj")), eng->Prefs.ShowSubKdj);
             eng->Prefs.ShowSubAtr = Json::AsBool(Json::Get(prefs, S("showSubAtr")), eng->Prefs.ShowSubAtr);
+            eng->Prefs.SyncSubMaskFromLegacyBools();
+
+            if (const Json::Value* wArr = Json::Get(prefs, S("subPaneWeights")); Json::IsArray(wArr))
+            {
+                const u32 n = wArr->ArrayValue.Count < MaxSubIndicators ? wArr->ArrayValue.Count : MaxSubIndicators;
+                for (u32 i = 0; i < n; i++)
+                {
+                    if (const Json::Value* jv = &wArr->ArrayValue.Items[i]; Json::IsNumber(jv))
+                    {
+                        const f64 raw = Json::AsNumber(jv, 1.0);
+                        if (std::isfinite(raw)) eng->Prefs.SubPaneWeights[i] = ClampF32((f32)raw, 0.35f, 3.0f, 1.0f);
+                    }
+                }
+            }
+            if (const Json::Value* jRatio = Json::Get(prefs, S("chartDeckRatio")); Json::IsNumber(jRatio))
+            {
+                const f64 ratio = Json::AsNumber(jRatio, (f64)eng->Prefs.ChartDeckRatio);
+                if (std::isfinite(ratio)) eng->Prefs.ChartDeckRatio = ClampF32((f32)ratio, 0.42f, 0.80f, 0.60f);
+            }
+            eng->Prefs.LightChartPaperWell = Json::AsBool(Json::Get(prefs, S("lightChartPaperWell")), eng->Prefs.LightChartPaperWell);
+            eng->Prefs.MagneticWindowSnap = Json::AsBool(Json::Get(prefs, S("magneticWindowSnap")), true);
+
             const u32 chartModeVal = Json::AsUInt(Json::Get(prefs, S("primaryChartMode")), (u32)eng->Prefs.PrimaryChartMode);
-            eng->Prefs.PrimaryChartMode = chartModeVal < 6 ? (u8)chartModeVal : 0;
+            eng->Prefs.PrimaryChartMode = chartModeVal < 6 ? (u8)chartModeVal : 1;
             const f64 initCap = Json::AsNumber(Json::Get(prefs, S("simInitialUsdt")), eng->Prefs.SimInitialUsdt);
             if (std::isfinite(initCap) && initCap >= 1.0) eng->Prefs.SimInitialUsdt = initCap;
             const u32 authVal = Json::AsUInt(Json::Get(prefs, S("authMode")), (u32)eng->Prefs.AuthMode);
@@ -462,30 +581,46 @@ namespace Trade
             eng->Prefs.Site = siteVal <= 3 ? (OkxSite)siteVal : OkxSite::Global;
         }
 
-        if (const Json::Value* win = Json::Get(&root, S("window")); Json::IsObject(win))
+        if (const Json::Value* jSubMask = LookupPrefOrRootNumber(prefs, &root, S("subIndicatorActiveMask")))
         {
-            const Json::Value* jx = Json::Get(win, S("x"));
-            const Json::Value* jy = Json::Get(win, S("y"));
-            const Json::Value* jw = Json::Get(win, S("width"));
-            const Json::Value* jh = Json::Get(win, S("height"));
-            if (Json::IsNumber(jx) && Json::IsNumber(jy) && Json::IsNumber(jw) && Json::IsNumber(jh))
+            const f64 maskNum = Json::AsNumber(jSubMask, (f64)eng->Prefs.SubIndicatorActiveMask);
+            if (std::isfinite(maskNum) && maskNum >= 0.0)
             {
-                const f64 x = Json::AsNumber(jx, 0.0);
-                const f64 y = Json::AsNumber(jy, 0.0);
-                const f64 w = Json::AsNumber(jw, 0.0);
-                const f64 h = Json::AsNumber(jh, 0.0);
-                if (std::isfinite(x) && std::isfinite(y) && std::isfinite(w) && std::isfinite(h) && w >= 640.0 && w <= 32768.0 &&
-                    h >= 480.0 && h <= 32768.0 && x > -30000.0 && x <= 32768.0 && y > -30000.0 && y <= 32768.0)
-                {
-                    const i32 ix = (i32)std::llround(x);
-                    const i32 iy = (i32)std::llround(y);
-                    const i32 iw = (i32)std::llround(w);
-                    const i32 ih = (i32)std::llround(h);
-                    if (iw >= 640 && iw <= 32768 && ih >= 480 && ih <= 32768 && ix > -30000 && ix <= 32768 && iy > -30000 && iy <= 32768)
-                    {
-                        eng->Prefs.Window = {true, Json::AsBool(Json::Get(win, S("maximized")), false), ix, iy, iw, ih};
-                    }
-                }
+                eng->Prefs.SubIndicatorActiveMask = ((u32)maskNum) & AllSubIndicatorsMask;
+                eng->Prefs.SyncLegacySubBoolsFromMask();
+            }
+        }
+        if (const Json::Value* jDetMask = LookupPrefOrRootNumber(prefs, &root, S("detachedIndicatorMask")))
+        {
+            const f64 detNum = Json::AsNumber(jDetMask, 0.0);
+            if (std::isfinite(detNum) && detNum >= 0.0)
+            {
+                eng->Prefs.DetachedIndicatorMask = ((u32)detNum) & AllSubIndicatorsMask;
+                eng->Prefs.SubIndicatorActiveMask |= eng->Prefs.DetachedIndicatorMask;
+                eng->Prefs.SyncLegacySubBoolsFromMask();
+            }
+        }
+
+        TryParseWindowPlacement(Json::Get(&root, S("window")), 640, 480, &eng->Prefs.Window);
+
+        const Json::Value* indWinArr = Json::Get(&root, S("indicatorWindows"));
+        if (!Json::IsArray(indWinArr) && Json::IsObject(prefs))
+        {
+            indWinArr = Json::Get(prefs, S("indicatorWindows"));
+        }
+        if (Json::IsArray(indWinArr))
+        {
+            for (u32 i = 0; i < indWinArr->ArrayValue.Count; i++)
+            {
+                const Json::Value* jw = &indWinArr->ArrayValue.Items[i];
+                if (!Json::IsObject(jw)) continue;
+                const Json::Value* jid = Json::Get(jw, S("id"));
+                if (!Json::IsNumber(jid)) continue;
+                const f64 idNum = Json::AsNumber(jid, -1.0);
+                if (!std::isfinite(idNum) || idNum < 0.0 || idNum >= (f64)MaxSubIndicators) continue;
+                const u32 idx = (u32)std::llround(idNum);
+                if (idx >= MaxSubIndicators) continue;
+                TryParseWindowPlacement(jw, 360, 160, &eng->Prefs.IndicatorWindows[idx]);
             }
         }
 

@@ -2,11 +2,27 @@
 #include "loopui/loopui.h"
 #include "core/trade_types.h"
 #include "engine/paper_engine.h"
+#include "services/indicator_satellite.h"
 #include "ui/chart/chart_canvas.h"
 
 namespace Trade::Panels
 {
     inline constexpr const SChar* AppVersionTag = S("v0.1.0");
+
+    struct SatelliteWindowState
+    {
+        Trade::WindowPlacementState Placement;
+        Trade::Charts::ViewState ChartView;
+        Trade::Satellite::ClientSnapshot Snapshot;
+        f32 LastObservedMasterVisF;
+        f32 LastObservedMasterPanF;
+        bool ViewportInitialized;
+        bool RedockRequested;
+        bool AppliedThemeDark;
+        bool ThemeInitialized;
+    };
+    static_assert(__is_trivially_destructible(SatelliteWindowState),
+                  "SatelliteWindowState is allocated via SArena_Push and must remain trivially destructible");
 
     struct CmdPaletteEntry
     {
@@ -56,8 +72,16 @@ namespace Trade::Panels
         f64 TicketUsdtDraft;
         u32 TicketBoundInst;
 
-        // Chart-direct floating order card sync revision & v2 sizing state
+        // Chart-direct floating order card sync revision, spawn anchor, drag position & v2 sizing state
         u32 SyncedDraftRevision;
+        u32 SyncedCardSpawnSeq;
+        i32 ChartCardX;
+        i32 ChartCardY;
+        bool ChartCardHasPos;
+        bool ChartCardDragging;
+        i32 ChartCardGrabDX;
+        i32 ChartCardGrabDY;
+        Rect32 LastChartStageRect;
         bool ChartPostOnly;
         bool ChartDraftWasActive;
         bool ChartQtyInUsdt;
@@ -70,12 +94,41 @@ namespace Trade::Panels
         u64 EditingAmendOrderId;
         f64 BlotterAmendPxDraft;
 
-        // Intraday 24h range normalized position [0..1], stream badge & funding countdown clock state
+        // Intraday 24h range normalized position [0..1], stream badge, momentum pill hysteresis & funding countdown clock state
         f32 ActiveRangeFrac;
         Trade::StreamMode ActiveStreamMode;
+        u32 MomLatchInst;
+        bool MomLatchInit;
+        bool MomPillVisible;
+        bool MomPillBull;
+        u64 MomPillHoldUntilUs;
         u64 LastFundingNowMs;
         i64 ClockOffsetMs;
         bool ClockOffsetLatched;
+
+        // Cached live-sorted watchlist display order (500ms throttle + tie-breaker deadband against live-tick row-swap flicker)
+        u32 CachedWatchOrder[Trade::MaxInstruments];
+        u32 CachedWatchOrderCount;
+        i32 CachedWatchSortMode;
+        i32 CachedWatchFilter;
+        u64 CachedWatchOrderHash;
+        u64 LastWatchSortUs;
+
+        // Symbol-switch scrambleRecombine timer, horizontal Top-Chart / Bottom-Deck splitter & CAD junction geometry
+        u32 ScrambleInstIdx;
+        u64 ScrambleStartUs;
+        bool DeckSplitterDragging;
+        i32 DeckDragStartY;
+        f32 DeckDragStartRatio;
+        i32 LastChartStageHeight;
+        UI::ElementID BottomLeftColId;
+        UI::ElementID BottomCenterColId;
+
+        // Sub-indicator persistence change tracking for canvas-inline [x] close & splitter drag commits
+        u32 LastSavedSubActiveMask;
+        u32 LastSavedDetachedMask;
+        f32 LastSavedSubWeights[Trade::MaxSubIndicators];
+        bool SubSplitterWasDown;
 
         // Cached filtered catalog indices for 2048-instrument virtualized ListView drawer
         u16 FilteredCatalogIndices[Trade::MaxCatalogItems];
@@ -168,10 +221,22 @@ namespace Trade::Panels
 
     bool BuildToolbarPill(const SChar* id, const SChar* label, bool active, bool overlayAccent = false, u16 heightPx = 22, u16 padX = 7,
                           u8 fontSize = 11);
+    bool BuildBezelPill(const SChar* id, const SChar* label, bool active, bool overlayAccent = false, u16 heightPx = 18, u16 padX = 5,
+                        u8 fontSize = 10);
 
-    // Top-level HUD panel & overlay builders
+    const SChar* SubIndicatorBtnId(u32 idx) noexcept;
+    const SChar* SettingsSubIndicatorBtnId(u32 idx) noexcept;
+    void SyncChartSubIndicatorsFromPrefs(AppState* state);
+    void ToggleSubIndicatorPill(AppState* state, u8 indIdx);
+    void DockAllSubIndicators(AppState* state);
+    void SyncSatelliteBeginFrame(SatelliteWindowState* sat);
+    void SyncMasterSatellitesBeginFrame(AppState* state);
+
+    // Top-level HUD panel, satellite window & overlay builders
     void BuildTopAppBar(AppState* state);
+    void BuildSatelliteIndicatorWindow(SatelliteWindowState* sat);
     void BuildTelemetryStrip(AppState* state);
+    void BuildOrderBookTelemetryCard(AppState* state, u32 instIdx, const Trade::InstrumentSpec& spec);
     void BuildLeftWatchlistRail(AppState* state);
     void BuildCenterStage(AppState* state);
     void BuildFloatingChartOrderCard(AppState* state);

@@ -1,15 +1,39 @@
-test "Endfield Trade HUD v5 Sprint 3: 1280x800 boot, Command Palette, Watchlist sort, Tactical Ruler & Fills, Depth curve, Post-Only & Blotter v2"
-# 1. Verify default 1280x800 Chinese boot, minimal AppBar, hidden right rail, and compact 24h telemetry below orderbook
+test "Endfield Trade HUD Modular Industrial v3: 1280x800 Top-Chart/Bottom-3-Deck, 10 Sub-Indicators, Detach/Dock, Command Palette & Blotter"
+# 1. Verify default 1280x800 Chinese boot, Top Full-Width Chart / Bottom 3-Deck CAD geometry, AppBar order-rail toggle, and 24h telemetry
 wait kline_canvas
+wait upper_chart_stage
+wait deck_splitter
+wait bottom_deck
+wait watchlist_panel
+wait blotter_panel
+wait orderbook_panel
+assert kline_canvas.geometry.border.width > 1200
+assert kline_canvas.geometry.border.y < 130
+assert kline_canvas.geometry.border.height > 380
+assert watchlist_panel.geometry.border.y > 480
+assert blotter_panel.geometry.border.y > 480
+assert orderbook_panel.geometry.border.y > 480
+assert watchlist_panel.geometry.border.x == 0
+assert blotter_panel.geometry.border.x >= 240
+assert orderbook_panel.geometry.border.x > 900
 assert --id brand .text == "终末地 // 交易终端"
 assert --id lbl --in stat_equity .text == "01 // 账户净值"
 assert --id val --in stat_equity .text == "100000.00 USDT"
 assert --id lbl --in stream_mode_pill .text == "模拟流"
 assert right_rail missing
+wait btn_toggle_right_rail
+click btn_toggle_right_rail --wait
+wait right_rail
+click btn_toggle_right_rail --wait
+assert right_rail missing
 assert btn_toggle_pat missing
 wait mkt_telemetry_card
 wait tm_funding
 wait tm_oi
+click tab_ob_trades --wait
+wait trade_row_0
+query --diagnostics
+click tab_ob_book --wait
 
 # 2. Verify Watchlist search ("us" substring fix + CJK/ASCII alias) & NVDA-USDT-SWAP dynamic 10x MaxLeverage cap at 1280x800
 click btn_watch_add --wait
@@ -41,10 +65,12 @@ click btn_watch_add --wait
 type watch_search_input DOGE-USDT-SWAP --wait
 click add_cat_8 --wait
 assert --id sym_name .text == "DOGE-USDT-SWAP"
+scroll watch_list down 8 --unit line --wait
 click star_inst_8 --wait
 click star_inst_8 --wait
 click wf_fav --wait
 click wf_all --wait
+scroll watch_list up 8 --unit line --wait
 click inst_0 --wait
 assert --id sym_name .text == "BTC-USDT-SWAP"
 
@@ -75,6 +101,23 @@ wait cmd_act_tf_1h
 key enter --wait
 assert cmd_palette_box missing
 
+key / --wait
+wait cmd_palette_box
+type >侧栏 --wait
+wait cmd_act_order_rail
+key enter --wait
+assert cmd_palette_box missing
+wait right_rail
+click btn_toggle_right_rail --wait
+assert right_rail missing
+
+key / --wait
+wait cmd_palette_box
+type >归位 --wait
+wait cmd_act_dock_all
+key escape --wait
+assert cmd_palette_box missing
+
 click btn_open_cmd_palette --wait
 wait cmd_palette_box
 type cmd_palette_input 英伟 --wait
@@ -102,8 +145,41 @@ click btn_toggle_sar --wait
 click btn_sub_rsi --wait
 click btn_sub_kdj --wait
 click btn_sub_atr --wait
+click btn_sub_obv --wait
+click btn_sub_cci --wait
+click btn_sub_wr --wait
+click btn_sub_cvd --wait
+click btn_sub_roc --wait
+click btn_sub_vol --wait
+click btn_sub_vol --wait
+click btn_sub_macd --wait
+click btn_sub_macd --wait
+click btn_sub_rsi --wait
 click btn_sub_kdj --wait
 click btn_sub_atr --wait
+click btn_sub_obv --wait
+click btn_sub_cci --wait
+click btn_sub_wr --wait
+click btn_sub_cvd --wait
+click btn_sub_roc --wait
+
+# Sub-pane header drag-to-detach (>20px) -> ↗ pill badge + btn_dock_all_indicators redock + direct pill-click redock
+assert btn_dock_all_indicators missing
+assert --id lbl --in btn_sub_vol .text == "成交量"
+hover kline_canvas --offset 60,306 --wait
+drag kline_canvas --offset 60,306 --by 0,-55 --wait
+wait btn_dock_all_indicators
+assert --id lbl --in btn_sub_vol .text == "成交量↗"
+click btn_dock_all_indicators --wait
+assert btn_dock_all_indicators missing
+assert --id lbl --in btn_sub_vol .text == "成交量"
+hover kline_canvas --offset 60,306 --wait
+drag kline_canvas --offset 60,306 --by 0,-55 --wait
+wait btn_dock_all_indicators
+assert --id lbl --in btn_sub_vol .text == "成交量↗"
+click btn_sub_vol --wait
+assert btn_dock_all_indicators missing
+assert --id lbl --in btn_sub_vol .text == "成交量"
 
 assert btn_zoom_out missing
 assert btn_zoom_in missing
@@ -130,19 +206,36 @@ click kline_canvas --offset 120,120 --wait
 
 assert --id lbl --in btn_chart_expand .text == "扩大"
 click btn_chart_expand --wait
+assert deck_splitter missing
+assert watchlist_panel missing
 assert blotter_panel missing
+assert orderbook_panel missing
 assert --id lbl --in btn_chart_expand .text == "还原"
+click btn_chart_expand --wait
+wait deck_splitter
+wait watchlist_panel
+wait blotter_panel
+wait orderbook_panel
+
+# Drag horizontal deck_splitter up (ChartDeckRatio -> 0.42) & verify 10+10 deep L2 book tier at tall height, then restore 1480x920
+resize 1480x1120 --wait
+drag deck_splitter --offset 200,2 --by 0,-180 --wait
 wait --frames 2
 wait ask_9
 wait bid_9
-click btn_chart_expand --wait
-wait blotter_panel
+drag deck_splitter --offset 200,2 --by 0,180 --wait
+resize 1480x920 --wait
 
-# 3B. Right-Click Chart Order Direct Price-Line Drag + Mouse-Wheel Price Stepping (on kline_canvas & unfocused co_px_row)
+# 3B. Right-Click Chart Order Right-of-Cursor Spawn + Draggable co_hdr + Direct Price-Line Drag + Mouse-Wheel Price Stepping
 click kline_canvas --button right --offset 240,160 --wait
 wait chart_ord_card
-assert chart_ord_px.value < 97300
-drag kline_canvas --offset 240,160 --by 0,-60 --wait
+wait co_hdr
+assert chart_ord_card.geometry.border.x >= 250
+assert chart_ord_card.geometry.border.x <= 270
+drag co_hdr --offset 60,10 --by 220,25 --wait
+assert chart_ord_card.geometry.border.x >= 460
+assert chart_ord_px.value < 97350
+drag kline_canvas --offset 240,160 --by 0,-80 --wait
 assert chart_ord_px.value > 97600
 
 click chart_ord_px --wait
@@ -391,6 +484,18 @@ click chk_chart_extremes --wait
 click chk_chart_extremes --wait
 click chk_chart_fill_markers --wait
 click chk_chart_fill_markers --wait
+click chk_chart_light_paper_well --wait
+click chk_chart_light_paper_well --wait
+wait chk_magnetic_window_snap
+click chk_magnetic_window_snap --wait
+click chk_magnetic_window_snap --wait
+wait set_sub_vol
+wait set_sub_macd
+wait set_sub_obv
+wait set_sub_cci
+wait set_sub_wr
+wait set_sub_cvd
+wait set_sub_roc
 
 click btn_set_tab_general --wait
 click chk_show_right_rail --wait

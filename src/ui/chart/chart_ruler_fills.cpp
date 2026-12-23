@@ -148,11 +148,12 @@ namespace Trade::Charts::Internal
             const i32 bx = f.HasHoverCard ? f.HoverCardRect.Left : MaxI32(f.PricePlot.Left + 8, f.PricePlot.Right - bw - 8);
             const i32 by = f.HasHoverCard ? MinI32(f.PricePlot.Bottom - 19, f.HoverCardRect.Bottom + 3) : (f.PricePlot.Top + 8);
             const Rect32 bRect = {bx, by, MinI32(f.PricePlot.Right - 6, bx + bw), by + 16};
-            const Color accent = isBuy ? Color(0x2EEA8B) : Color(0xFF6B6E);
+            const Color accent = isBuy ? (f.Dark ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight)
+                                       : (f.Dark ? Endfield::Tokens::RedTextDark : Endfield::Tokens::RedInkLight);
+            const Color tagBg = f.Dark ? Endfield::Tokens::ObsidianBezel : Endfield::Tokens::LightField;
 
             Renderer::PushOpacity(f.Vs->CrosshairAlpha);
-            Renderer::FillRect(bRect, Endfield::Tokens::CounterBg);
-            Renderer::DrawRect(bRect, isBuy ? f.BullCol : f.BearCol, 1);
+            Endfield::DrawClosedChamferTag(bRect, 3.0f, 0, tagBg, isBuy ? f.BullCol : f.BearCol);
             Renderer::FillRect({bRect.Left, bRect.Top, bRect.Left + 3, bRect.Bottom}, accent);
             Renderer::DrawString(sBadge, {bRect.Left + 3, bRect.Top, bRect.Right - 2, bRect.Bottom}, accent, bSpec,
                                  Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Hidden);
@@ -179,7 +180,8 @@ namespace Trade::Charts::Internal
         const f64 dPx = rul.EndPx - rul.StartPx;
         const bool up = (dPx >= 0.0);
         const Color col = up ? f.BullCol : f.BearCol;
-        const Color brightCol = up ? Color(0x2EEA8B) : Color(0xFF6B6E);
+        const Color brightCol = up ? (f.Dark ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight)
+                                   : (f.Dark ? Endfield::Tokens::RedTextDark : Endfield::Tokens::RedInkLight);
 
         Renderer::FillRect(boxR, col.WithOpacity(f.Dark ? 0.14f : 0.11f));
         Renderer::DrawRect(boxR, col.WithOpacity(0.85f), 1);
@@ -245,13 +247,14 @@ namespace Trade::Charts::Internal
         i32 ct = (ry0 - cardH - 6 >= f.PricePlot.Top + 4) ? (ry0 - cardH - 6) : (ry1 + 6);
         ct = ClampI32(ct, f.PricePlot.Top + 4, MaxI32(f.PricePlot.Top + 4, f.PricePlot.Bottom - cardH - 4));
         const Rect32 cardR = {cl, ct, cl + cardW, ct + cardH};
+        const Color cardBg = f.Dark ? Endfield::Tokens::ObsidianBezel : Endfield::Tokens::LightField;
+        const Color subTextCol = f.Dark ? Endfield::Tokens::MicroTagText : Endfield::Tokens::LightMuted;
 
-        Renderer::FillRect(cardR, Endfield::Tokens::CounterBg);
-        Renderer::DrawRect(cardR, col, 1);
+        Endfield::DrawClosedChamferTag(cardR, 4.0f, 0, cardBg, col);
         Renderer::FillRect({cardR.Left, cardR.Top, cardR.Left + 3, cardR.Bottom}, brightCol);
         Renderer::DrawString(s1, {cardR.Left + 7, cardR.Top + 2, cardR.Right - 4, cardR.Top + 17}, brightCol, spec1,
                              Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
-        Renderer::DrawString(s2, {cardR.Left + 7, cardR.Top + 17, cardR.Right - 4, cardR.Bottom - 2}, Endfield::Tokens::MicroTagText, spec2,
+        Renderer::DrawString(s2, {cardR.Left + 7, cardR.Top + 17, cardR.Right - 4, cardR.Bottom - 2}, subTextCol, spec2,
                              Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
     }
 } // namespace Trade::Charts::Internal

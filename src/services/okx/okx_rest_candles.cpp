@@ -423,4 +423,80 @@ namespace Trade::Bridge::Detail
 
         StartHistoryHttpRequest(hist);
     }
+
+    void ApplyRawBookToEngine(EngineState* eng, u32 instIdx, const f64* askPx, const f64* askRawSz, u32 askCount, const f64* bidPx,
+                              const f64* bidRawSz, u32 bidCount, u64 updatedMs, bool updateLastFromMid)
+    {
+        if (!eng || instIdx >= eng->InstrumentCount) return;
+        OrderBookSnapshot& book = eng->Books[instIdx];
+        const InstrumentSpec& spec = eng->Instruments[instIdx];
+        const f64 ctFactor = (spec.Type == InstType::Swap) ? (spec.ContractVal > 0.0 ? spec.ContractVal : 1.0) : 1.0;
+
+        book.AskCount = 0;
+        f64 cumAsk = 0.0;
+        for (u32 i = 0; i < askCount && book.AskCount < MaxBookLevels; i++)
+        {
+            if (askPx[i] <= 0.0 || askRawSz[i] <= 0.0) continue;
+            const f64 sz = askRawSz[i] * ctFactor;
+            cumAsk += sz;
+            book.Asks[book.AskCount++] = {askPx[i], sz, cumAsk};
+        }
+
+        book.BidCount = 0;
+        f64 cumBid = 0.0;
+        for (u32 i = 0; i < bidCount && book.BidCount < MaxBookLevels; i++)
+        {
+            if (bidPx[i] <= 0.0 || bidRawSz[i] <= 0.0) continue;
+            const f64 sz = bidRawSz[i] * ctFactor;
+            cumBid += sz;
+            book.Bids[book.BidCount++] = {bidPx[i], sz, cumBid};
+        }
+
+        if (book.AskCount > 0 || book.BidCount > 0) eng->HasLiveBook[instIdx] = true;
+        FinalizeOrderBookMetrics(eng, instIdx, updatedMs, updateLastFromMid);
+    }
+
+    void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid)
+    {
+        OrderBookSnapshot& book = eng->Books[instIdx];
+        SStr_Copy(book.InstId, eng->Instruments[instIdx].InstId);
+        if (updatedMs >= MinValidEpochMs && updatedMs > book.UpdatedMs) book.UpdatedMs = updatedMs;
+
+        if (book.AskCount > 0 && book.BidCount > 0)
+        {
+            book.Spread = book.Asks[0].Price - book.Bids[0].Price;
+            const f64 mid = (book.Asks[0].Price + book.Bids[0].Price) * 0.5;
+            book.SpreadBps = mid > 0.0 ? (book.Spread / mid) * 10000.0 : 0.0;
+            const f64 totA = book.Asks[book.AskCount - 1].CumSize;
+            const f64 totB = book.Bids[book.BidCount - 1].CumSize;
+            book.ImbalancePct = (totA + totB) > 1e-9 ? ((totB - totA) / (totA + totB)) * 100.0 : 0.0;
+            if (updateLastFromMid || eng->Instruments[instIdx].LastPrice <= 0.0)
+            {
+                eng->Instruments[instIdx].LastPrice = mid;
+                if (eng->Instruments[instIdx].MarkPrice <= 0.0) eng->Instruments[instIdx].MarkPrice = mid;
+            }
+        }
+    }
+
+    void RestOnBarChanged(EngineState* eng)
+    {
+        HistoryFetchContext* hist = GetHistoryFetchContext();
+        if (hist && hist->ReqId != Http::InvalidRequestId)
+        {
+            Http::Cancel(hist->ReqId);
+            hist->ReqId = Http::InvalidRequestId;
+        }
+        MarketPollContext* mkt = GetMarketPollContext();
+        if (mkt && eng)
+        {
+            for (u32 i = 0; i < MaxInstruments; i++)
+            {
+                mkt->HasLiveCandles[i] = false;
+                eng->HasLiveCandles[i] = false;
+                eng->CandleResetRevision[i]++;
+                eng->CandleHistoryLoading[i] = false;
+                eng->CandleHistoryExhausted[i] = false;
+            }
+        }
+    }
 } // namespace Trade::Bridge::Detail

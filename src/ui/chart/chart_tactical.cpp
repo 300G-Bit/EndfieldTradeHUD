@@ -1,4 +1,5 @@
 #include "ui/chart/chart_internal.h"
+#include <cstring>
 
 namespace Trade::Charts::Internal
 {
@@ -51,8 +52,11 @@ namespace Trade::Charts::Internal
                 SStr_Format(out, cap, S("%02d:%02d"), t.Hour, t.Minute);
         }
 
+        inline constexpr u32 kDepthCurveSamples = 64;
+
         struct DepthViewFrameState
         {
+            SChar InstId[32] = {};
             BookLevel Bids[MaxBookLevels] = {};
             BookLevel Asks[MaxBookLevels] = {};
             u32 BidCount = 0;
@@ -67,7 +71,88 @@ namespace Trade::Charts::Internal
             bool UseChinese = true;
         };
 
+        struct DepthSmoothState
+        {
+            SChar BoundInstId[32] = {};
+            bool Initialized = false;
+            f64 LatchedMid = 0.0;
+            f64 LatchedHalf = 1.0;
+            f64 LatchedMaxCum = 1.0;
+            f64 AnimMidPrice = 0.0;
+            f64 AnimHalfSpan = 1.0;
+            f64 AnimMaxCum = 1.0;
+            f32 AnimBidCum[kDepthCurveSamples] = {};
+            f32 AnimAskCum[kDepthCurveSamples] = {};
+        };
+        static_assert(std::is_trivially_destructible_v<DepthSmoothState>, "DepthSmoothState must remain trivially destructible");
+
         DepthViewFrameState g_depthFrame = {};
+        DepthSmoothState g_depthSmooth = {};
+
+        // Piecewise-linear cumulative depth resampling so liquidity walls stay crisp while sparse levels connect smoothly
+        f64 SampleBookSideCumLinear(const BookLevel* lvls, u32 count, f64 midPx, f64 offsetMag, bool isBid)
+        {
+            if (count == 0 || offsetMag <= 1e-15) return 0.0;
+
+            auto distAt = [&](u32 idx) -> f64
+            {
+                const f64 px = lvls[idx].Price;
+                return MaxF(0.0, isBid ? (midPx - px) : (px - midPx));
+            };
+
+            const f64 d0 = distAt(0);
+            if (offsetMag < d0)
+            {
+                return d0 > 1e-12 ? (lvls[0].CumSize * (offsetMag / d0)) : lvls[0].CumSize;
+            }
+
+            f64 prevD = d0;
+            f64 prevC = lvls[0].CumSize;
+            for (u32 i = 1; i < count; i++)
+            {
+                const f64 curD = MaxF(prevD, distAt(i));
+                const f64 curC = MaxF(prevC, lvls[i].CumSize);
+                if (offsetMag <= curD)
+                {
+                    const f64 seg = curD - prevD;
+                    if (seg <= 1e-12) return curC;
+                    const f64 t = ClampF64((offsetMag - prevD) / seg, 0.0, 1.0);
+                    return prevC + t * (curC - prevC);
+                }
+                prevD = curD;
+                prevC = curC;
+            }
+            return prevC;
+        }
+
+        f32 EvalMonotoneSplineAtX(const f32* xs, const f32* ys, const f32* tangents, u32 count, f32 x)
+        {
+            if (count == 0) return 0.0f;
+            if (x <= xs[0]) return ys[0];
+            if (x >= xs[count - 1]) return ys[count - 1];
+            u32 seg = 0;
+            for (u32 i = 0; i + 1 < count; i++)
+            {
+                if (x <= xs[i + 1])
+                {
+                    seg = i;
+                    break;
+                }
+            }
+            const f32 x0 = xs[seg];
+            const f32 x1 = xs[seg + 1];
+            const f32 span = MaxF32(1e-4f, x1 - x0);
+            const f32 t = ClampF32((x - x0) / span, 0.0f, 1.0f);
+            const f32 y0 = ys[seg];
+            const f32 y1 = ys[seg + 1];
+            const f32 third = span / 3.0f;
+            const f32 lo = MinF32(y0, y1);
+            const f32 hi = MaxF32(y0, y1);
+            const f32 c1 = ClampF32(y0 + tangents[seg] * third, lo, hi);
+            const f32 c2 = ClampF32(y1 - tangents[seg + 1] * third, lo, hi);
+            const f32 u = 1.0f - t;
+            return u * u * u * y0 + 3.0f * u * u * t * c1 + 3.0f * u * t * t * c2 + t * t * t * y1;
+        }
 
         void RenderDepthCanvasBg(UI::Element* el)
         {
@@ -76,12 +161,17 @@ namespace Trade::Charts::Internal
             const i32 h = box.Bottom - box.Top;
             if (w < 40 || h < 36) return;
 
-            const bool dark = Endfield::IsDark();
-            const Color bg = dark ? Color(0x111215) : Color(0xF1F1EC);
-            const Color gridCol = dark ? Color(0x212329) : Color(0xDCDCD5);
+            ScratchScope scratch(UI::GetArena());
+
+            const bool darkWell = Endfield::IsChartWellDark();
+            const Color bg = darkWell ? Endfield::Tokens::ChartWellDark : Endfield::Tokens::ChartWellPaper;
+            const Color gridCol = darkWell ? Color(155, 164, 160, 29) : Color(72, 78, 76, 42);
+            const Color sepCol = darkWell ? Color(0x262B29) : Color(0xAEB4B2);
+            const Color axisCol = darkWell ? Color(0x8E9591) : Color(0x484D4A);
+
             Renderer::FillRect(box, bg);
-            Renderer::DrawRect(box, Endfield::SubtleRingColor(), 1);
-            Endfield::DrawLCorner(box, Endfield::AccentInk(), 6, false);
+            Renderer::DrawRect(box, sepCol, 1);
+            Endfield::DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, Color(0x5A625E), 6, true);
 
             const i32 axisH = 14;
             const Rect32 plot = {box.Left + 2, box.Top + 4, box.Right - 2, box.Bottom - axisH};
@@ -89,117 +179,157 @@ namespace Trade::Charts::Internal
             const i32 ph = plot.Bottom - plot.Top;
             if (pw < 24 || ph < 18) return;
 
-            for (i32 g = 1; g <= 2; g++)
+            for (i32 g = 1; g <= 3; g++)
             {
-                const i32 gy = plot.Top + (ph * g) / 3;
+                const i32 gy = plot.Top + (ph * g) / 4;
                 Renderer::FillRect({plot.Left, gy, plot.Right, gy + 1}, gridCol);
             }
-            const i32 midX = plot.Left + pw / 2;
-            for (i32 y = plot.Top; y < plot.Bottom; y += 6)
+            for (i32 g = 1; g <= 3; g++)
             {
-                Renderer::FillRect({midX, y, midX + 1, MinI32(y + 3, plot.Bottom)}, Endfield::RingColor());
+                if (g == 2) continue;
+                const i32 gx = plot.Left + (pw * g) / 4;
+                Renderer::FillRect({gx, plot.Top, gx + 1, plot.Bottom}, gridCol.WithOpacity(0.55f));
             }
+            const i32 midX = plot.Left + pw / 2;
+            DrawDashedVertRule(midX, plot.Top, plot.Bottom, sepCol, 3, 2);
 
             if (g_depthFrame.AwaitingLive || (g_depthFrame.BidCount == 0 && g_depthFrame.AskCount == 0))
             {
+                g_depthSmooth.Initialized = false;
                 const SChar* msg = g_depthFrame.AwaitingLive ? (g_depthFrame.UseChinese ? S("正在同步深度...") : S("SYNCING DEPTH..."))
                                                              : (g_depthFrame.UseChinese ? S("暂无盘口深度") : S("NO DEPTH DATA"));
                 const Font::Family fnt = g_depthFrame.UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
-                Renderer::DrawString(FrameText(msg), plot, Endfield::SteelText(), TabularFont(fnt, 9), Renderer::TextAlign::Center);
+                Renderer::DrawString(FrameText(msg), plot, axisCol, TabularFont(fnt, 9), Renderer::TextAlign::Center);
                 return;
             }
 
-            const f64 leftPx = g_depthFrame.MidPrice - g_depthFrame.HalfSpan;
-            const f64 rightPx = g_depthFrame.MidPrice + g_depthFrame.HalfSpan;
+            f64 rawPeakCum = 0.0;
+            if (g_depthFrame.BidCount > 0)
+                rawPeakCum = MaxF(rawPeakCum, SampleBookSideCumLinear(g_depthFrame.Bids, g_depthFrame.BidCount, g_depthFrame.MidPrice,
+                                                                      g_depthFrame.HalfSpan, true));
+            if (g_depthFrame.AskCount > 0)
+                rawPeakCum = MaxF(rawPeakCum, SampleBookSideCumLinear(g_depthFrame.Asks, g_depthFrame.AskCount, g_depthFrame.MidPrice,
+                                                                      g_depthFrame.HalfSpan, false));
+            const f64 rawTargetMaxCum = MaxF(1e-9, rawPeakCum * 1.08);
+            const f64 rawMid = g_depthFrame.MidPrice;
+            const f64 rawHalf = MaxF(1e-9, g_depthFrame.HalfSpan);
+
+            const f32 dt = SampleFrameDt();
+            const bool reduced = IsMotionReduced();
+            const bool instChanged = (SStr_Compare(g_depthSmooth.BoundInstId, g_depthFrame.InstId) != 0);
+            const bool snapNow = (!g_depthSmooth.Initialized || instChanged || reduced);
+            if (instChanged) SStr_Copy(g_depthSmooth.BoundInstId, 32, g_depthFrame.InstId);
+
+            if (snapNow)
+            {
+                g_depthSmooth.LatchedMid = rawMid;
+                g_depthSmooth.LatchedHalf = rawHalf;
+                g_depthSmooth.LatchedMaxCum = rawTargetMaxCum;
+            }
+            else
+            {
+                if (fabs(rawMid - g_depthSmooth.LatchedMid) > g_depthSmooth.LatchedHalf * 0.025) g_depthSmooth.LatchedMid = rawMid;
+                if (fabs(rawHalf - g_depthSmooth.LatchedHalf) > g_depthSmooth.LatchedHalf * 0.05) g_depthSmooth.LatchedHalf = rawHalf;
+                if (rawTargetMaxCum > g_depthSmooth.LatchedMaxCum * 1.02 || rawTargetMaxCum < g_depthSmooth.LatchedMaxCum * 0.84)
+                    g_depthSmooth.LatchedMaxCum = rawTargetMaxCum;
+            }
+
+            bool depthMoving = false;
+            DampF64(g_depthSmooth.AnimMidPrice, g_depthSmooth.LatchedMid, 26.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
+                    snapNow, depthMoving);
+            DampF64(g_depthSmooth.AnimHalfSpan, g_depthSmooth.LatchedHalf, 26.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
+                    snapNow, depthMoving);
+            DampF64(g_depthSmooth.AnimMaxCum, g_depthSmooth.LatchedMaxCum, 26.0, dt, MaxF(1e-11, g_depthSmooth.LatchedMaxCum * 0.0003),
+                    snapNow, depthMoving);
+
+            const f64 sampleMid = g_depthSmooth.AnimMidPrice;
+            const f64 sampleHalf = MaxF(1e-10, g_depthSmooth.AnimHalfSpan);
+            const f64 sampleMaxCum = MaxF(1e-9, g_depthSmooth.AnimMaxCum);
+
+            g_depthSmooth.AnimBidCum[0] = 0.0f;
+            g_depthSmooth.AnimAskCum[0] = 0.0f;
+            for (u32 s = 1; s < kDepthCurveSamples; s++)
+            {
+                const f64 offsetFrac = (f64)s / (f64)(kDepthCurveSamples - 1u);
+                const f64 offsetPx = offsetFrac * sampleHalf;
+                const f64 rawBid = SampleBookSideCumLinear(g_depthFrame.Bids, g_depthFrame.BidCount, sampleMid, offsetPx, true);
+                const f64 rawAsk = SampleBookSideCumLinear(g_depthFrame.Asks, g_depthFrame.AskCount, sampleMid, offsetPx, false);
+                const f32 tBid = (f32)ClampF64(rawBid / sampleMaxCum, 0.0, 1.0);
+                const f32 tAsk = (f32)ClampF64(rawAsk / sampleMaxCum, 0.0, 1.0);
+                DampF32(g_depthSmooth.AnimBidCum[s], tBid, 26.0f, dt, 0.0003f, snapNow, depthMoving);
+                DampF32(g_depthSmooth.AnimAskCum[s], tAsk, 26.0f, dt, 0.0003f, snapNow, depthMoving);
+            }
+            g_depthSmooth.Initialized = true;
+
+            const f64 animMid = g_depthSmooth.AnimMidPrice;
+            const f64 animHalf = MaxF(1e-10, g_depthSmooth.AnimHalfSpan);
+            const f64 leftPx = animMid - animHalf;
+            const f64 rightPx = animMid + animHalf;
             const f64 fullSpan = MaxF(1e-12, rightPx - leftPx);
-
-            f64 maxCum = 0.0;
-            if (g_depthFrame.BidCount > 0) maxCum = MaxF(maxCum, g_depthFrame.Bids[g_depthFrame.BidCount - 1].CumSize);
-            if (g_depthFrame.AskCount > 0) maxCum = MaxF(maxCum, g_depthFrame.Asks[g_depthFrame.AskCount - 1].CumSize);
-            maxCum = MaxF(1e-9, maxCum * 1.08);
-
-            auto pxToX = [&](f64 px) -> f32
-            {
-                const f64 t = ClampF64((px - leftPx) / fullSpan, 0.0, 1.0);
-                return (f32)plot.Left + (f32)pw * (f32)t;
-            };
-            auto cumToY = [&](f64 cum) -> f32
-            {
-                const f64 t = ClampF64(cum / maxCum, 0.0, 1.0);
-                return (f32)plot.Bottom - (f32)(ph - 4) * (f32)t;
-            };
+            const f64 animMaxCum = MaxF(1e-9, g_depthSmooth.AnimMaxCum);
 
             const f32 floorY = (f32)plot.Bottom;
-            const Color bidCol = Endfield::PositiveInk();
-            const Color askCol = Endfield::NegativeInk();
+            const f32 usableH = (f32)(ph - 4);
+            const Color bidCol = darkWell ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight;
+            const Color askCol = darkWell ? Endfield::Tokens::Red : Endfield::Tokens::RedInkLight;
+
+            f32* bidXs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
+            f32* bidYs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
+            f32* bidTan = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
+            f32* askXs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
+            f32* askYs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
+            f32* askTan = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
+
+            const f32 leftSpanW = MaxF32(1.0f, (f32)(midX - plot.Left));
+            const f32 rightSpanW = MaxF32(1.0f, (f32)(plot.Right - midX));
+            for (u32 i = 0; i < kDepthCurveSamples; i++)
+            {
+                const f32 t = (f32)i / (f32)(kDepthCurveSamples - 1u);
+                // Bid: strictly increasing X from plot.Left (deepest sample 63) -> midX (sample 0 == floorY)
+                bidXs[i] = (f32)plot.Left + leftSpanW * t;
+                bidYs[i] = floorY - usableH * ClampF32(g_depthSmooth.AnimBidCum[kDepthCurveSamples - 1u - i], 0.0f, 1.0f);
+
+                // Ask: strictly increasing X from midX (sample 0 == floorY) -> plot.Right (deepest sample 63)
+                askXs[i] = (f32)midX + rightSpanW * t;
+                askYs[i] = floorY - usableH * ClampF32(g_depthSmooth.AnimAskCum[i], 0.0f, 1.0f);
+            }
+
+            ComputeMonotoneTangents(scratch.Arena(), bidXs, bidYs, kDepthCurveSamples, bidTan);
+            ComputeMonotoneTangents(scratch.Arena(), askXs, askYs, kDepthCurveSamples, askTan);
 
             Renderer::PushClipRect(plot);
 
-            // Stepped Bid cumulative depth wall (center -> left)
             if (g_depthFrame.BidCount > 0)
             {
-                Renderer::PathBuilder pbArea(UI::GetArena(), g_depthFrame.BidCount * 2 + 8);
-                Renderer::PathBuilder pbTop(UI::GetArena(), g_depthFrame.BidCount * 2 + 4);
-                const f32 xBest = pxToX(g_depthFrame.Bids[0].Price);
-                const f32 yBest = cumToY(g_depthFrame.Bids[0].CumSize);
-                pbArea.MoveTo(xBest, floorY).LineTo(xBest, yBest);
-                pbTop.MoveTo(xBest, floorY).LineTo(xBest, yBest);
+                const Renderer::PathView bidArea =
+                    BuildFlattenedMonotoneAreaPoly(UI::GetArena(), bidXs, bidYs, bidTan, kDepthCurveSamples, floorY);
+                DrawLayeredAreaFill(bidArea, {plot.Left, plot.Top, midX + 1, plot.Bottom}, bidCol, 0.32f, 0.03f, true, 14);
 
-                f32 minBidY = yBest;
-                f32 prevY = yBest;
-                for (u32 i = 1; i < g_depthFrame.BidCount; i++)
-                {
-                    const f32 xi = pxToX(g_depthFrame.Bids[i].Price);
-                    const f32 yi = cumToY(g_depthFrame.Bids[i].CumSize);
-                    pbArea.LineTo(xi, prevY).LineTo(xi, yi);
-                    pbTop.LineTo(xi, prevY).LineTo(xi, yi);
-                    prevY = yi;
-                    if (yi < minBidY) minBidY = yi;
-                }
-                pbArea.LineTo((f32)plot.Left, prevY).LineTo((f32)plot.Left, floorY).Close();
-                pbTop.LineTo((f32)plot.Left, prevY);
-
-                const i32 topBand = ClampI32((i32)floorf(minBidY) - 1, plot.Top, plot.Bottom);
-                DrawLayeredAreaFill(pbArea.View(), {plot.Left, topBand, midX + 2, plot.Bottom}, bidCol, 0.30f, 0.04f, true, 5);
-                Renderer::DrawPath(pbTop.View(), Renderer::PathStyle{}.Stroke(bidCol, 1.5f));
+                Renderer::PathBuilder pbBid(UI::GetArena(), kDepthCurveSamples * 2 + 4);
+                AppendMonotoneCubicForward(pbBid, bidXs, bidYs, bidTan, kDepthCurveSamples, true);
+                Renderer::DrawPath(
+                    pbBid.View(),
+                    Renderer::PathStyle{}.Stroke(bidCol, 1.65f).Join(Renderer::PathStrokeJoin::Round).Cap(Renderer::PathStrokeCap::Round));
             }
 
-            // Stepped Ask cumulative depth wall (center -> right)
             if (g_depthFrame.AskCount > 0)
             {
-                Renderer::PathBuilder pbArea(UI::GetArena(), g_depthFrame.AskCount * 2 + 8);
-                Renderer::PathBuilder pbTop(UI::GetArena(), g_depthFrame.AskCount * 2 + 4);
-                const f32 xBest = pxToX(g_depthFrame.Asks[0].Price);
-                const f32 yBest = cumToY(g_depthFrame.Asks[0].CumSize);
-                pbArea.MoveTo(xBest, floorY).LineTo(xBest, yBest);
-                pbTop.MoveTo(xBest, floorY).LineTo(xBest, yBest);
+                const Renderer::PathView askArea =
+                    BuildFlattenedMonotoneAreaPoly(UI::GetArena(), askXs, askYs, askTan, kDepthCurveSamples, floorY);
+                DrawLayeredAreaFill(askArea, {midX - 1, plot.Top, plot.Right, plot.Bottom}, askCol, 0.32f, 0.03f, true, 14);
 
-                f32 minAskY = yBest;
-                f32 prevY = yBest;
-                for (u32 i = 1; i < g_depthFrame.AskCount; i++)
-                {
-                    const f32 xi = pxToX(g_depthFrame.Asks[i].Price);
-                    const f32 yi = cumToY(g_depthFrame.Asks[i].CumSize);
-                    pbArea.LineTo(xi, prevY).LineTo(xi, yi);
-                    pbTop.LineTo(xi, prevY).LineTo(xi, yi);
-                    prevY = yi;
-                    if (yi < minAskY) minAskY = yi;
-                }
-                pbArea.LineTo((f32)plot.Right, prevY).LineTo((f32)plot.Right, floorY).Close();
-                pbTop.LineTo((f32)plot.Right, prevY);
-
-                const i32 topBand = ClampI32((i32)floorf(minAskY) - 1, plot.Top, plot.Bottom);
-                DrawLayeredAreaFill(pbArea.View(), {midX - 2, topBand, plot.Right, plot.Bottom}, askCol, 0.30f, 0.04f, true, 5);
-                Renderer::DrawPath(pbTop.View(), Renderer::PathStyle{}.Stroke(askCol, 1.5f));
+                Renderer::PathBuilder pbAsk(UI::GetArena(), kDepthCurveSamples * 2 + 4);
+                AppendMonotoneCubicForward(pbAsk, askXs, askYs, askTan, kDepthCurveSamples, true);
+                Renderer::DrawPath(
+                    pbAsk.View(),
+                    Renderer::PathStyle{}.Stroke(askCol, 1.65f).Join(Renderer::PathStrokeJoin::Round).Cap(Renderer::PathStrokeCap::Round));
             }
 
-            // Peak cumulative volume label
             SChar peakStr[24];
-            FormatCompactVolume(peakStr, 24, maxCum / 1.08);
-            Renderer::DrawString(FrameText(peakStr), {plot.Left + 4, plot.Top + 1, plot.Left + 76, plot.Top + 13}, Endfield::SteelText(),
+            FormatCompactVolume(peakStr, 24, animMaxCum / 1.08);
+            Renderer::DrawString(FrameText(peakStr), {plot.Left + 4, plot.Top + 1, plot.Left + 76, plot.Top + 13}, axisCol,
                                  TabularFont(Endfield::MonoFontFamily(), 8), Renderer::TextAlign::MiddleLeft);
 
-            // Interactive hover crosshair & cumulative size badge
             if (g_depthFrame.Hovered && PointInRect32(g_depthFrame.Mouse, box))
             {
                 const i32 hx = ClampI32(g_depthFrame.Mouse.X, plot.Left + 1, plot.Right - 1);
@@ -207,65 +337,57 @@ namespace Trade::Charts::Internal
                 const f64 rawPx = leftPx + fracX * fullSpan;
                 const f64 hPx =
                     MaxF(g_depthFrame.TickSize > 0.0 ? g_depthFrame.TickSize : 1e-10, SnapPriceToTick(rawPx, g_depthFrame.TickSize));
-                const bool onBidSide = (hPx <= g_depthFrame.MidPrice);
-                f64 cumAtPx = 0.0;
-                if (onBidSide)
-                {
-                    for (u32 i = 0; i < g_depthFrame.BidCount; i++)
-                    {
-                        if (hPx <= g_depthFrame.Bids[i].Price + g_depthFrame.TickSize * 0.25) cumAtPx = g_depthFrame.Bids[i].CumSize;
-                    }
-                }
-                else
-                {
-                    for (u32 i = 0; i < g_depthFrame.AskCount; i++)
-                    {
-                        if (hPx >= g_depthFrame.Asks[i].Price - g_depthFrame.TickSize * 0.25) cumAtPx = g_depthFrame.Asks[i].CumSize;
-                    }
-                }
+                const bool onBidSide = (hx <= midX);
+                const f32 dotY = onBidSide ? EvalMonotoneSplineAtX(bidXs, bidYs, bidTan, kDepthCurveSamples, (f32)hx)
+                                           : EvalMonotoneSplineAtX(askXs, askYs, askTan, kDepthCurveSamples, (f32)hx);
+                const f64 normCum = ClampF64((f64)(floorY - dotY) / (f64)MaxF32(1.0f, usableH), 0.0, 1.0);
+                const f64 cumAtPx = normCum * animMaxCum;
+                const f64 deltaPct = animMid > 1e-12 ? ((hPx - animMid) / animMid) * 100.0 : 0.0;
 
-                const f32 dotY = cumToY(cumAtPx);
                 const Color sideCol = onBidSide ? bidCol : askCol;
-                Renderer::FillRect({hx, plot.Top, hx + 1, plot.Bottom}, Endfield::RingColor());
-                Renderer::FillEllipse((f32)hx, dotY, 3.0f, 3.0f, sideCol);
+                DrawDashedVertRule(hx, plot.Top, plot.Bottom, sepCol, 3, 2);
+                DrawDashedHorizRule(plot.Left, plot.Right, (i32)roundf(dotY), sepCol.WithOpacity(0.75f), 3, 2);
+                Endfield::DrawDiamondFiducial((f32)hx, dotY, 3.4f, Endfield::Tokens::ObsidianBezel, sideCol);
 
-                SChar pS[24], cS[24], tip[64];
+                SChar pS[24], cS[24], tip[80];
                 FormatPrice(pS, 24, hPx, g_depthFrame.TickSize);
-                FormatQty(cS, 24, cumAtPx);
+                FormatCompactVolume(cS, 24, cumAtPx);
                 if (g_depthFrame.UseChinese)
-                    SStr_Format(tip, S(" %s %s | Σ %s "), onBidSide ? S("买") : S("卖"), pS, cS);
+                    SStr_Format(tip, S(" %s %s · %s%.2f%% · Σ %s "), onBidSide ? S("买") : S("卖"), pS, deltaPct >= 0.0 ? S("+") : S(""),
+                                deltaPct, cS);
                 else
-                    SStr_Format(tip, S(" %s %s | Σ %s "), onBidSide ? S("BID") : S("ASK"), pS, cS);
+                    SStr_Format(tip, S(" %s %s · %s%.2f%% · Σ %s "), onBidSide ? S("BID") : S("ASK"), pS, deltaPct >= 0.0 ? S("+") : S(""),
+                                deltaPct, cS);
 
                 const Font::Family tipFont = g_depthFrame.UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
                 const Renderer::FontSpec tipSpec = TabularFont(tipFont, 8, Renderer::FontStyle_Bold);
                 const SString sTip = FrameText(tip);
-                const i32 tw = MinI32(pw - 6, (i32)Renderer::MeasureString(sTip, tipSpec).Width + 8);
+                const i32 tw = MinI32(pw - 6, (i32)Renderer::MeasureString(sTip, tipSpec).Width + 10);
                 const i32 tl = ClampI32(hx - tw / 2, plot.Left + 3, MaxI32(plot.Left + 3, plot.Right - tw - 3));
                 const Rect32 tRect = {tl, plot.Top + 3, tl + tw, plot.Top + 17};
-                Renderer::FillRect(tRect, Endfield::Tokens::CounterBg);
-                Renderer::DrawRect(tRect, sideCol, 1);
-                Renderer::DrawString(sTip, tRect, onBidSide ? Color(0x2EEA8B) : Color(0xFF6B6E), tipSpec, Renderer::TextAlign::Center,
-                                     Renderer::TextOverflow::Hidden);
+                Endfield::DrawClosedChamferTag(tRect, 4.0f, 0, Endfield::Tokens::ObsidianBezel, sideCol);
+                Renderer::DrawString(sTip, tRect, onBidSide ? Endfield::Tokens::Green : Endfield::Tokens::RedTextDark, tipSpec,
+                                     Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
             }
 
             Renderer::PopClipRect();
 
-            // Bottom price axis (left / mid / right)
-            Renderer::FillRect({box.Left + 1, plot.Bottom, box.Right - 1, plot.Bottom + 1}, Endfield::SubtleRingColor());
+            Renderer::FillRect({box.Left + 1, plot.Bottom, box.Right - 1, plot.Bottom + 1}, sepCol);
             SChar lLbl[24], mLbl[24], rLbl[24];
             FormatPrice(lLbl, 24, leftPx, g_depthFrame.TickSize);
-            FormatPrice(mLbl, 24, g_depthFrame.MidPrice, g_depthFrame.TickSize);
+            FormatPrice(mLbl, 24, animMid, g_depthFrame.TickSize);
             FormatPrice(rLbl, 24, rightPx, g_depthFrame.TickSize);
             const Renderer::FontSpec axSpec = TabularFont(Endfield::MonoFontFamily(), 8);
             const i32 ay0 = plot.Bottom + 1;
             const i32 ay1 = box.Bottom - 1;
-            Renderer::DrawString(FrameText(lLbl), {box.Left + 4, ay0, midX - 24, ay1}, Endfield::PositiveText(), axSpec,
+            Renderer::DrawString(FrameText(lLbl), {box.Left + 4, ay0, midX - 24, ay1}, WellPositiveText(darkWell), axSpec,
                                  Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Hidden);
-            Renderer::DrawString(FrameText(mLbl), {midX - 34, ay0, midX + 34, ay1}, Endfield::SteelText(), axSpec,
-                                 Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
-            Renderer::DrawString(FrameText(rLbl), {midX + 24, ay0, box.Right - 4, ay1}, Endfield::NegativeText(), axSpec,
+            Renderer::DrawString(FrameText(mLbl), {midX - 34, ay0, midX + 34, ay1}, axisCol, axSpec, Renderer::TextAlign::Center,
+                                 Renderer::TextOverflow::Hidden);
+            Renderer::DrawString(FrameText(rLbl), {midX + 24, ay0, box.Right - 4, ay1}, WellNegativeText(darkWell), axSpec,
                                  Renderer::TextAlign::MiddleRight, Renderer::TextOverflow::Hidden);
+
+            if (depthMoving) UI::RequestNextFrame(UI::FrameReason::Animation);
         }
     } // namespace
 
@@ -275,31 +397,30 @@ namespace Trade::Charts::Internal
         const i32 ph = fullPlot.Bottom - fullPlot.Top;
         if (pw > 30 && ph > 30)
         {
-            for (i32 g = 1; g <= 3; g++)
+            for (i32 g = 1; g <= 5; g++)
             {
-                const i32 gy = fullPlot.Top + (ph * g) / 4;
+                const i32 gy = fullPlot.Top + (ph * g) / 6;
                 Renderer::FillRect({fullPlot.Left, gy, fullPlot.Right, gy + 1}, gridCol);
-                const i32 gx = fullPlot.Left + (pw * g) / 4;
+                const i32 gx = fullPlot.Left + (pw * g) / 6;
                 Renderer::FillRect({gx, fullPlot.Top, gx + 1, fullPlot.Bottom}, gridCol);
             }
         }
 
         const i32 cardW = MinI32(256, (box.Right - box.Left) - 24);
-        const i32 cardH = 38;
+        const i32 cardH = 36;
         if (cardW < 80 || (box.Bottom - box.Top) < 60) return;
 
         const i32 cx = (box.Left + box.Right) / 2;
         const i32 cy = (box.Top + box.Bottom) / 2;
         const Rect32 cardR = {cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2};
 
-        const Color cTop = dark ? Color(0x1C1E22) : Color(0xF6F6F2);
-        const Color cBot = dark ? Color(0x15161A) : Color(0xEAEAE4);
-        Endfield::DrawChamferPlate(cardR, cTop, cBot, Endfield::RingColor(), 8.0f, true);
-        Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, Endfield::AccentInk());
+        Endfield::DrawClosedChamferTag(cardR, 7.0f, 0, Endfield::Tokens::ObsidianBezel,
+                                       dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack);
+        Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, Endfield::Tokens::Yellow);
 
         const SChar* txt = useChinese ? S("正在同步 OKX 实时 K 线...") : S("SYNCING OKX LIVE K-LINE...");
         const Font::Family fnt = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
-        Renderer::DrawString(FrameText(txt), {cardR.Left + 10, cardR.Top, cardR.Right - 8, cardR.Bottom}, Endfield::SecondaryText(),
+        Renderer::DrawString(FrameText(txt), {cardR.Left + 10, cardR.Top, cardR.Right - 8, cardR.Bottom}, Endfield::Tokens::MicroTagText,
                              TabularFont(fnt, 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center, Renderer::TextOverflow::Ellipsis);
     }
 
@@ -307,11 +428,9 @@ namespace Trade::Charts::Internal
     {
         if (f.VisEnd <= f.VisStart || f.TotalBars == 0) return;
 
-        // Top 1px separator above 18px bottom timestamp gutter
-        Renderer::FillRect({f.TimeGutter.Left, f.TimeGutter.Top, f.TimeGutter.Right, f.TimeGutter.Top + 1}, Endfield::RingColor());
-
-        static constexpr u32 kCleanStrides[] = {4, 6, 8, 10, 12, 15, 20, 24, 30, 40, 48, 60, 80, 96, 120, 160};
-        const f32 minBars = 104.0f / MaxF32(0.25f, f.StepX);
+        // Dense Dual-Tier Bar-Locked Vertical Time Grid (~74px major timestamp + ~37px midpoint sub-grid)
+        static constexpr u32 kCleanStrides[] = {2, 4, 6, 8, 10, 12, 15, 20, 24, 30, 40, 48, 60, 80, 96, 120, 160};
+        const f32 minBars = 74.0f / MaxF32(0.25f, f.StepX);
         u32 stride = 160u;
         for (u32 s : kCleanStrides)
         {
@@ -323,20 +442,33 @@ namespace Trade::Charts::Internal
         }
 
         const Renderer::FontSpec tsSpec = TabularFont(Endfield::MonoFontFamily(), 9);
-        const u32 barIntervalIdx = f.Eng->SelectedBarIndex;
+        const u32 barIntervalIdx = f.BarIntervalIdx;
         const u32 firstTickBar = (f.DrawStart / stride) * stride;
+        const u32 halfStride = stride >= 2u ? (stride / 2u) : 0u;
         i32 lastLabelRight = f.TimeGutter.Left - 20;
 
         for (u32 b = firstTickBar; b < f.DrawEnd; b += stride)
         {
+            if (halfStride > 0u)
+            {
+                const u32 subBar = b + halfStride;
+                if (subBar < f.DrawEnd)
+                {
+                    const i32 sgx = (i32)roundf(f.BarOriginX + (((f32)subBar + 0.5f) - f.StartF) * f.StepX);
+                    if (sgx > f.FullPlot.Left + 1 && sgx < f.FullPlot.Right - 1)
+                    {
+                        Renderer::FillRect({sgx, f.FullPlot.Top, sgx + 1, f.FullPlot.Bottom}, f.MinorGridCol);
+                    }
+                }
+            }
+
             const f32 rawX = f.BarOriginX + (((f32)b + 0.5f) - f.StartF) * f.StepX;
             const i32 gx = (i32)roundf(rawX);
             if (gx <= f.FullPlot.Left + 1 || gx >= f.FullPlot.Right - 1) continue;
 
             Renderer::FillRect({gx, f.FullPlot.Top, gx + 1, f.FullPlot.Bottom}, f.GridCol);
-            Renderer::FillRect({gx, f.TimeGutter.Top, gx + 1, f.TimeGutter.Top + 3}, Endfield::RingColor());
 
-            if (f.HoverVisible && f.Vs->CrosshairAlpha > 0.30f && fabsf((f32)gx - f.Vs->AnimCrossX) < 58.0f) continue;
+            if (f.HoverVisible && f.Vs->CrosshairAlpha > 0.30f && fabsf((f32)gx - f.Vs->AnimCrossX) < 52.0f) continue;
 
             SChar tsLbl[24];
             FormatAxisTimestamp(tsLbl, 24, f.Bars[b].TimestampMs, barIntervalIdx, false);
@@ -344,9 +476,9 @@ namespace Trade::Charts::Internal
             const i32 halfW = ((i32)Renderer::MeasureString(sLbl, tsSpec).Width + 4) / 2;
             const i32 lx0 = gx - halfW;
             const i32 lx1 = gx + halfW;
-            if (lx0 < f.TimeGutter.Left + 2 || lx1 > f.TimeGutter.Right - 2 || lx0 < lastLabelRight + 10) continue;
+            if (lx0 < f.TimeGutter.Left + 2 || lx1 > f.TimeGutter.Right - 2 || lx0 < lastLabelRight + 8) continue;
 
-            Renderer::DrawString(sLbl, {lx0, f.TimeGutter.Top + 2, lx1, f.TimeGutter.Bottom}, f.AxisTextCol, tsSpec,
+            Renderer::DrawString(sLbl, {lx0, f.TimeGutter.Top + 4, lx1, f.TimeGutter.Bottom}, f.AxisTextCol, tsSpec,
                                  Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
             lastLabelRight = lx1;
         }
@@ -357,24 +489,21 @@ namespace Trade::Charts::Internal
         if (!f.HoverVisible || f.InspectIdx >= f.TotalBars) return;
 
         SChar tsTxt[28];
-        FormatAxisTimestamp(tsTxt, 28, f.Bars[f.InspectIdx].TimestampMs, f.Eng->SelectedBarIndex, true);
+        FormatAxisTimestamp(tsTxt, 28, f.Bars[f.InspectIdx].TimestampMs, f.BarIntervalIdx, true);
         const SString sTxt = FrameText(tsTxt);
         const Renderer::FontSpec spec = TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
-        const i32 pillW = MinI32(f.PlotW - 4, (i32)Renderer::MeasureString(sTxt, spec).Width + 12);
+        const i32 pillW = MinI32(f.PlotW - 4, (i32)Renderer::MeasureString(sTxt, spec).Width + 14);
         const i32 cx = (i32)roundf(f.Vs->AnimCrossX);
         const i32 left = ClampI32(cx - pillW / 2, f.TimeGutter.Left + 1, MaxI32(f.TimeGutter.Left + 1, f.TimeGutter.Right - pillW - 1));
-        const Rect32 pillR = {left, f.TimeGutter.Top + 1, left + pillW, f.TimeGutter.Bottom - 1};
+        const Rect32 pillR = {left, f.TimeGutter.Top + 1, left + pillW, f.TimeGutter.Bottom};
 
-        Renderer::PushOpacity(f.Vs->CrosshairAlpha);
-        Renderer::FillRect(pillR, Endfield::Tokens::CounterBg);
-        Renderer::DrawRect(pillR, f.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack, 1);
+        Endfield::DrawClosedChamferTag(pillR, 4.0f, 2, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Yellow);
         Renderer::DrawString(sTxt, pillR, Endfield::Tokens::Yellow, spec, Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
-        Renderer::PopOpacity();
     }
 
     void DrawLiveCandleCountdownBadge(const ChartPlotFrame& f)
     {
-        if (UI::IsAutomated() || f.Eng->LiveServerEpochMs == 0 || f.TotalBars == 0 || !f.HasLiveAxisBadge) return;
+        if (!f.Eng || UI::IsAutomated() || f.Eng->LiveServerEpochMs == 0 || f.TotalBars == 0 || !f.HasLiveAxisBadge) return;
         if (f.Eng->MarketStreamMode == StreamMode::OfflineSim) return;
 
         const u64 tipTs = f.Bars[f.TotalBars - 1].TimestampMs;
@@ -391,34 +520,26 @@ namespace Trade::Charts::Internal
         const u64 elapsedMs = (frameUs > rt.LastServerTickFrameUs) ? ((frameUs - rt.LastServerTickFrameUs) / 1000ull) : 0ull;
         const u64 nowMs = rawServerMs + elapsedMs;
 
-        const u64 durMs = Trade::BarDurationMs((i32)f.Eng->SelectedBarIndex);
-        u64 remMs = 0;
-        if (nowMs < tipTs + durMs)
-            remMs = (tipTs + durMs) - nowMs;
-        else
-            remMs = durMs - ((nowMs - tipTs) % durMs);
+        const u64 durMs = Trade::BarDurationMs((i32)f.BarIntervalIdx);
+        u64 remMs = (nowMs < tipTs + durMs) ? ((tipTs + durMs) - nowMs) : (durMs - ((nowMs - tipTs) % durMs));
 
         const u64 remSec = (remMs + 999ull) / 1000ull;
         SChar cdTxt[24];
         if (remSec >= 3600ull)
         {
-            const u32 hh = (u32)(remSec / 3600ull);
-            const u32 mm = (u32)((remSec % 3600ull) / 60ull);
-            const u32 ss = (u32)(remSec % 60ull);
-            SStr_Format(cdTxt, 24, S("T-%02u:%02u:%02u"), hh, mm, ss);
+            SStr_Format(cdTxt, 24, S("T-%02u:%02u:%02u"), (u32)(remSec / 3600ull), (u32)((remSec % 3600ull) / 60ull),
+                        (u32)(remSec % 60ull));
         }
         else
         {
-            const u32 mm = (u32)(remSec / 60ull);
-            const u32 ss = (u32)(remSec % 60ull);
-            SStr_Format(cdTxt, 24, S("T-%02u:%02u"), mm, ss);
+            SStr_Format(cdTxt, 24, S("T-%02u:%02u"), (u32)(remSec / 60ull), (u32)(remSec % 60ull));
         }
 
-        auto canPlaceCountdownAt = [&](i32 candTop) -> bool
+        auto canPlaceCountdownAt = [&](i32 candTop, i32 extraPad) -> bool
         {
-            if (candTop < f.PricePlot.Top || candTop + 13 > f.PricePlot.Bottom) return false;
-            if (f.HasHoverPriceBadge && f.Vs->CrosshairAlpha > 0.55f && abs(f.HoverBadgeY - (candTop + 6)) < 16) return false;
-            const Rect32 padR = {f.PricePlot.Right + 1, candTop - 1, f.Box.Right - 2, candTop + 14};
+            if (candTop < f.PricePlot.Top + extraPad || candTop + 13 > f.PricePlot.Bottom - extraPad) return false;
+            if (f.HasHoverPriceBadge && f.Vs->CrosshairAlpha > 0.55f && abs(f.HoverBadgeY - (candTop + 6)) < (16 + extraPad)) return false;
+            const Rect32 padR = {f.PricePlot.Right + 1, candTop - 1 - extraPad, f.Box.Right - 2, candTop + 14 + extraPad};
             for (u32 i = 0; i < rt.PlacedAxisPillCount; i++)
             {
                 if (RectsIntersect(padR, rt.PlacedAxisPills[i])) return false;
@@ -429,24 +550,43 @@ namespace Trade::Charts::Internal
         const i32 belowTop = f.LiveAxisBadgeY + 10;
         const i32 aboveTop = f.LiveAxisBadgeY - 23;
         i32 cdTop = -10000;
-        if (canPlaceCountdownAt(belowTop))
-            cdTop = belowTop;
-        else if (canPlaceCountdownAt(aboveTop))
-            cdTop = aboveTop;
+        if (rt.CountdownAbove)
+        {
+            if (canPlaceCountdownAt(aboveTop, 0))
+                cdTop = aboveTop;
+            else if (canPlaceCountdownAt(belowTop, 3))
+            {
+                cdTop = belowTop;
+                rt.CountdownAbove = false;
+            }
+            else if (canPlaceCountdownAt(belowTop, 0))
+                cdTop = belowTop;
+        }
+        else
+        {
+            if (canPlaceCountdownAt(belowTop, 0))
+                cdTop = belowTop;
+            else if (canPlaceCountdownAt(aboveTop, 3))
+            {
+                cdTop = aboveTop;
+                rt.CountdownAbove = true;
+            }
+            else if (canPlaceCountdownAt(aboveTop, 0))
+                cdTop = aboveTop;
+        }
 
         if (cdTop >= f.PricePlot.Top)
         {
             const Rect32 cdR = {f.PricePlot.Right + 2, cdTop, f.Box.Right - 3, cdTop + 13};
-            Renderer::FillRect(cdR, Endfield::Tokens::CounterBg);
-            Renderer::DrawRect(cdR, Endfield::Tokens::DarkRing, 1);
+            Renderer::FillRect(cdR, Endfield::Tokens::ObsidianBezel);
+            Renderer::DrawRect(cdR, Color(0x2C312F), 1);
             Renderer::DrawString(FrameText(cdTxt), cdR, Endfield::Tokens::Cyan, TabularFont(Endfield::MonoFontFamily(), 8),
                                  Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
         }
 
         const u64 remSubSecMs = remMs % 1000ull;
         const u64 toBoundaryMs = (remSubSecMs == 0ull) ? 1000ull : remSubSecMs;
-        const u64 wakeAfterUs = (toBoundaryMs + 20ull) * 1000ull;
-        UI::RequestFrameAfter(wakeAfterUs);
+        UI::RequestFrameAfter((toBoundaryMs + 20ull) * 1000ull);
     }
 
     f64 BuildOrderBookDepthView(const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook, bool useChinese)
@@ -462,14 +602,13 @@ namespace Trade::Charts::Internal
         const bool hasBids = (bidCount > 0 && book.Bids[0].Price > 0.0);
         const bool hasBoth = (hasAsks && hasBids);
 
-        // Compact Mid / Spread header
         UI::BeginContainer(S("ob_depth_hdr"), UI::ElementOptions{}
                                                   .Width(UI::SizeFill())
                                                   .Padding(UI::Padding(2, 6))
                                                   .Row()
                                                   .AlignItems(UI::AlignItems::Center)
                                                   .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                  .BackgroundColor(Endfield::Tokens::CounterBg)
+                                                  .BackgroundColor(Endfield::Tokens::ObsidianBezel)
                                                   .Border(UI::Border(1))
                                                   .BorderColor(Endfield::Tokens::DarkRing));
         {
@@ -511,12 +650,23 @@ namespace Trade::Charts::Internal
 
         const f64 midPx = hasBoth ? (0.5 * (book.Bids[0].Price + book.Asks[0].Price))
                                   : (hasBids ? book.Bids[0].Price : (hasAsks ? book.Asks[0].Price : spec.LastPrice));
-        const f64 bidSpan = hasBids ? MaxF(0.0, midPx - book.Bids[bidCount - 1].Price) : 0.0;
-        const f64 askSpan = hasAsks ? MaxF(0.0, book.Asks[askCount - 1].Price - midPx) : 0.0;
+        f64 bidSpan = hasBids ? MaxF(0.0, midPx - book.Bids[bidCount - 1].Price) : 0.0;
+        f64 askSpan = hasAsks ? MaxF(0.0, book.Asks[askCount - 1].Price - midPx) : 0.0;
         const f64 tick = spec.TickSize > 0.0 ? spec.TickSize : 0.01;
-        const f64 halfSpan = MaxF(tick * 5.0, MaxF(bidSpan, askSpan) * 1.06);
+        if (bidCount >= 10u)
+        {
+            const f64 p80Bid = MaxF(tick * 4.0, midPx - book.Bids[(bidCount * 4u) / 5u].Price);
+            if (bidSpan > p80Bid * 3.5) bidSpan = p80Bid * 3.5;
+        }
+        if (askCount >= 10u)
+        {
+            const f64 p80Ask = MaxF(tick * 4.0, book.Asks[(askCount * 4u) / 5u].Price - midPx);
+            if (askSpan > p80Ask * 3.5) askSpan = p80Ask * 3.5;
+        }
+        const f64 halfSpan = MaxF(tick * 5.0, MaxF(bidSpan, askSpan) * 1.04);
 
-        g_depthFrame = {};
+        memset(&g_depthFrame, 0, sizeof(g_depthFrame));
+        SStr_Copy(g_depthFrame.InstId, 32, spec.InstId);
         g_depthFrame.BidCount = bidCount;
         g_depthFrame.AskCount = askCount;
         for (u32 i = 0; i < bidCount; i++)
@@ -538,7 +688,6 @@ namespace Trade::Charts::Internal
                                                                          .Hoverable()
                                                                          .Clickable()
                                                                          .SuppressInteractionOverlays()
-                                                                         .PixelSnapping(false)
                                                                          .SetCursor(UI::Cursor::Hand)
                                                                          .RenderBackground(RenderDepthCanvasBg));
         const UI::ElementResult depthRes = UI::ResultFromElement(&depthEl);
@@ -550,9 +699,11 @@ namespace Trade::Charts::Internal
             const i32 pw = (box.Right - 2) - (box.Left + 2);
             if (pw > 16)
             {
+                const f64 clickMid = g_depthSmooth.Initialized ? g_depthSmooth.AnimMidPrice : g_depthFrame.MidPrice;
+                const f64 clickHalf = g_depthSmooth.Initialized ? g_depthSmooth.AnimHalfSpan : halfSpan;
                 const f64 fracX = ClampF64((f64)(depthRes.PressPosition.X - (box.Left + 2)) / (f64)pw, 0.0, 1.0);
-                const f64 leftPx = g_depthFrame.MidPrice - halfSpan;
-                const f64 rawPx = leftPx + fracX * (2.0 * halfSpan);
+                const f64 leftPx = clickMid - clickHalf;
+                const f64 rawPx = leftPx + fracX * (2.0 * clickHalf);
                 clickedPrice = MaxF(tick, SnapPriceToTick(rawPx, tick));
             }
         }

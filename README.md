@@ -2,7 +2,7 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A native Windows C++20 (`Direct3D 11` + `DirectWrite`, built on [**LoopUI**](https://github.com/rodrigonso/loopui)) OKX paper-trading and market telemetry terminal with runtime Chinese / English (`中 / EN`) and Ink (`墨黑`) / Paper (`纸白`) switching.
+A native Windows C++20 (`Direct3D 11` + `DirectWrite`, built on [**LoopUI**](https://github.com/rodrigonso/loopui)) OKX paper-trading and market telemetry terminal featuring a zero-gap full-width top chart + bottom 3-module CAD deck, detachable native OS indicator windows, and runtime Chinese / English (`中 / EN`) + Obsidian (`墨黑`) / Mineral (`矿白`) switching.
 
 ## Quickstart
 
@@ -11,10 +11,10 @@ A native Windows C++20 (`Direct3D 11` + `DirectWrite`, built on [**LoopUI**](htt
 
 ## Key Features
 
-- **Read-Only Safety & Live Feeds (`SIM-ONLY`)**: Strictly local simulation with zero live order or transfer endpoints. Streams real-time OKX K-lines, 12-level L2 depth, and live trades across 2,048+ crypto, US stock token, and metal pairs, with optional read-only API Key (Windows DPAPI encrypted) or OKX CLI browser login for live portfolio inspection.
+- **Read-Only Safety & `10ms` Live Feeds (`SIM-ONLY`)**: Strictly local simulation with zero live order or transfer endpoints. Streams real-time OKX `10ms` `bbo-tbt`, tick-by-tick trades, K-lines, and 50-level L2 depth across 2,048+ crypto, US stock token, and metal pairs, with optional read-only API Key (Windows DPAPI encrypted) or OKX CLI browser login for live portfolio inspection.
 - **Depth-Matched Paper Trading & Analytics**: Custom initial USDT capital, `SPOT` and `SWAP` (auto-capped to each contract's max leverage), `Base / USDT` dual-unit sizing, 12-level VWAP slippage, `Post-Only`, 8h funding settlement, `TP`/`SL` and liquidation triggers, inline order amend / 50% partial close, and a session PnL analytics dashboard.
-- **Tactical Charting & On-Chart Execution**: 6 chart modes, 10 main/sub-pane indicators, `[BOOK | DEPTH | TRADES]` tri-mode depth panel, historical fill markers, and price/time ruler. Supports smooth cursor-anchored wheel zoom and right-click chart orders with wheel price stepping and direct entry/`TP`/`SL` line dragging.
-- **Instant Search & Dual Themes**: Global `Ctrl+K` / `/` command palette with Chinese/English ticker alias search, watchlist sorting, single-key shortcuts (`1..6` timeframes, `R` ruler, `Space` quick order), and Dark (`Ink`) / Light (`Paper`) Endfield themes.
+- **Full-Width Tactical Charting & Magnetic Detachable OS Indicator Windows**: 100% full-width upper chart (`HollowCandle` default + 5 modes, 5 main overlays, zoom-adaptive non-sticking bars, dense dual-tier CAD grid, directional `▲`/`▼` price line, fill markers, and price/time ruler) plus **10 stackable sub-indicators** (`VOL`, `MACD`, `RSI`, `KDJ`, `ATR`, `OBV`, `CCI`, `WR`, `CVD`, `ROC`) that drag-to-detach into independent Win32 OS windows with optional DWM `0px`-gap magnetic edge snapping, synchronized zoom/crosshair, and saved multi-monitor placement. Supports cursor-anchored wheel zoom and movable right-of-cursor right-click order cards with wheel price stepping and direct entry/`TP`/`SL` line dragging.
+- **Modular 3-Deck Workspace, 50-Level Spline Depth & Dual Themes**: Draggable horizontal CAD splitter over `[Watchlist | Execution Blotter | L2 Book · 50-Level Spline Depth · Tape + 24-cell OBI]`, collapsible `[⚡ ORDER RAIL]` sidebar, global `Ctrl+K` / `/` command palette with Chinese/English ticker alias search, single-key shortcuts (`1..6` timeframes, `R` ruler, `Space` quick order), and Dark (`Obsidian`) / Light (`Mineral`) Modular Industrial v3 themes.
 
 ## Build from Source
 

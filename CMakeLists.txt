@@ -26,6 +26,9 @@ loopui_add_app(EndfieldTradeHUD
         src/engine/paper_technicals.cpp
 
         # Services layer
+        src/services/indicator_satellite_client_win32.cpp
+        src/services/indicator_satellite_snap_win32.cpp
+        src/services/indicator_satellite_win32.cpp
         src/services/okx/okx_api_win32.cpp
         src/services/okx/okx_bridge.cpp
         src/services/okx/okx_cli_proc_win32.cpp
@@ -52,6 +55,7 @@ loopui_add_app(EndfieldTradeHUD
         src/ui/chart/chart_ruler_fills.cpp
         src/ui/chart/chart_series.cpp
         src/ui/chart/chart_subpanes.cpp
+        src/ui/chart/chart_subpanes_ext.cpp
         src/ui/chart/chart_tactical.cpp
         src/ui/chart/equity_sparkline.cpp
         src/ui/chart/orderbook_panel.cpp
@@ -75,7 +79,7 @@ target_include_directories(EndfieldTradeHUD PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}
 
 if(WIN32)
     target_sources(EndfieldTradeHUD PRIVATE src/version.rc)
-    target_link_libraries(EndfieldTradeHUD PRIVATE bcrypt crypt32 shell32 winhttp)
+    target_link_libraries(EndfieldTradeHUD PRIVATE bcrypt crypt32 dwmapi shell32 winhttp)
 endif()
 
 loopui_add_test(EndfieldEngineTests

@@ -39,10 +39,10 @@ namespace Trade::Charts
             Internal::ScratchScope scratch(UI::GetArena());
 
             const bool dark = Endfield::IsDark();
-            const Color topBg = dark ? Endfield::Tokens::DarkStatTop : Color(0xF9F9F6);
-            const Color botBg = dark ? Endfield::Tokens::DarkStatBot : Color(0xEEEEE8);
+            const Color topBg = dark ? Endfield::Tokens::DarkStatTop : Endfield::Tokens::LightField;
+            const Color botBg = dark ? Endfield::Tokens::DarkStatBot : Endfield::Tokens::LightWell;
             Endfield::DrawChamferPlate(r, topBg, botBg, Endfield::RingColor(), 10.0f, true);
-            Endfield::DrawLCorner(r, dark ? Color(0x6C6F75) : Color(0x767772), 8, false);
+            Endfield::DrawLCorner(r, dark ? Color(0x646A67) : Color(0x8E9390), 7, false);
 
             const Color gridCol = dark ? Endfield::Tokens::DarkGrid : Endfield::Tokens::LightGrid;
             for (i32 i = 1; i <= 4; i++)
@@ -114,13 +114,11 @@ namespace Trade::Charts
 
             const f32 xStart = (f32)(r.Left + 2);
             const f32 usableW = (f32)(w - 5);
-            f32 minEqY = (f32)(r.Bottom - 1);
             for (u32 i = 0; i < n; i++)
             {
                 xs[i] = xStart + usableW * ((f32)i / (f32)(n - 1));
                 yBase[i] = mapY(g_sparkSnap.Baseline[i]);
                 yEq[i] = mapY(i + 1 == n ? g_sparkAnim.AnimLastEq : g_sparkSnap.Equity[i]);
-                if (yEq[i] < minEqY) minEqY = yEq[i];
             }
             Internal::ComputeMonotoneTangents(scratch.Arena(), xs, yBase, n, tBase);
             Internal::ComputeMonotoneTangents(scratch.Arena(), xs, yEq, n, tEq);
@@ -133,16 +131,15 @@ namespace Trade::Charts
                 Internal::BuildFlattenedMonotoneAreaPoly(UI::GetArena(), xs, yEq, tEq, n, (f32)(r.Bottom - 1));
 
             const bool profitable = g_sparkSnap.TotalEquityUsdt >= g_sparkSnap.InitialEquityUsdt - 0.01;
-            const Color traceCol = profitable ? (dark ? Endfield::Tokens::Yellow : Color(0x9E8600)) : Endfield::NegativeInk();
+            const Color traceCol =
+                profitable ? (dark ? Endfield::Tokens::Yellow : Endfield::Tokens::LightPlateInk) : Endfield::NegativeInk();
             const Color fillCol = profitable ? (dark ? Endfield::Tokens::Yellow : Endfield::Tokens::YellowLow) : Endfield::Tokens::Red;
 
             Renderer::DrawPath(
                 baseLine.View(),
                 Renderer::PathStyle{}.Stroke(Endfield::CyanInk().WithOpacity(0.62f), 1.1f).Join(Renderer::PathStrokeJoin::Round));
 
-            const i32 topBand = Internal::ClampI32((i32)floorf(minEqY) - 1, innerClip.Top, innerClip.Bottom);
-            Internal::DrawLayeredAreaFill(eqAreaView, {innerClip.Left, topBand, innerClip.Right, innerClip.Bottom}, fillCol, 0.30f, 0.02f,
-                                          true, 5);
+            Internal::DrawLayeredAreaFill(eqAreaView, innerClip, fillCol, 0.30f, 0.02f, true, 5);
 
             Renderer::DrawPath(eqLine.View(), Renderer::PathStyle{}.Stroke(traceCol, 1.65f).Join(Renderer::PathStrokeJoin::Round));
 
@@ -167,10 +164,7 @@ namespace Trade::Charts
         g_sparkSnap.Equity = n > 0 ? SArena_PushCopy<f64>(frameArena, ledger.EquityCurve, n) : nullptr;
         g_sparkSnap.Baseline = n > 0 ? SArena_PushCopy<f64>(frameArena, ledger.BaselineCurve, n) : nullptr;
 
-        UI::MakeElement(id, UI::ElementOptions{}
-                                .Width(UI::SizePixels(172))
-                                .Height(UI::SizePixels(56))
-                                .PixelSnapping(false)
-                                .RenderBackground(RenderEquitySparklineBg));
+        UI::MakeElement(
+            id, UI::ElementOptions{}.Width(UI::SizePixels(172)).Height(UI::SizePixels(56)).RenderBackground(RenderEquitySparklineBg));
     }
 } // namespace Trade::Charts

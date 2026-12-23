@@ -88,16 +88,15 @@ namespace Trade::Charts::Internal
 
         const ViewState* vs = f.Vs;
         const InstrumentSpec& spec = *f.Spec;
-        const f32 alpha = vs->CrosshairAlpha;
-        const Color chCol = f.Dark ? Color(255, 255, 255, (u8)(84.0f * alpha)) : Color(15, 15, 15, (u8)(84.0f * alpha));
+        const Color chCol = f.Dark ? Color(220, 228, 224, 96) : Color(20, 24, 22, 112);
 
+        // Fine high-density micro-grid crosshair rules (3px dash / 2px gap)
         Renderer::PushClipRect(f.FullPlot);
         {
-            Renderer::PathBuilder chPath(UI::GetArena(), 4);
-            chPath.MoveTo(vs->AnimCrossX, (f32)f.FullPlot.Top).LineTo(vs->AnimCrossX, (f32)f.FullPlot.Bottom);
+            const i32 cx = (i32)roundf(vs->AnimCrossX);
+            if (cx >= f.FullPlot.Left && cx <= f.FullPlot.Right) DrawDashedVertRule(cx, f.FullPlot.Top, f.FullPlot.Bottom, chCol, 3, 2);
             if (vs->AnimCrossY >= (f32)f.FullPlot.Top && vs->AnimCrossY <= (f32)f.FullPlot.Bottom)
-                chPath.MoveTo((f32)f.FullPlot.Left, vs->AnimCrossY).LineTo((f32)f.FullPlot.Right, vs->AnimCrossY);
-            Renderer::DrawPath(chPath.View(), Renderer::PathStyle{}.Stroke(chCol, 1.0f));
+                DrawDashedHorizRule(f.FullPlot.Left, f.FullPlot.Right, (i32)roundf(vs->AnimCrossY), chCol, 3, 2);
         }
         Renderer::PopClipRect();
 
@@ -109,30 +108,25 @@ namespace Trade::Charts::Internal
             else if (vs->ActiveMode == ChartMode::HeikinAshi)
                 dotBull = f.Ind->HaClose[f.InspectIdx] >= f.Ind->HaOpen[f.InspectIdx];
 
-            const Color dotCol = (vs->ActiveMode == ChartMode::SmoothArea) ? (f.Dark ? Endfield::Tokens::Yellow : Color(0x9E8600))
-                                                                           : (dotBull ? f.BullCol : f.BearCol);
+            const Color dotCol = (vs->ActiveMode == ChartMode::SmoothArea) ? WellAccentText(f.Dark) : (dotBull ? f.BullCol : f.BearCol);
 
-            Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 6.5f, 6.5f, dotCol.WithOpacity(0.22f * alpha));
-            Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 3.6f, 3.6f,
-                                  (f.Dark ? Endfield::Tokens::NearBlack : Color(0xFFFFFF)).WithOpacity(alpha));
-            Renderer::DrawEllipse(vs->AnimDotX, vs->AnimDotY, 3.8f, 3.8f, dotCol.WithOpacity(alpha), 1.6f);
-            Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 1.5f, 1.5f, dotCol.WithOpacity(alpha));
+            Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 3.8f, 3.8f, Endfield::Tokens::NearBlack);
+            Renderer::DrawEllipse(vs->AnimDotX, vs->AnimDotY, 3.9f, 3.9f, dotCol, 1.6f);
         }
         Renderer::PopClipRect();
 
+        // Closed-Seam 45-deg BL-Chamfered Hover Price Pill (#181A19 + #15CEDE Telemetry Cyan)
         if (f.HasHoverPriceBadge)
         {
-            const i32 hy = f.HoverBadgeY;
-            const f64 hoverPx = f.MaxPx - (((f64)(vs->AnimCrossY - (f32)f.PricePlot.Top)) / (f64)f.PriceH) * f.SpanPx;
+            const i32 hy = ClampI32(f.HoverBadgeY, f.PricePlot.Top + 9, f.PricePlot.Bottom - 9);
+            const f64 hoverPx = f.MaxPx - (((f64)(vs->AnimCrossY - (f32)f.PricePlot.Top)) / (f64)MaxI32(1, f.PriceH)) * f.SpanPx;
             SChar hTxt[32];
             FormatPrice(hTxt, 32, hoverPx, spec.TickSize);
-            const Rect32 hRect = {f.PricePlot.Right + 2, hy - 9, f.Box.Right - 3, hy + 9};
-            Renderer::PushOpacity(alpha);
-            Renderer::FillRect(hRect, Endfield::Tokens::CounterBg);
-            Renderer::DrawRect(hRect, f.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack, 1);
-            Renderer::DrawString(FrameText(hTxt), hRect, Endfield::Tokens::Yellow, TabularFont(Endfield::MonoFontFamily(), 10),
-                                 Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
-            Renderer::PopOpacity();
+            const Rect32 hRect = {f.PricePlot.Right + 2, hy - 8, f.Box.Right - 3, hy + 8};
+            Endfield::DrawClosedChamferTag(hRect, 4.5f, 1, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Cyan);
+            Renderer::DrawString(FrameText(hTxt), hRect, Endfield::Tokens::Cyan,
+                                 TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                                 Renderer::TextOverflow::Hidden);
         }
 
         if (f.HasHoverCard)
@@ -145,15 +139,15 @@ namespace Trade::Charts::Internal
             const f64 cardC = dispHa ? f.Ind->HaClose[f.InspectIdx] : hb.Close;
             const Rect32 cardR = f.HoverCardRect;
 
-            Renderer::PushOpacity(alpha * 0.95f);
-            const Color cTop = f.Dark ? Color(0x1E2023) : Color(0xF6F6F2);
-            const Color cBot = f.Dark ? Color(0x16171A) : Color(0xEAEAE4);
-            const Color cBorder = f.Dark ? Color(0x3B3E44) : Color(0xC2C3BD);
+            const Color cTop = f.Dark ? Color(0x181B1A) : Color(0xF3F4F3);
+            const Color cBot = f.Dark ? Color(0x121514) : Color(0xE8EAEA);
+            const Color cBorder = f.Dark ? Color(0x363C39) : Color(0xAEB4B2);
             Endfield::DrawChamferPlate(cardR, cTop, cBot, cBorder, 8.0f, true);
 
             const bool hBull = cardC >= cardO;
             const Color dirCol = hBull ? f.BullCol : f.BearCol;
-            const Color dirTextCol = hBull ? Endfield::PositiveText() : Endfield::NegativeText();
+            const Color dirTextCol = hBull ? WellPositiveText(f.Dark) : WellNegativeText(f.Dark);
+            const Color bodyTextCol = f.Dark ? Endfield::Tokens::DarkText : Endfield::Tokens::LightText;
             Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, dirCol);
 
             const Font::Family hudFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
@@ -177,7 +171,7 @@ namespace Trade::Charts::Internal
             FormatPrice(bUpS, 24, bUpVal, spec.TickSize);
             FormatPrice(bLoS, 24, bLoVal, spec.TickSize);
 
-            Renderer::DrawString(FrameText(tsStr), {cardR.Left + 8, cardR.Top + 4, cardR.Right - 64, cardR.Top + 18}, Endfield::SteelText(),
+            Renderer::DrawString(FrameText(tsStr), {cardR.Left + 8, cardR.Top + 4, cardR.Right - 64, cardR.Top + 18}, f.AxisTextCol,
                                  TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft);
             Renderer::DrawString(FrameText(chgStr), {cardR.Right - 72, cardR.Top + 4, cardR.Right - 8, cardR.Top + 18}, dirTextCol,
                                  TabularFont(Endfield::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::MiddleRight,
@@ -200,19 +194,18 @@ namespace Trade::Charts::Internal
             }
             SStr_Format(rowEm, S("EMA9 %s  /  21 %s"), e9S, e21S);
 
-            Renderer::DrawString(FrameText(rowOh), {cardR.Left + 8, cardR.Top + 19, cardR.Right - 6, cardR.Top + 33}, Endfield::BodyText(),
+            Renderer::DrawString(FrameText(rowOh), {cardR.Left + 8, cardR.Top + 19, cardR.Right - 6, cardR.Top + 33}, bodyTextCol,
                                  TabularFont(hudFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
             Renderer::DrawString(FrameText(rowLc), {cardR.Left + 8, cardR.Top + 33, cardR.Right - 6, cardR.Top + 47}, dirTextCol,
                                  TabularFont(hudFont, 9, Renderer::FontStyle_Bold), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Ellipsis);
-            Renderer::DrawString(FrameText(rowVr), {cardR.Left + 8, cardR.Top + 47, cardR.Right - 6, cardR.Top + 61}, Endfield::SteelText(),
+            Renderer::DrawString(FrameText(rowVr), {cardR.Left + 8, cardR.Top + 47, cardR.Right - 6, cardR.Top + 61}, f.AxisTextCol,
                                  TabularFont(hudFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
             Renderer::DrawString(FrameText(rowEm), {cardR.Left + 8, cardR.Top + 61, cardR.Right - 6, cardR.Top + 74},
-                                 Endfield::AccentText(), TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 WellAccentText(f.Dark), TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Ellipsis);
-            Renderer::DrawString(FrameText(rowBl), {cardR.Left + 8, cardR.Top + 74, cardR.Right - 6, cardR.Top + 88}, Endfield::CyanText(),
+            Renderer::DrawString(FrameText(rowBl), {cardR.Left + 8, cardR.Top + 74, cardR.Right - 6, cardR.Top + 88}, WellCyanText(f.Dark),
                                  TabularFont(hudFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
-            Renderer::PopOpacity();
         }
     }
 
@@ -226,18 +219,8 @@ namespace Trade::Charts::Internal
         const u32 callEnd = (!useCloseOnly && f.WholeEnd > f.WholeStart) ? f.WholeEnd : f.VisEnd;
         if (callEnd <= callStart) return;
 
-        auto barHigh = [&](u32 i) -> f64
-        {
-            if (useHa) return f.Ind->HaHigh[i];
-            if (useCloseOnly) return f.Bars[i].Close;
-            return f.Bars[i].High;
-        };
-        auto barLow = [&](u32 i) -> f64
-        {
-            if (useHa) return f.Ind->HaLow[i];
-            if (useCloseOnly) return f.Bars[i].Close;
-            return f.Bars[i].Low;
-        };
+        auto barHigh = [&](u32 i) -> f64 { return useHa ? f.Ind->HaHigh[i] : (useCloseOnly ? f.Bars[i].Close : f.Bars[i].High); };
+        auto barLow = [&](u32 i) -> f64 { return useHa ? f.Ind->HaLow[i] : (useCloseOnly ? f.Bars[i].Close : f.Bars[i].Low); };
 
         u32 hiIdx = callStart;
         u32 loIdx = callStart;
@@ -261,15 +244,14 @@ namespace Trade::Charts::Internal
         }
 
         const Renderer::FontSpec lblFont = TabularFont(Endfield::MonoFontFamily(), 10, Renderer::FontStyle_Bold);
-        const Color inkCol = f.Dark ? Color(0xF0F1F4) : Color(0x16171A);
-        const Color leaderCol = f.Dark ? Color(255, 255, 255, 165) : Color(18, 18, 18, 165);
-        const Color pillBg = f.BgCol.WithOpacity(0.86f);
+        const Color inkCol = f.Dark ? Endfield::Tokens::DarkTitle : Endfield::Tokens::LightTitle;
+        const Color leaderCol = f.Dark ? Color(240, 242, 240, 175) : Color(18, 20, 18, 175);
+        const Color pillBg = f.BgCol.WithOpacity(0.88f);
 
         auto drawCallout = [&](u32 barIdx, f64 priceVal, bool isHigh)
         {
             const f32 x = BarIndexToCenterX(f.BarOriginX, f.StartF, f.StepX, barIdx, f.SubpixelHoriz);
             const f32 y = PriceToY(f, priceVal);
-
             if (x < (f32)f.PricePlot.Left + 1.0f || x > (f32)f.PricePlot.Right - 1.0f) return;
 
             SChar pxTxt[32];
@@ -283,25 +265,58 @@ namespace Trade::Charts::Internal
 
             const f32 spaceRight = (f32)f.PricePlot.Right - x;
             const f32 spaceLeft = x - (f32)f.PricePlot.Left;
-            const bool goRight = (spaceRight >= armX + (f32)txtW + 4.0f) || (spaceRight >= spaceLeft);
+            bool goRight = (spaceRight >= armX + (f32)txtW + 4.0f) || (spaceRight >= spaceLeft);
 
-            const f32 elbowY = ClampF32(y + armY, (f32)(f.PricePlot.Top + 7), (f32)(f.PricePlot.Bottom - 7));
-            const f32 tipX = goRight ? MinF32((f32)f.PricePlot.Right - 2.0f, x + armX) : MaxF32((f32)f.PricePlot.Left + 2.0f, x - armX);
+            const f32 clampedY = ClampF32(y, (f32)f.PricePlot.Top + 2.0f, (f32)f.PricePlot.Bottom - 2.0f);
+            f32 elbowY = ClampF32(y + armY, (f32)(f.PricePlot.Top + 7), (f32)(f.PricePlot.Bottom - 7));
+            const i32 minTop = f.PricePlot.Top + 2;
+            const i32 maxTop = MaxI32(minTop, f.PricePlot.Bottom - txtH - 2);
 
-            // Crisp anchor dot on the candle wick extreme + short angled leader (OKX style)
-            Renderer::FillEllipse(x, ClampF32(y, (f32)f.PricePlot.Top + 2.0f, (f32)f.PricePlot.Bottom - 2.0f), 2.0f, 2.0f, inkCol);
+            auto makeCalloutLayout = [&](bool dirRight, f32 targetCenterY, f32* outTipX, Rect32* outRect)
+            {
+                const f32 tX = dirRight ? MinF32((f32)f.PricePlot.Right - 2.0f, x + armX) : MaxF32((f32)f.PricePlot.Left + 2.0f, x - armX);
+                i32 rL = dirRight ? ((i32)roundf(tX) + 2) : ((i32)roundf(tX) - txtW - 2);
+                rL = ClampI32(rL, f.PricePlot.Left + 2, MaxI32(f.PricePlot.Left + 2, f.PricePlot.Right - txtW - 2));
+                const i32 rT = ClampI32((i32)roundf(targetCenterY) - txtH / 2, minTop, maxTop);
+                *outTipX = tX;
+                *outRect = {rL, rT, rL + txtW, rT + txtH};
+            };
+
+            f32 tipX = 0.0f;
+            Rect32 txtRect = {};
+            makeCalloutLayout(goRight, elbowY, &tipX, &txtRect);
+
+            if (f.HasHoverCard && RectsIntersect(txtRect, f.HoverCardRect))
+            {
+                f32 altTipX = 0.0f;
+                Rect32 altRect = {};
+                makeCalloutLayout(!goRight, elbowY, &altTipX, &altRect);
+                if (!RectsIntersect(altRect, f.HoverCardRect))
+                {
+                    goRight = !goRight;
+                    tipX = altTipX;
+                    txtRect = altRect;
+                }
+                else
+                {
+                    const i32 belowTop = f.HoverCardRect.Bottom + 3;
+                    const i32 aboveTop = f.HoverCardRect.Top - txtH - 3;
+                    i32 nudgedTop = txtRect.Top;
+                    if (belowTop <= maxTop)
+                        nudgedTop = belowTop;
+                    else if (aboveTop >= minTop)
+                        nudgedTop = aboveTop;
+                    txtRect.Top = nudgedTop;
+                    txtRect.Bottom = nudgedTop + txtH;
+                    elbowY = (f32)(nudgedTop + txtH / 2);
+                }
+            }
+
+            Renderer::FillEllipse(x, clampedY, 2.0f, 2.0f, inkCol);
 
             Renderer::PathBuilder pb(UI::GetArena(), 3);
-            pb.MoveTo(x, ClampF32(y, (f32)f.PricePlot.Top + 2.0f, (f32)f.PricePlot.Bottom - 2.0f)).LineTo(x, elbowY).LineTo(tipX, elbowY);
+            pb.MoveTo(x, clampedY).LineTo(x, elbowY).LineTo(tipX, elbowY);
             Renderer::DrawPath(pb.View(), Renderer::PathStyle{}.Stroke(leaderCol, 1.0f));
-
-            i32 rectL = goRight ? ((i32)roundf(tipX) + 2) : ((i32)roundf(tipX) - txtW - 2);
-            rectL = ClampI32(rectL, f.PricePlot.Left + 2, MaxI32(f.PricePlot.Left + 2, f.PricePlot.Right - txtW - 2));
-            const i32 minTop = f.PricePlot.Top + 2 + (rectL < f.PricePlot.Left + 240 ? f.TopLeftReservedH : 0);
-            i32 rectT = (i32)roundf(elbowY) - txtH / 2;
-            rectT = ClampI32(rectT, minTop, MaxI32(minTop, f.PricePlot.Bottom - txtH - 2));
-            const Rect32 txtRect = {rectL, rectT, rectL + txtW, rectT + txtH};
-            if (f.HasHoverCard && f.Vs->CrosshairAlpha > 0.45f && RectsIntersect(txtRect, f.HoverCardRect)) return;
 
             Renderer::FillRect(txtRect, pillBg);
             Renderer::DrawString(sTxt, txtRect, inkCol, lblFont,
@@ -325,6 +340,10 @@ namespace Trade::Charts::Internal
         const f64 dispC = dispHa ? f.Ind->HaClose[f.InspectIdx] : ib.Close;
         const f64 iChgPct = dispO > 1e-12 ? ((dispC - dispO) / dispO) * 100.0 : 0.0;
 
+        // Single-line 18px recessed #0D0F0E micro-readout strip along top of chart well (+overlay & momentum telemetry)
+        Renderer::FillRect({f.Box.Left + 1, f.Box.Top + 1, f.Box.Right - 1, f.Box.Top + f.TopInfoH}, Endfield::Tokens::TapeWellDark);
+        Renderer::FillRect({f.Box.Left + 1, f.Box.Top + f.TopInfoH - 1, f.Box.Right - 1, f.Box.Top + f.TopInfoH}, Color(0x222725));
+
         SChar oStr[24], hStr[24], lStr[24], cStr[24], vBarStr[24];
         FormatPrice(oStr, 24, dispO, spec.TickSize);
         FormatPrice(hStr, 24, dispH, spec.TickSize);
@@ -332,91 +351,136 @@ namespace Trade::Charts::Internal
         FormatPrice(cStr, 24, dispC, spec.TickSize);
         FormatCompactVolume(vBarStr, 24, ib.Volume);
 
-        const f64 rsiVal = SampleInspectRsi14(f);
-        const SChar* modeLbl = ChartModeFullName(vs->ActiveMode, vs->UseChinese);
-        SChar strip[256];
-        if (vs->UseChinese)
-        {
-            SStr_Format(strip, S("[%s]  开 %s  高 %s  低 %s  收 %s (%s%.2f%%)  量 %s  //  RSI %.1f"), modeLbl, oStr, hStr, lStr, cStr,
-                        iChgPct >= 0.0 ? S("+") : S(""), iChgPct, vBarStr, rsiVal);
-        }
-        else
-        {
-            SStr_Format(strip, S("[%s]  O %s  H %s  L %s  C %s (%s%.2f%%)  V %s  //  RSI %.1f"), modeLbl, oStr, hStr, lStr, cStr,
-                        iChgPct >= 0.0 ? S("+") : S(""), iChgPct, vBarStr, rsiVal);
-        }
-
         SChar winBadge[56];
         if (vs->PanBars > 0)
         {
             if (vs->UseChinese)
-                SStr_Format(winBadge, S("%u/%u 根 // -%d"), vs->VisibleBars, f.TotalBars, vs->PanBars);
+                SStr_Format(winBadge, S("%u/%u根 // -%d"), vs->VisibleBars, f.TotalBars, vs->PanBars);
             else
                 SStr_Format(winBadge, S("%u/%uB // -%d"), vs->VisibleBars, f.TotalBars, vs->PanBars);
         }
         else
         {
             if (vs->UseChinese)
-                SStr_Format(winBadge, S("%u/%u 根 // 实时"), vs->VisibleBars, f.TotalBars);
+                SStr_Format(winBadge, S("%u/%u根 // 实时"), vs->VisibleBars, f.TotalBars);
             else
                 SStr_Format(winBadge, S("%u/%uB // LIVE"), vs->VisibleBars, f.TotalBars);
         }
 
         const Font::Family stripFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
-        const Renderer::FontSpec stripSpec = TabularFont(stripFont, 10);
+        const Renderer::FontSpec stripSpec = TabularFont(stripFont, 9);
+        const Renderer::FontSpec ovSpec = TabularFont(Endfield::MonoFontFamily(), 9);
         const Renderer::FontSpec badgeSpec = TabularFont(stripFont, 9);
 
         const SString sBadge = FrameText(winBadge);
         const i32 badgeW = (i32)Renderer::MeasureString(sBadge, badgeSpec).Width + 8;
-        const i32 badgeRight = f.Box.Right - 8;
+        const i32 badgeRight = f.Box.Right - 6;
         const i32 badgeLeft = MaxI32(f.FullPlot.Left + 80, badgeRight - badgeW);
 
-        // Clip OHLCV telemetry strictly within the left plot span and degrade gracefully when narrow
         const i32 stripLeft = f.FullPlot.Left + 2;
-        const i32 stripRight = MinI32(f.FullPlot.Right, badgeLeft - 8);
-        const i32 maxStripW = MaxI32(20, stripRight - stripLeft);
+        const i32 availRight = badgeLeft - 8;
+        const i32 totalAvailW = MaxI32(20, availRight - stripLeft);
 
-        SString sStrip = FrameText(strip);
-        if ((i32)Renderer::MeasureString(sStrip, stripSpec).Width > maxStripW)
+        ColoredTextBuf ovBuf = {};
+        BuildOverlayReadoutSpans(f, &ovBuf);
+
+        ChartRuntimeState& rt = RuntimeState();
+        if (fabsf(spec.MomentumBps) >= 0.14f || spec.TradeRateTps >= 0.35f)
         {
-            if (vs->UseChinese)
-            {
-                SStr_Format(strip, S("[%s]  开 %s  高 %s  低 %s  收 %s (%s%.2f%%)"), modeLbl, oStr, hStr, lStr, cStr,
-                            iChgPct >= 0.0 ? S("+") : S(""), iChgPct);
-            }
-            else
-            {
-                SStr_Format(strip, S("[%s]  O %s  H %s  L %s  C %s (%s%.2f%%)"), modeLbl, oStr, hStr, lStr, cStr,
-                            iChgPct >= 0.0 ? S("+") : S(""), iChgPct);
-            }
-            sStrip = FrameText(strip);
+            if (!rt.TopStripHasMom)
+                rt.TopStripMomBull = (spec.MomentumBps > 0.02f) || (fabsf(spec.MomentumBps) <= 0.02f && spec.LastTickDir >= 0);
+            rt.TopStripHasMom = true;
         }
-        if ((i32)Renderer::MeasureString(sStrip, stripSpec).Width > maxStripW)
+        else if (fabsf(spec.MomentumBps) < 0.04f && spec.TradeRateTps < 0.12f)
         {
-            const SChar* shortMode = ChartModeShortName(vs->ActiveMode, vs->UseChinese);
-            if (vs->UseChinese)
-            {
-                SStr_Format(strip, S("[%s]  收 %s (%s%.2f%%)  量 %s"), shortMode, cStr, iChgPct >= 0.0 ? S("+") : S(""), iChgPct, vBarStr);
-            }
-            else
-            {
-                SStr_Format(strip, S("[%s]  C %s (%s%.2f%%)  V %s"), shortMode, cStr, iChgPct >= 0.0 ? S("+") : S(""), iChgPct, vBarStr);
-            }
-            sStrip = FrameText(strip);
+            rt.TopStripHasMom = false;
+        }
+        if (spec.MomentumBps >= 0.06f)
+            rt.TopStripMomBull = true;
+        else if (spec.MomentumBps <= -0.06f)
+            rt.TopStripMomBull = false;
+
+        const SChar* shortMode = ChartModeShortName(vs->ActiveMode, vs->UseChinese);
+        const Color barDirCol = dispC >= dispO ? Endfield::Tokens::Green : Endfield::Tokens::RedTextDark;
+        const bool hasMom = rt.TopStripHasMom;
+        const Color momCol = rt.TopStripMomBull ? Endfield::Tokens::Green : Endfield::Tokens::Red;
+        const bool useCompactStrip = (totalAvailW < (ovBuf.Len > 0 ? 640 : 440));
+
+        ColoredTextBuf leftBuf = {};
+        SChar tagSeg[48], ohlSeg[96], cSeg[64], vSeg[36], momSeg[48];
+        if (vs->UseChinese)
+        {
+            SStr_Format(ohlSeg, S("开%s 高%s 低%s "), oStr, hStr, lStr);
+            SStr_Format(cSeg, S("收%s (%s%.2f%%)"), cStr, iChgPct >= 0.0 ? S("+") : S(""), iChgPct);
+            SStr_Format(vSeg, S(" 量%s"), vBarStr);
+        }
+        else
+        {
+            SStr_Format(ohlSeg, S("O %s H %s L %s "), oStr, hStr, lStr);
+            SStr_Format(cSeg, S("C %s (%s%.2f%%)"), cStr, iChgPct >= 0.0 ? S("+") : S(""), iChgPct);
+            SStr_Format(vSeg, S(" V %s"), vBarStr);
         }
 
-        if (stripRight > stripLeft)
+        if (useCompactStrip)
         {
-            const Rect32 stripRect = {stripLeft, f.Box.Top + 3, stripRight, f.Box.Top + f.TopInfoH - 1};
+            SStr_Format(tagSeg, S("[#%u %s] "), f.InspectIdx, shortMode);
+            leftBuf.Append(tagSeg, Color(0x8E9591));
+            leftBuf.Append(cSeg, barDirCol, true);
+            leftBuf.Append(vSeg, Color(0x98A09C));
+            if (hasMom)
+            {
+                SStr_Format(momSeg, S("MOM %s%.1fbps·%.1f/s"), spec.MomentumBps >= 0.0f ? S("+") : S(""), (f64)spec.MomentumBps,
+                            (f64)spec.TradeRateTps);
+                leftBuf.Append(S(" │ "), Color(0x4E5652));
+                leftBuf.Append(momSeg, momCol, true);
+            }
+        }
+        else
+        {
+            SStr_Format(tagSeg, S("[BAR #%u · %s] "), f.InspectIdx, shortMode);
+            leftBuf.Append(tagSeg, Color(0x8E9591));
+            leftBuf.Append(ohlSeg, Color(0xC8CEC9));
+            leftBuf.Append(cSeg, barDirCol, true);
+            leftBuf.Append(vSeg, Color(0x98A09C));
+            if (hasMom)
+            {
+                SStr_Format(momSeg, S("MOM %s%.1fbps · %.1f/s"), spec.MomentumBps >= 0.0f ? S("+") : S(""), (f64)spec.MomentumBps,
+                            (f64)spec.TradeRateTps);
+                leftBuf.Append(S("  │  "), Color(0x4E5652));
+                leftBuf.Append(momSeg, momCol, true);
+            }
+        }
+
+        const i32 leftTextW = (i32)Renderer::MeasureString(FrameText(leftBuf.Chars), stripSpec).Width;
+        const i32 rowTop = f.Box.Top + 1;
+        const i32 rowBot = f.Box.Top + f.TopInfoH - 1;
+        const i32 leftDrawRight = MinI32(availRight, stripLeft + leftTextW + 4);
+        if (leftDrawRight > stripLeft)
+        {
+            const Rect32 stripRect = {stripLeft, rowTop, leftDrawRight, rowBot};
             Renderer::PushClipRect(stripRect);
-            Renderer::DrawString(sStrip, stripRect, dispC >= dispO ? Endfield::PositiveText() : Endfield::NegativeText(), stripSpec,
-                                 Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+            DrawColoredSpans(leftBuf, stripRect, Color(0xC8CEC9), stripSpec, Renderer::TextAlign::MiddleLeft,
+                             Renderer::TextOverflow::Ellipsis);
             Renderer::PopClipRect();
         }
 
-        const Rect32 badgeRect = {badgeLeft, f.Box.Top + 3, badgeRight, f.Box.Top + f.TopInfoH - 1};
+        if (ovBuf.Len > 0)
+        {
+            const i32 minOvAnchor = stripLeft + (useCompactStrip ? 248 : 420);
+            const i32 ovLeft = MaxI32(minOvAnchor, leftDrawRight + 10);
+            if (availRight - ovLeft >= 64)
+            {
+                const Rect32 ovRect = {ovLeft, rowTop, availRight, rowBot};
+                Renderer::PushClipRect(ovRect);
+                DrawColoredSpans(ovBuf, ovRect, Color(0x9AA29E), ovSpec, Renderer::TextAlign::MiddleRight,
+                                 Renderer::TextOverflow::Ellipsis);
+                Renderer::PopClipRect();
+            }
+        }
+
+        const Rect32 badgeRect = {badgeLeft, rowTop, badgeRight, rowBot};
         Renderer::PushClipRect(badgeRect);
-        Renderer::DrawString(sBadge, badgeRect, Endfield::SteelText(), badgeSpec, Renderer::TextAlign::MiddleRight,
+        Renderer::DrawString(sBadge, badgeRect, Endfield::Tokens::Yellow, badgeSpec, Renderer::TextAlign::MiddleRight,
                              Renderer::TextOverflow::Hidden);
         Renderer::PopClipRect();
     }

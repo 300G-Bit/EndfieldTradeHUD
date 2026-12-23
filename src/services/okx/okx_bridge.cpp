@@ -1,6 +1,7 @@
 #include "loopui/loopui.h"
 #include "services/okx/okx_internal.h"
 
+#include <cmath>
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
@@ -106,11 +107,11 @@ namespace Trade::Bridge
 
             for (;;)
             {
-                Detail::WsEvent batch[32];
+                Detail::WsEvent batch[8];
                 u32 batchCount = 0;
 
                 SLockAcquire(&g_ws->QueueLock);
-                while (batchCount < 32 && g_ws->QueueHead != g_ws->QueueTail)
+                while (batchCount < 8 && g_ws->QueueHead != g_ws->QueueTail)
                 {
                     batch[batchCount++] = g_ws->Queue[g_ws->QueueHead];
                     g_ws->QueueHead = (g_ws->QueueHead + 1) % Detail::MaxStagedWsEvents;
@@ -154,8 +155,10 @@ namespace Trade::Bridge
                         const i32 idx = FindInstrumentIndex(eng, ev.InstId);
                         if (idx >= 0)
                         {
+                            bool touchedCandles = false;
                             Detail::ApplyLiveTradeToEngine(eng, (u32)idx, ev.Trade.Price, ev.Trade.RawSize, ev.Trade.Side, ev.TsMs,
-                                                           ev.Trade.TradeId, true);
+                                                           ev.Trade.TradeId, true, &touchedCandles);
+                            if (touchedCandles) touchedTech[idx] = true;
                         }
                         break;
                     }
@@ -241,18 +244,29 @@ namespace Trade::Bridge
                         if (mkt && mkt->HasLiveCandles[instIdx] && eng->HasLiveCandles[instIdx] && cc > 0)
                         {
                             CandleBar& tip = eng->Candles[instIdx][cc - 1];
-                            if (bar.Close > 0.0 && bar.TimestampMs >= tip.TimestampMs)
-                            {
-                                s.LastPrice = bar.Close;
-                                if (s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = bar.Close;
-                            }
+                            const bool freshWsTrade = mkt->LastWsTradeUs[instIdx] > 0 && (frameTimeUs >= mkt->LastWsTradeUs[instIdx]) &&
+                                                      (frameTimeUs - mkt->LastWsTradeUs[instIdx] < 2000000ull);
                             if (bar.TimestampMs == tip.TimestampMs)
                             {
-                                tip = bar;
+                                tip.Open = bar.Open;
+                                tip.High = Detail::MaxF64(bar.High, tip.High);
+                                tip.Low = (tip.Low > 0.0) ? Detail::MinF64(bar.Low, tip.Low) : bar.Low;
+                                tip.Volume = Detail::MaxF64(bar.Volume, tip.Volume);
+                                if (!freshWsTrade && bar.Close > 0.0)
+                                {
+                                    tip.Close = bar.Close;
+                                    s.LastPrice = bar.Close;
+                                    if (s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = bar.Close;
+                                }
                                 touchedTech[instIdx] = true;
                             }
                             else if (bar.TimestampMs > tip.TimestampMs)
                             {
+                                if (!freshWsTrade && bar.Close > 0.0)
+                                {
+                                    s.LastPrice = bar.Close;
+                                    if (s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = bar.Close;
+                                }
                                 if (cc < MaxCandles)
                                 {
                                     eng->Candles[instIdx][cc] = bar;
@@ -304,6 +318,18 @@ namespace Trade::Bridge
             {
                 eng->WsTickCount += drained;
                 Detail::NoteLiveMarketTimestampMs(eng, latestTsMs);
+                const u32 selIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0u;
+                if (mkt && selIdx < eng->InstrumentCount && mkt->LastMomUpdateUs[selIdx] > 0 &&
+                    frameTimeUs > mkt->LastMomUpdateUs[selIdx] + 250000ull)
+                {
+                    const f64 dtSec = Detail::MinF64(10.0, (f64)(frameTimeUs - mkt->LastMomUpdateUs[selIdx]) * 1e-6);
+                    const f64 decay = std::exp(-dtSec / 1.8);
+                    mkt->LastMomUpdateUs[selIdx] = frameTimeUs;
+                    eng->Instruments[selIdx].MomentumBps = (f32)((f64)eng->Instruments[selIdx].MomentumBps * decay);
+                    eng->Instruments[selIdx].TradeRateTps = (f32)((f64)eng->Instruments[selIdx].TradeRateTps * decay);
+                    mkt->MomBuyVol[selIdx] *= decay;
+                    mkt->MomSellVol[selIdx] *= decay;
+                }
                 for (u32 i = 0; i < eng->InstrumentCount; i++)
                 {
                     if (touchedTech[i]) RecomputeTechnicals(eng, i);
@@ -354,8 +380,9 @@ namespace Trade::Bridge
             const u32 selIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
             const InstrumentSpec& sel = eng->Instruments[selIdx];
 
-            // 1. Highest priority: SelectedInstrument live channels (12-level L2 books + public trades tape + tickers + mark/index)
+            // 1. Highest priority: SelectedInstrument live channels (10ms BBO + 50-level L2 books + public trades tape + tickers + mark/index)
             SubSetAddUnique(outPub, "tickers", sel.InstId);
+            SubSetAddUnique(outPub, "bbo-tbt", sel.InstId);
             SubSetAddUnique(outPub, "books", sel.InstId);
             SubSetAddUnique(outPub, "trades", sel.InstId);
             SubSetAddUnique(outPub, "mark-price", sel.InstId);
@@ -492,8 +519,8 @@ namespace Trade::Bridge
         Detail::ApiInitialize(permanentArena, eng);
         Detail::RestInitialize(permanentArena, eng);
 
-        static_assert(sizeof(Detail::WsBridgeState) <= 512 * 1024, "WsBridgeState must fit within okx_ws_state arena reserve");
-        SArena* wsStateArena = SArena_Create({.Name = "okx_ws_state", .Reserve = 1024 * 1024, .Flags = SArenaFlag::Untracked});
+        static_assert(sizeof(Detail::WsBridgeState) <= 2 * 1024 * 1024, "WsBridgeState must fit within okx_ws_state arena reserve");
+        SArena* wsStateArena = SArena_Create({.Name = "okx_ws_state", .Reserve = 4 * 1024 * 1024, .Flags = SArenaFlag::Untracked});
         g_ws = SArena_Push<Detail::WsBridgeState>(wsStateArena);
         g_ws->StateArena = wsStateArena;
         g_ws->StateRefs = 1u;
@@ -680,7 +707,7 @@ namespace Trade::Bridge
             return;
         }
 
-        if (frameTimeUs - mkt->LastFastPollUs >= 2500000ull)
+        if (frameTimeUs - mkt->LastFastPollUs >= 1000000ull)
         {
             mkt->LastFastPollUs = frameTimeUs;
             const bool dueCandles = (frameTimeUs - mkt->LastCandlePollUs >= 12000000ull);
@@ -689,7 +716,7 @@ namespace Trade::Bridge
         }
         else
         {
-            UI::RequestFrameAfter(2500000ull - (frameTimeUs - mkt->LastFastPollUs));
+            UI::RequestFrameAfter(1000000ull - (frameTimeUs - mkt->LastFastPollUs));
         }
     }
 

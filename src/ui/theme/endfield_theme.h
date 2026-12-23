@@ -4,94 +4,126 @@
 namespace Endfield
 {
     // =========================================================================
-    // Authoritative EndfieldHUD Tokens × taste-skill Stepped Surface Discipline
+    // Modular Industrial Prototype v3 Tokens (HG × 1bpx Dual-Polarity System)
     // =========================================================================
     namespace Tokens
     {
-        // Authored Signal Yellow Stops (standardAccent = 0xFAD41F)
+        // Authored Signal Yellow Stops & Strict >= 1.55:1 Light-Surface Guard
         inline constexpr Color Yellow = Color(0xFFFA00);
         inline constexpr Color YellowHigh = Color(0xFFFC6B);
         inline constexpr Color YellowLow = Color(0xE9CF12);
-        inline constexpr Color YellowDeep = Color(0xF1DD10);
-        inline constexpr Color LightPlateInk = Color(0x7D6E07); // >= 4.7:1 contrast on light/mineral surfaces
-        inline constexpr Color AmberInkLight = Color(0x7A6200); // >= 4.6:1 on LightBg, >= 5.3:1 on LightPanel
-        inline constexpr Color AmberBorderLight = Color(0x8E7700);
+        inline constexpr Color YellowDeep = Color(0xDFC40E);
+        inline constexpr Color DoneGold = Color(0xBFB73B);
+        inline constexpr Color LightPlateInk = Color(0x756700); // >= 4.8:1 contrast on #E7E6E7 / #EFF0F0
+        inline constexpr Color AmberInkLight = Color(0x756700);
+        inline constexpr Color AmberBorderLight = Color(0x887800);
 
-        // Fixed Semantic Statuses & Calibrated Light-Mode Legible Inks
+        // Authored Endfield Semantic Colors & Calibrated Light-Mode Inks
         inline constexpr Color Green = Color(0x8CE03C);
-        inline constexpr Color GreenInkLight = Color(0x2F7D0F);
-        inline constexpr Color PositiveTextLight = Color(0x1F6E12); // >= 5.0:1 on LightBg, >= 5.8:1 on LightPanel
-        inline constexpr Color Red = Color(0xE5383B);
-        inline constexpr Color RedTextDark = Color(0xFF8A8C);
-        inline constexpr Color NegativeTextDark = Color(0xFF5C60); // >= 5.2:1 on DarkControl/DarkPanel
-        inline constexpr Color RedInkLight = Color(0xC42327);
-        inline constexpr Color NegativeTextLight = Color(0xB81D22); // >= 5.1:1 on LightBg, >= 5.9:1 on LightPanel
-        inline constexpr Color Cyan = Color(0x22A6F2);
-        inline constexpr Color CyanInkLight = Color(0x0972B2);
-        inline constexpr Color TealInkLight = Color(0x006E8A); // >= 4.6:1 on LightBg, >= 5.3:1 on LightPanel
-        inline constexpr Color MintInkLight = Color(0x00754E); // >= 4.7:1 on LightBg, >= 5.5:1 on LightPanel
-        inline constexpr Color Orange = Color(0xF97501);
-        inline constexpr Color OrangeInkLight = Color(0xBF5100);
-        inline constexpr Color WarningTextLight = Color(0xA64500); // >= 4.9:1 on LightBg, >= 5.7:1 on LightPanel
+        inline constexpr Color PeakBullDark = Color(0xB6FF6E);
+        inline constexpr Color PeakBullLight = Color(0x1E5E0A);
+        inline constexpr Color GreenInkLight = Color(0x2D7D14);
+        inline constexpr Color PositiveTextLight = Color(0x236B0D);
 
-        // Signature 3-Band Hardware Strip (Fixed, never follows theme/accent)
+        inline constexpr Color Red = Color(0xE5383B);
+        inline constexpr Color PeakBearDark = Color(0xFF7A7D);
+        inline constexpr Color PeakBearLight = Color(0xA6181C);
+        inline constexpr Color RedTextDark = Color(0xFF8A8C);
+        inline constexpr Color NegativeTextDark = Color(0xFF5C60);
+        inline constexpr Color RedInkLight = Color(0xC8282C);
+        inline constexpr Color NegativeTextLight = Color(0xB81D22);
+
+        inline constexpr Color Cyan = Color(0x15CEDE);
+        inline constexpr Color CyanInkLight = Color(0x075E68);
+        inline constexpr Color TealInkLight = Color(0x075E68);
+        inline constexpr Color MintInkLight = Color(0x0B7A53);
+
+        inline constexpr Color Orange = Color(0xF97501);
+        inline constexpr Color OrangeInkLight = Color(0xC45200);
+        inline constexpr Color WarningTextLight = Color(0xA64500);
+
+        // Signature 3-Band & 4-Band Hardware Calibration Strips (Theme-Invariant)
         inline constexpr Color TriMagenta = Color(0xFF1AAC);
         inline constexpr Color TriMint = Color(0x00FFA2);
         inline constexpr Color TriYellow = Color(0xFFFA00);
+        inline constexpr Color CalWhite = Color(0xF0F2F0);
 
-        // Mineral Row / Action Card Plates (Theme-invariant warm mineral aluminum)
-        inline constexpr Color PlateHigh = Color(0xE6E7E2);
-        inline constexpr Color PlateMid = Color(0xD5D6D1);
-        inline constexpr Color PlateLow = Color(0xC7C8C3);
-        inline constexpr Color PlateBorder = Color(0x9A9B95);
+        // Anodized Mineral Row Plates (Dark: #E4E5E0->#D3D4CF | Light Braun Flip: #1E2120->#141615)
+        inline constexpr Color PlateHigh = Color(0xE4E5E0);
+        inline constexpr Color PlateMid = Color(0xDBDCD7);
+        inline constexpr Color PlateLow = Color(0xD3D4CF);
+        inline constexpr Color PlateBorder = Color(0xF3F4F0);
         inline constexpr Color PlateInk = Color(0x121212);
-        inline constexpr Color PlateSub = Color(0x5E605B);
-        inline constexpr Color NearBlack = Color(0x111111);
-        inline constexpr Color CounterBg = Color(0x141517);
-        inline constexpr Color MicroTagBg = Color(0x151618);
-        inline constexpr Color MicroTagText = Color(0xECECE8);
+        inline constexpr Color PlateSub = Color(0x5A5C57);
 
-        // Dark Terminal Surfaces (Stepped elevation: Bg < Well < Panel < Control)
-        inline constexpr Color DarkBg = Color(0x0F1012);
-        inline constexpr Color DarkAppBar = Color(0x131417);
-        inline constexpr Color DarkWell = Color(0x131416);
-        inline constexpr Color DarkField = Color(0x16171A);
-        inline constexpr Color DarkTabBar = Color(0x18191C);
-        inline constexpr Color DarkPanel = Color(0x191A1D);
-        inline constexpr Color DarkControl = Color(0x202226);
-        inline constexpr Color DarkStatTop = Color(0x222428);
-        inline constexpr Color DarkStatBot = Color(0x191A1E);
-        inline constexpr Color DarkRing = Color(0x2E3036);    // ~11% crisp hairline, zero muddiness
-        inline constexpr Color DarkRingFld = Color(0x3A3D44); // ~16% active/field ring
-        inline constexpr Color DarkSep = Color(0x26282D);
-        inline constexpr Color DarkGrid = Color(0x212328);
-        inline constexpr Color DarkSteel = Color(0x8E9196); // >= 5.1:1 contrast on DarkPanel
-        inline constexpr Color DarkMuted = Color(0x75787D);
-        inline constexpr Color DarkSecondary = Color(0xB0B2B6);
-        inline constexpr Color DarkTitle = Color(0xF5F5F2);
-        inline constexpr Color DarkText = Color(0xEAEAE6);
+        inline constexpr Color BraunPlateTop = Color(0x1E2120);
+        inline constexpr Color BraunPlateBot = Color(0x141615);
+        inline constexpr Color BraunPlateBorder = Color(0x101210);
+        inline constexpr Color BraunPlateInk = Color(0xF4F5F4);
+        inline constexpr Color BraunPlateSub = Color(0xA5AAA7);
 
-        // Light Mineral Paper Surfaces (Stepped elevation: Stone Bg < Well < Paper Panel < Field)
-        inline constexpr Color LightBg = Color(0xE5E5DF);
-        inline constexpr Color LightAppBar = Color(0xDCDCD5);
-        inline constexpr Color LightWell = Color(0xEBEBE5);
-        inline constexpr Color LightTabBar = Color(0xEFEFE9);
-        inline constexpr Color LightControl = Color(0xE8E8E2);
-        inline constexpr Color LightPanel = Color(0xF5F5F1);
-        inline constexpr Color LightField = Color(0xF9F9F6);
-        inline constexpr Color LightRing = Color(0xCBCAC2); // ~14% warm ink hairline
-        inline constexpr Color LightRingFld = Color(0xB9B8B0);
-        inline constexpr Color LightSep = Color(0xD7D6CF);
-        inline constexpr Color LightGrid = Color(0xDCDCD5);
-        inline constexpr Color LightSteel = Color(0x595A56); // >= 6.2:1 contrast on LightPanel
-        inline constexpr Color LightMuted = Color(0x686964);
-        inline constexpr Color LightSecondary = Color(0x454642);
-        inline constexpr Color LightTitle = Color(0x121212);
-        inline constexpr Color LightText = Color(0x1A1A19);
+        // Invariant Obsidian Bezel & Recessed Oscilloscope / Tape Wells
+        inline constexpr Color NearBlack = Color(0x101210);
+        inline constexpr Color ObsidianBezel = Color(0x181A19);
+        inline constexpr Color ChartWellDark = Color(0x0B0D0C);
+        inline constexpr Color ChartWellPaper = Color(0xE2E1E2);
+        inline constexpr Color TapeWellDark = Color(0x0D0F0E);
+        inline constexpr Color GhostTrackDark = Color(0x131715);
+        inline constexpr Color GhostTrackLight = Color(0xCFD2D1);
+        inline constexpr Color CounterBg = Color(0x0B0D0C);
+        inline constexpr Color MicroTagBg = Color(0x161817);
+        inline constexpr Color MicroTagText = Color(0xF0F2F0);
+
+        // OBSIDIAN (Dark) Terminal Surfaces
+        inline constexpr Color DarkBg = Color(0x101210);
+        inline constexpr Color DarkAppBar = Color(0x141615);
+        inline constexpr Color DarkWell = Color(0x141615);
+        inline constexpr Color DarkField = Color(0x0C0E0D);
+        inline constexpr Color DarkTabBar = Color(0x141615);
+        inline constexpr Color DarkPanel = Color(0x171918);
+        inline constexpr Color DarkControl = Color(0x202322);
+        inline constexpr Color DarkStatTop = Color(0x1C1F1E);
+        inline constexpr Color DarkStatBot = Color(0x151716);
+        inline constexpr Color DarkRing = Color(0x2B2F2E);
+        inline constexpr Color DarkRingFld = Color(0x3E4441);
+        inline constexpr Color DarkSep = Color(0x212423);
+        inline constexpr Color DarkGrid = Color(0x1E2321);
+        inline constexpr Color DarkSteel = Color(0x8A908C);
+        inline constexpr Color DarkMuted = Color(0x6E7470);
+        inline constexpr Color DarkSecondary = Color(0xB4B8B5);
+        inline constexpr Color DarkTitle = Color(0xF0F2F0);
+        inline constexpr Color DarkText = Color(0xECEFEA);
+        inline constexpr Color CadLineDark = Color(155, 160, 158, 61);
+        inline constexpr Color CadCrossDark = Color(210, 216, 212, 143);
+
+        // MINERAL (Light) Anodized Blueprint Surfaces (Zero #FFFFFF Glare)
+        inline constexpr Color LightBg = Color(0xE7E6E7);
+        inline constexpr Color LightAppBar = Color(0xDCDEDE);
+        inline constexpr Color LightWell = Color(0xE5E6E7);
+        inline constexpr Color LightTabBar = Color(0xE5E6E7);
+        inline constexpr Color LightControl = Color(0xDCDEDE);
+        inline constexpr Color LightPanel = Color(0xEFF0F0);
+        inline constexpr Color LightField = Color(0xF4F5F5);
+        inline constexpr Color LightRing = Color(0xBFC2C2);
+        inline constexpr Color LightRingFld = Color(0x9FA4A3);
+        inline constexpr Color LightSep = Color(0xCFD2D2);
+        inline constexpr Color LightGrid = Color(0xC9CDCC);
+        inline constexpr Color LightSteel = Color(0x575A58);
+        inline constexpr Color LightMuted = Color(0x6E7270);
+        inline constexpr Color LightSecondary = Color(0x3B3E3C);
+        inline constexpr Color LightTitle = Color(0x101210);
+        inline constexpr Color LightText = Color(0x141615);
+        inline constexpr Color CadLineLight = Color(110, 115, 114, 92);
+        inline constexpr Color CadCrossLight = Color(36, 40, 39, 173);
     } // namespace Tokens
 
-    // Theme-aware color getters
+    // Theme & Chart-Well Polarity State
     bool IsDark();
+    void SetLightChartPaperWell(bool enabled);
+    bool IsLightChartPaperWell();
+    bool IsChartWellDark();
+
+    // Theme-aware color getters
     Color AccentFill();
     Color AccentInk();
     Color AccentText();
@@ -116,10 +148,15 @@ namespace Endfield
     Color AppBarBg();
     Color PanelBg();
     Color WellBg();
+    Color SunkenBg();
+    Color TapeWellBg();
+    Color GhostTrackColor(bool darkWell);
     Color ElevatedBg();
     Color RingColor();
     Color SubtleRingColor();
     Color StrongRingColor();
+    Color CadLineColor();
+    Color CadCrossColor();
     Color GridColor();
     Color SteelText();
     Color SecondaryText();
@@ -127,13 +164,20 @@ namespace Endfield
     Color BodyText();
     Color SpecularHairline();
 
-    // Theme definitions for Host::Config::Themes (Hover & Pressed strictly keep A < 255)
+    // Active Anodized Mineral Plate Foreground Getters (Dark: #121212 on #E4E5E0 | Light Braun Flip: #F4F5F4 on #181A19)
+    Color ActivePlateText();
+    Color ActivePlateSubText();
+    Color ActivePlatePositiveText();
+    Color ActivePlateNegativeText();
+    Color ActivePlateAccentText();
+    Color ActivePlateCyanText();
+
+    // Theme definitions for Host::Config::Themes (Radii = {0,0}, Hover & Pressed strictly keep A < 255)
     const UI::Theme::Definition& DarkThemeDefinition();
     const UI::Theme::Definition& LightThemeDefinition();
 
-    // Registers HarmonyOS Sans & Noto Sans SC from <exeDir>/assets/fonts or CWD assets/fonts if available
+    // Font Registration & Typography Helpers (TabularNums | SlashedZero)
     void RegisterFonts(SArena* permanentArena, const SChar* exeDir = nullptr);
-    // Idempotently aligns default built-in control typography with active language (Noto Sans SC for ZhCN, HarmonyOS Sans for EnUS)
     void SetLanguageTypography(bool useChinese);
     bool HasCjk(const SChar* text);
     const SChar* UiFontFamilyName();
@@ -141,33 +185,45 @@ namespace Endfield
     Font::Family DisplayFontFamily();
     Font::Family CjkFontFamily();
     Font::Family MonoFontFamily();
-    // Picks Noto Sans SC whenever text contains CJK glyphs (preventing cramped line boxes / fallback drift), else Consolas or HarmonyOS Sans
     Font::Family FontForText(const SChar* text, bool preferMono = false);
+    Renderer::FontSpec MonoTabularSpec(u16 size, u8 style = Renderer::FontStyle_None);
 
-    // Procedural Endfield Geometry & Motifs
-    void DrawChamferPlate(Rect32 rect, Color topColor, Color bottomColor, Color borderColor, f32 cutPx = 11.0f, bool topHighlight = false);
+    // Deterministic 220ms EP.15 scrambleRecombine (locks '/ - : . ' delimiters; instant under UI::IsAutomated or ReducedMotion)
+    bool FormatScrambleDecode(SChar* out, u32 cap, const SChar* target, u64 switchStartUs, u64 nowUs, bool* outAnimating = nullptr);
+
+    // Procedural Endfield × 1bpx Geometry & Hardware Motifs
+    void DrawChamferPlate(Rect32 rect, Color topColor, Color bottomColor, Color borderColor, f32 cutPx = 10.0f, bool topHighlight = false);
+    void DrawClosedChamferTag(Rect32 rect, f32 cutPx, u8 corner, Color fillCol, Color strokeCol);
     void DrawDiagonalHatch(Rect32 rect, Color stripeColor, f32 spacingPx = 4.5f);
     void DrawLCorner(Rect32 rect, Color color, i32 len = 8, bool allFour = false);
     void DrawTriStrip(Rect32 rect);
+    void DrawCalibration4Band(Rect32 r);
+    void DrawReseauCross(Point32 center, i32 armHalfLen = 5);
+    void DrawDiamondFiducial(f32 cx, f32 cy, f32 r, Color fill, Color stroke);
+    void DrawHatchedWireframeEmpty(Rect32 box, const SChar* chipText);
 
-    // Element background/foreground render callbacks with smooth SampleHotT / SampleActiveT micro-motion
+    // Element background/foreground render callbacks
     void RenderDarkChamferPanel(UI::Element* el);
     void RenderStatPlateBg(UI::Element* el);
     void RenderMineralCardBg(UI::Element* el);
     void RenderPrimaryYellowBtnBg(UI::Element* el);
+    void RenderNotchedPrimaryCtaBg(UI::Element* el);
+    void RenderHudFieldFrameBg(UI::Element* el);
     void RenderConfirmBandBg(UI::Element* el);
 
-    // Sleek toolbar, mode-switcher & watchlist callbacks for taste-skill visual restraint (<3% focal yellow)
     void RenderToolbarPillBg(UI::Element* el);
     void RenderActiveModeBtnBg(UI::Element* el);
     void RenderActiveOverlayBtnBg(UI::Element* el);
     void RenderWatchlistRowBg(UI::Element* el);
     void RenderWatchlistActiveRowBg(UI::Element* el);
+    void RenderAnodizedMineralRowBg(UI::Element* el);
 
-    // Endfield Section Header: "// BREADCRUMB" + hatch tail + Title + 56x3 Yellow Lead + Tick Ladder + #141517 Counter
+    // Reusable Modular Industrial v3 Structural Widgets
+    void BuildMicroBezel(const SChar* id, const SChar* codeTitle, const SChar* counterTag = nullptr, Color pipCol = Tokens::Yellow,
+                         bool showTickLadder = true);
+    void BuildSteppedUnitGroove(const SChar* id, const SChar* unitCode);
+    void BuildHatchedWireframeEmpty(const SChar* id, const SChar* chipText, u16 heightPx = 76);
     void BuildSectionHeader(const SChar* id, const SChar* breadcrumb, const SChar* title, const SChar* subtitle, const SChar* counterText);
-
-    // Endfield StatPlate Card (66px row-aligned, L-corner micro-motion, CJK-safe line boxes, 18px tabular value)
     void BuildStatPlate(const SChar* id, const SChar* label, const SChar* valueText, Color valueColor, const SChar* subText, Color subColor,
                         bool highlightCorner = false);
 } // namespace Endfield

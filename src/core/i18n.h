@@ -21,6 +21,7 @@ namespace Trade
         const SChar* BrandTitle(UiLang lang) noexcept;
         const SChar* ModeSimBtn(UiLang lang) noexcept;
         const SChar* ModeLiveBtn(UiLang lang) noexcept;
+        const SChar* OrderRailBtn(UiLang lang) noexcept;
         const SChar* SettingsBtn(UiLang lang) noexcept;
         const SChar* SettingsBackBtn(UiLang lang) noexcept;
 
@@ -64,6 +65,25 @@ namespace Trade
         const SChar* SubChartRsi(UiLang lang) noexcept;
         const SChar* SubChartKdj(UiLang lang) noexcept;
         const SChar* SubChartAtr(UiLang lang) noexcept;
+        const SChar* SubChartObv(UiLang lang) noexcept;
+        const SChar* SubChartCci(UiLang lang) noexcept;
+        const SChar* SubChartWr(UiLang lang) noexcept;
+        const SChar* SubChartCvd(UiLang lang) noexcept;
+        const SChar* SubChartRoc(UiLang lang) noexcept;
+        const SChar* SubIndicatorCode(u32 idx) noexcept;
+        const SChar* SubChartShortName(UiLang lang, u32 idx) noexcept;
+        const SChar* SubChartTitle(UiLang lang, u32 idx) noexcept;
+        inline const SChar* SubChartShortName(UiLang lang, SubIndicatorId id) noexcept
+        {
+            return SubChartShortName(lang, (u32)id);
+        }
+        inline const SChar* SubChartTitle(UiLang lang, SubIndicatorId id) noexcept
+        {
+            return SubChartTitle(lang, (u32)id);
+        }
+        const SChar* DockIndicatorBtn(UiLang lang) noexcept;
+        const SChar* DockAllIndicatorsBtn(UiLang lang) noexcept;
+        const SChar* MagneticSnapBtn(UiLang lang) noexcept;
         const SChar* ZoomOutBtn() noexcept;
         const SChar* ZoomInBtn() noexcept;
         const SChar* ZoomResetBtn(UiLang lang) noexcept;
@@ -193,6 +213,10 @@ namespace Trade
         const SChar* SettingsChartPosLinesDesc(UiLang lang) noexcept;
         const SChar* SettingsChartCrosshairChk(UiLang lang) noexcept;
         const SChar* SettingsChartCrosshairDesc(UiLang lang) noexcept;
+        const SChar* SettingsLightPaperWellChk(UiLang lang) noexcept;
+        const SChar* SettingsLightPaperWellDesc(UiLang lang) noexcept;
+        const SChar* SettingsMagneticSnapChk(UiLang lang) noexcept;
+        const SChar* SettingsMagneticSnapDesc(UiLang lang) noexcept;
         const SChar* SettingsChartModeLabel(UiLang lang) noexcept;
         const SChar* SettingsChartModeDesc(UiLang lang) noexcept;
         const SChar* SettingsCloseBtn(UiLang lang) noexcept;

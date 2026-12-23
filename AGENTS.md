@@ -23,7 +23,7 @@ Its local SDK path lives in `loopui.json`. Make application changes under `src/`
     - `/api/v5/account/positions`
     - `/api/v5/account/trade-fee?instType=SPOT`
     - `/api/v5/account/trade-fee?instType=SWAP`
-- All public market feeds (WebSocket `/ws/v5/public`, `/ws/v5/business`, REST `/api/v5/market/*`, `/api/v5/public/*`) are strictly read-only.
+- All public market feeds (WebSocket `/ws/v5/public` incl. `bbo-tbt`/`books`/`trades`/`tickers`, `/ws/v5/business`, REST `/api/v5/market/*`, `/api/v5/public/*`) are strictly read-only.
 
 ---
 
@@ -35,18 +35,18 @@ Follow LoopUI's strict downward layering (`app.cpp` -> `ui/` -> `services/` -> `
 src/
 ├── core/        # Pure POD types, math/formatters, i18n (.h + .cpp); zero UI/network/OS deps
 ├── engine/      # Pure paper-trading ledger, matching, risk, technicals, persistence; zero UI/network deps
-├── services/    # External I/O & platform backends (okx/, window_placement*); OS headers isolated to *_win32.cpp
-├── ui/          # Endfield theme (theme/), charts/orderbook (chart/, incl. chart_hud & chart_ruler_fills), UI panels (panels/)
+├── services/    # External I/O & platform backends (okx/, window_placement*, indicator_satellite*); OS headers isolated to *_win32.cpp
+├── ui/          # Modular Industrial v3 theme (theme/), charts/10 sub-indicators/orderbook (chart/), UI panels (panels/)
 └── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~220-350 lines)
 tests/
-├── app.test         # End-to-end LoopUI automation suite (boot, palette, chart, depth, blotter, settings, live RO)
-├── hardening.test   # Dual-theme (Ink/Paper) regression suite (ConfirmBand FocusScope, SWAP margin/ReduceOnly, indicators)
+├── app.test         # End-to-end LoopUI automation suite (Top-Chart/Bottom-3-Deck, 10 sub-indicators, detach/dock, blotter, settings)
+├── hardening.test   # Dual-theme (Obsidian/Mineral) regression suite (ConfirmBand FocusScope, SWAP margin/ReduceOnly, indicators)
 └── engine_tests.cpp # Headless C++20 deterministic unit tests (EndfieldEngineTests via CTest)
 ```
 
 ### Layering & Isolation Rules
 
-1. **OS Header Isolation**: Only `*_win32.cpp` files (under `services/`) may `#include <windows.h>` or `<winhttp.h>`. Keep `core/`, `engine/`, `ui/`, and `app.cpp` portable and free of Win32 macros.
+1. **OS Header Isolation**: Only `*_win32.cpp` files (under `services/`) may `#include <windows.h>`, `<winhttp.h>`, or `<dwmapi.h>`. Keep `core/`, `engine/`, `ui/`, and `app.cpp` portable and free of Win32 macros.
 2. **Header Hygiene**:
    - Public module contracts live in `<module>.h`; intra-module shared declarations live in `<module>_internal.h`; file-private helpers live in an anonymous `namespace {}`.
    - Keep headers lean (PODs, enums, function declarations). Never put multi-hundred-line string tables or business logic implementations in headers.
@@ -65,7 +65,7 @@ Aligned with LoopUI's Data-Oriented / Orthodox C++20 style (`loopui/docs/archite
 - **Arena Lifetime Contract**:
   - `UI::GetArena()` resets every frame (Debug builds trap stale reads via `SArena_GuardResets`). Use it only for per-frame text, paths, and transient scratch buffers.
   - `SArena_BeginScratch()` / `SArena_EndScratch()` for scoped temporary work.
-  - `permanentArena` (passed to `App::Initialize`) for app-lifetime state.
+  - `permanentArena` (passed to `App::Initialize`) for app-lifetime state; zero large arena-allocated PODs (`EngineState`, `AppState`) in-place via `memset` rather than `*ptr = {}` stack temporaries.
   - Zero raw `new` / `delete` / `malloc` / `free` in application code.
   - Validate core POD structs with `static_assert(__is_trivially_destructible(...))`.
 - **Formatting & Warnings**:
@@ -78,12 +78,13 @@ Aligned with LoopUI's Data-Oriented / Orthodox C++20 style (`loopui/docs/archite
 
 - **Instant Clean Exit (`<100 ms` steady-state)**:
   - Every background thread and subprocess tree must support immediate cancellation on `App::Shutdown()` (before LoopUI destroys the window).
-  - Windows CLI child trees (`cmd.exe` -> `node.exe`) must run inside a Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) terminated atomically on shutdown so blocking `ReadFile` / `Tasks::Cancel` calls unblock immediately.
+  - Windows CLI child trees (`cmd.exe` -> `node.exe`) and detached native OS indicator satellite processes (`--satellite-ind=<0..9>`) must run inside Win32 Job Objects (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) terminated atomically on shutdown so blocking `ReadFile` / `Tasks::Cancel` calls unblock immediately with zero orphan processes.
 - **Zero-Wasted-Frames & 0% Idle CPU**:
   - Do **not** call `UI::RequestNextFrame(...)` inside `EventQueue::Call` handlers or `App::Begin()` when those callbacks already woke the current frame (that queues a redundant back-to-back frame).
   - Smooth damped animations must have sensible pixel-scale convergence epsilons so rendering settles cleanly to 0% idle CPU.
 - **Endfield Theme & GPU Discipline**:
   - Keep `Radii = { 0, 0 }`, opaque `SurfaceControl`, `Elevation::Control = {}`, and `BorderHighlight = Color(0, 0, 0, 0)` so controls avoid unnecessary `LoopUIDrawFlagShadowCutout` passes and extra translucent border batches.
+  - Preserve LoopUI's default `PixelSnapping(true)` on UI elements/canvases so `1px` strokes, chamfer rings, and DirectWrite glyphs snap cleanly without subpixel AA shimmer, and use integer `1px` `FillRect` segments for axis-aligned dashed rules.
   - Maintain `Hover` and `Pressed` alpha `< 255` (LoopUI theme contract).
 
 ---

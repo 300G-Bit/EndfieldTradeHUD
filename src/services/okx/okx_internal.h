@@ -5,7 +5,7 @@
 namespace Trade::Bridge::Detail
 {
     inline constexpr u64 MinValidEpochMs = 1000000000000ull; // 2001-09-09 UTC (rejects relative uptime ms)
-    inline constexpr u32 MaxL2BookTableLevels = 128;
+    inline constexpr u32 MaxL2BookTableLevels = 256;
 
     struct WsPlatformState;
 
@@ -39,6 +39,11 @@ namespace Trade::Bridge::Detail
         bool OfflineFallbackActive;
         u64 LastTradeId[MaxInstruments];
         u64 LastTradeTsMs[MaxInstruments];
+        u64 LastPriceTsMs[MaxInstruments];
+        u64 LastWsTradeUs[MaxInstruments];
+        u64 LastMomUpdateUs[MaxInstruments];
+        f64 MomBuyVol[MaxInstruments];
+        f64 MomSellVol[MaxInstruments];
         u64 LastFastPollUs;
         u64 LastCandlePollUs;
         u32 LastPolledInst;
@@ -335,7 +340,8 @@ namespace Trade::Bridge::Detail
                              f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles);
     void ApplyRawBookToEngine(EngineState* eng, u32 instIdx, const f64* askPx, const f64* askRawSz, u32 askCount, const f64* bidPx,
                               const f64* bidRawSz, u32 bidCount, u64 updatedMs, bool updateLastFromMid);
-    void ApplyLiveTradeToEngine(EngineState* eng, u32 instIdx, f64 price, f64 rawSize, OrderSide side, u64 tsMs, u64 tradeId, bool fromWs);
+    void ApplyLiveTradeToEngine(EngineState* eng, u32 instIdx, f64 price, f64 rawSize, OrderSide side, u64 tsMs, u64 tradeId, bool fromWs,
+                                bool* outTouchedCandles = nullptr);
     void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid);
     void RestRequestCatalogRefresh(EngineState* eng);
     void RestRequestMarketRefresh(EngineState* eng, bool includeCandles);

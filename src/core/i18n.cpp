@@ -17,6 +17,10 @@ namespace Trade::I18n
     {
         return ActiveTable(lang).ModeLiveBtn;
     }
+    const SChar* OrderRailBtn(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).OrderRailBtn;
+    }
     const SChar* SettingsBtn(UiLang lang) noexcept
     {
         return ActiveTable(lang).SettingsBtn;
@@ -162,6 +166,55 @@ namespace Trade::I18n
     {
         (void)lang;
         return S("ATR");
+    }
+    const SChar* SubChartObv(UiLang lang) noexcept
+    {
+        return SubChartShortName(lang, (u32)SubIndicatorId::Obv);
+    }
+    const SChar* SubChartCci(UiLang lang) noexcept
+    {
+        return SubChartShortName(lang, (u32)SubIndicatorId::Cci);
+    }
+    const SChar* SubChartWr(UiLang lang) noexcept
+    {
+        return SubChartShortName(lang, (u32)SubIndicatorId::Wr);
+    }
+    const SChar* SubChartCvd(UiLang lang) noexcept
+    {
+        return SubChartShortName(lang, (u32)SubIndicatorId::Cvd);
+    }
+    const SChar* SubChartRoc(UiLang lang) noexcept
+    {
+        return SubChartShortName(lang, (u32)SubIndicatorId::Roc);
+    }
+    const SChar* SubIndicatorCode(u32 idx) noexcept
+    {
+        static constexpr const SChar* c_codes[MaxSubIndicators] = {
+            S("VOL"), S("MACD"), S("RSI"), S("KDJ"), S("ATR"), S("OBV"), S("CCI"), S("WR"), S("CVD"), S("ROC"),
+        };
+        return c_codes[idx < MaxSubIndicators ? idx : 0];
+    }
+    const SChar* SubChartShortName(UiLang lang, u32 idx) noexcept
+    {
+        const auto& tbl = ActiveTable(lang);
+        return tbl.SubChartShorts[idx < MaxSubIndicators ? idx : 0];
+    }
+    const SChar* SubChartTitle(UiLang lang, u32 idx) noexcept
+    {
+        const auto& tbl = ActiveTable(lang);
+        return tbl.SubChartTitles[idx < MaxSubIndicators ? idx : 0];
+    }
+    const SChar* DockIndicatorBtn(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).DockIndicatorBtn;
+    }
+    const SChar* DockAllIndicatorsBtn(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).DockAllIndicatorsBtn;
+    }
+    const SChar* MagneticSnapBtn(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).MagneticSnapBtn;
     }
     const SChar* ZoomOutBtn() noexcept
     {
@@ -546,6 +599,22 @@ namespace Trade::I18n
     const SChar* SettingsChartCrosshairDesc(UiLang lang) noexcept
     {
         return ActiveTable(lang).SettingsChartCrosshairDesc;
+    }
+    const SChar* SettingsLightPaperWellChk(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).SettingsLightPaperWellChk;
+    }
+    const SChar* SettingsLightPaperWellDesc(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).SettingsLightPaperWellDesc;
+    }
+    const SChar* SettingsMagneticSnapChk(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).SettingsMagneticSnapChk;
+    }
+    const SChar* SettingsMagneticSnapDesc(UiLang lang) noexcept
+    {
+        return ActiveTable(lang).SettingsMagneticSnapDesc;
     }
     const SChar* SettingsChartModeLabel(UiLang lang) noexcept
     {

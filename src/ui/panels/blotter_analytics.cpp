@@ -99,8 +99,7 @@ namespace Trade::Panels
             if (live.PositionCount == 0)
             {
                 const SChar* emptyTxt = Trade::Tr(lang, S("[ 当前无实盘合约持仓 ]"), S("[ NO LIVE POSITIONS ]"));
-                UI::Text(S("empty_live_pos"), FrameText(emptyTxt),
-                         UI::TextOptions{}.FontSize(11).FontFamily(Endfield::FontForText(emptyTxt, true)).FontColor(Endfield::SteelText()));
+                Endfield::BuildHatchedWireframeEmpty(S("empty_live_pos"), emptyTxt, 70);
             }
             i32 pendingFocusLiveInst = -1;
             for (u32 i = 0; i < live.PositionCount; i++)
@@ -142,11 +141,14 @@ namespace Trade::Panels
                     {
                         UI::Text(S("upl"), FrameText(upnlRoe),
                                  UI::TextOptions{}
+                                     .MinWidth(UI::SizePixels(136))
                                      .FontSize(11)
                                      .Bold()
                                      .TabularNums(true)
                                      .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(rp.UnrealizedPnl >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText()));
+                                     .FontColor(rp.UnrealizedPnl >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText())
+                                     .TextAlign(Renderer::TextAlign::MiddleRight)
+                                     .TextWrap(UI::TextWrap::NoWrap));
                         const i32 rpIdx = Trade::FindInstrumentIndex(&state->Engine, rp.InstId);
                         if (rpIdx >= 0 && SStr_Compare(rp.InstId, activeInst.InstId) != 0)
                         {
@@ -167,8 +169,7 @@ namespace Trade::Panels
         if (live.BalanceCount == 0)
         {
             const SChar* emptyTxt = Trade::Tr(lang, S("[ 当前无实盘账户资产余额 ]"), S("[ NO LIVE ASSET BALANCES ]"));
-            UI::Text(S("empty_live_assets"), FrameText(emptyTxt),
-                     UI::TextOptions{}.FontSize(11).FontFamily(Endfield::FontForText(emptyTxt, true)).FontColor(Endfield::SteelText()));
+            Endfield::BuildHatchedWireframeEmpty(S("empty_live_assets"), emptyTxt, 70);
             return;
         }
 
@@ -233,9 +234,7 @@ namespace Trade::Panels
 
         if (ledger.FillCount == 0)
         {
-            const SChar* emptyTxt = I18n::EmptyFills(lang);
-            UI::Text(S("empty_fills"), FrameText(emptyTxt),
-                     UI::TextOptions{}.FontSize(11).FontFamily(Endfield::FontForText(emptyTxt, true)).FontColor(Endfield::SteelText()));
+            Endfield::BuildHatchedWireframeEmpty(S("empty_fills"), I18n::EmptyFills(lang), 70);
         }
         for (i32 i = (i32)ledger.FillCount - 1; i >= 0; i--)
         {
@@ -363,12 +362,7 @@ namespace Trade::Panels
         {
             const SChar* emptyTxt =
                 Trade::Tr(lang, S("[ 暂无按标的汇总的已实现盈亏记录 ]"), S("[ NO PER-SYMBOL REALIZED PNL RECORDS YET ]"));
-            UI::Text(S("empty_analytics_sym"), FrameText(emptyTxt),
-                     UI::TextOptions{}
-                         .FontSize(11)
-                         .FontFamily(Endfield::FontForText(emptyTxt, true))
-                         .FontColor(Endfield::SteelText())
-                         .TextWrap(UI::TextWrap::Wrap));
+            Endfield::BuildHatchedWireframeEmpty(S("empty_analytics_sym"), emptyTxt, 62);
             return;
         }
 

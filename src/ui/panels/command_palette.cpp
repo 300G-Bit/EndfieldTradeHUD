@@ -58,8 +58,15 @@ namespace Trade::Panels
             ToggleExpandChart = 10,
             ToggleRuler = 11,
             ToggleFillMarkers = 12,
-            ToggleSettings = 13,
-            Count = 14
+            ToggleOrderRail = 13,
+            DockAllIndicators = 14,
+            ToggleSubObv = 15,
+            ToggleSubCci = 16,
+            ToggleSubWr = 17,
+            ToggleSubCvd = 18,
+            ToggleSubRoc = 19,
+            ToggleSettings = 20,
+            Count = 21
         };
 
         struct QuickActionDef
@@ -100,6 +107,20 @@ namespace Trade::Panels
              S("快捷键 R"), S("KEY R"), S("ruler measure distance range 测距 测距尺 测量")},
             {CmdActionId::ToggleFillMarkers, S("cmd_act_fills"), S("显示 / 隐藏图上历史成交标记"), S("Toggle Chart Trade Fill Markers"),
              S("成交点"), S("FILLS"), S("fills markers history execution 成交点 成交标记")},
+            {CmdActionId::ToggleOrderRail, S("cmd_act_order_rail"), S("显示 / 隐藏右侧下单栏"), S("Toggle Right Order Ticket Rail"),
+             S("侧栏"), S("RAIL"), S("order rail ticket sidebar 侧栏 下单 面板")},
+            {CmdActionId::DockAllIndicators, S("cmd_act_dock_all"), S("全部独立指标窗口归位主图"), S("Dock All Detached Indicator Windows"),
+             S("多窗口"), S("DOCK"), S("dock redock window indicator 归位 独立窗口 指标")},
+            {CmdActionId::ToggleSubObv, S("cmd_act_sub_obv"), S("切换副图指标 · OBV 能量潮"), S("Toggle Sub-Chart · OBV"), S("副图"),
+             S("SUB"), S("obv sub indicator 能量潮 副图")},
+            {CmdActionId::ToggleSubCci, S("cmd_act_sub_cci"), S("切换副图指标 · CCI 顺势指标"), S("Toggle Sub-Chart · CCI(20)"), S("副图"),
+             S("SUB"), S("cci sub indicator 顺势 副图")},
+            {CmdActionId::ToggleSubWr, S("cmd_act_sub_wr"), S("切换副图指标 · WR 威廉指标"), S("Toggle Sub-Chart · Williams %R(14)"),
+             S("副图"), S("SUB"), S("wr williams sub indicator 威廉 副图")},
+            {CmdActionId::ToggleSubCvd, S("cmd_act_sub_cvd"), S("切换副图指标 · CVD 累计成交差"), S("Toggle Sub-Chart · CVD"), S("副图"),
+             S("SUB"), S("cvd delta volume sub indicator 累计成交差 副图")},
+            {CmdActionId::ToggleSubRoc, S("cmd_act_sub_roc"), S("切换副图指标 · ROC 变动率"), S("Toggle Sub-Chart · ROC(12)"), S("副图"),
+             S("SUB"), S("roc rate of change sub indicator 变动率 副图")},
             {CmdActionId::ToggleSettings, S("cmd_act_settings"), S("打开 / 返回系统设置页面"), S("Open / Close System Settings"), S("设置"),
              S("CONFIG"), S("settings preferences config api key 设置 配置")},
         };
@@ -315,6 +336,35 @@ namespace Trade::Panels
                 state->Engine.Prefs.ShowFillMarkers = state->ChartView.ShowFillMarkers;
                 Trade::SaveEngineState(&state->Engine);
                 break;
+            case CmdActionId::ToggleOrderRail:
+                ExitSettingsViewIfOpen(state);
+                state->Engine.Prefs.ShowRightOrderRail = !state->Engine.Prefs.ShowRightOrderRail;
+                Trade::SaveEngineState(&state->Engine);
+                break;
+            case CmdActionId::DockAllIndicators:
+                ExitSettingsViewIfOpen(state);
+                DockAllSubIndicators(state);
+                break;
+            case CmdActionId::ToggleSubObv:
+                ExitSettingsViewIfOpen(state);
+                ToggleSubIndicatorPill(state, (u8)Trade::SubIndicatorId::Obv);
+                break;
+            case CmdActionId::ToggleSubCci:
+                ExitSettingsViewIfOpen(state);
+                ToggleSubIndicatorPill(state, (u8)Trade::SubIndicatorId::Cci);
+                break;
+            case CmdActionId::ToggleSubWr:
+                ExitSettingsViewIfOpen(state);
+                ToggleSubIndicatorPill(state, (u8)Trade::SubIndicatorId::Wr);
+                break;
+            case CmdActionId::ToggleSubCvd:
+                ExitSettingsViewIfOpen(state);
+                ToggleSubIndicatorPill(state, (u8)Trade::SubIndicatorId::Cvd);
+                break;
+            case CmdActionId::ToggleSubRoc:
+                ExitSettingsViewIfOpen(state);
+                ToggleSubIndicatorPill(state, (u8)Trade::SubIndicatorId::Roc);
+                break;
             case CmdActionId::ToggleSettings:
                 state->SettingsOpen = !state->SettingsOpen;
                 if (state->SettingsOpen)
@@ -505,7 +555,6 @@ namespace Trade::Panels
                                                                               .Hoverable()
                                                                               .Clickable()
                                                                               .FocusScope(true)
-                                                                              .PixelSnapping(false)
                                                                               .SuppressInteractionOverlays()
                                                                               .RenderBackground(Endfield::RenderDarkChamferPanel));
             state->CmdPaletteScopeId = boxEl.ID;

@@ -9,6 +9,7 @@ namespace Trade::I18nDetail
         const SChar* BrandTitle;
         const SChar* ModeSimBtn;
         const SChar* ModeLiveBtn;
+        const SChar* OrderRailBtn;
         const SChar* SettingsBtn;
         const SChar* SettingsBackBtn;
 
@@ -44,6 +45,11 @@ namespace Trade::I18nDetail
         const SChar* ChartOverlayBoll;
         const SChar* SubChartGroup;
         const SChar* SubChartVol;
+        const SChar* SubChartShorts[MaxSubIndicators];
+        const SChar* SubChartTitles[MaxSubIndicators];
+        const SChar* DockIndicatorBtn;
+        const SChar* DockAllIndicatorsBtn;
+        const SChar* MagneticSnapBtn;
         const SChar* ZoomResetBtn;
         const SChar* ChartExpandRestore;
         const SChar* ChartExpandMax;
@@ -159,6 +165,10 @@ namespace Trade::I18nDetail
         const SChar* SettingsChartPosLinesDesc;
         const SChar* SettingsChartCrosshairChk;
         const SChar* SettingsChartCrosshairDesc;
+        const SChar* SettingsLightPaperWellChk;
+        const SChar* SettingsLightPaperWellDesc;
+        const SChar* SettingsMagneticSnapChk;
+        const SChar* SettingsMagneticSnapDesc;
         const SChar* SettingsChartModeLabel;
         const SChar* SettingsChartModeDesc;
         const SChar* SettingsCloseBtn;

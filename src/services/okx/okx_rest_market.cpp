@@ -1,7 +1,9 @@
 #include "loopui/loopui.h"
 #include "services/okx/okx_internal.h"
 
+#include <cmath>
 #include <stdint.h>
+#include <string.h>
 
 namespace Trade::Bridge::Detail
 {
@@ -137,8 +139,8 @@ namespace Trade::Bridge::Detail
 
             const u64 ts = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
             const OrderBookSnapshot& curBook = eng->Books[instIdx];
-            if (SStr_CompareIgnoreCaseAscii(curBook.InstId, eng->Instruments[instIdx].InstId) == 0 &&
-                curBook.UpdatedMs >= MinValidEpochMs && ts >= MinValidEpochMs && ts < curBook.UpdatedMs)
+            if (SStr_CompareIgnoreCaseAscii(curBook.InstId, eng->Instruments[instIdx].InstId) == 0 && curBook.AskCount >= 5 &&
+                curBook.BidCount >= 5 && curBook.UpdatedMs >= MinValidEpochMs && ts >= MinValidEpochMs && ts < curBook.UpdatedMs)
             {
                 return;
             }
@@ -196,11 +198,12 @@ namespace Trade::Bridge::Detail
             const u64 oldestLiveTs = (hadLiveTrades && preCount > 0) ? eng->RecentTrades[instIdx][preCount - 1].TimestampMs : UINT64_MAX;
 
             u64 latestTs = 0;
+            bool touchedCandles = false;
             for (u32 k = 0; k < count; k++)
             {
                 if (items[k].TimestampMs >= MinValidEpochMs && items[k].TimestampMs > latestTs) latestTs = items[k].TimestampMs;
                 ApplyLiveTradeToEngine(eng, instIdx, items[k].Price, items[k].RawSize, items[k].Side, items[k].TimestampMs,
-                                       items[k].TradeId, false);
+                                       items[k].TradeId, false, &touchedCandles);
             }
 
             if (hadLiveTrades && oldestLiveTs < UINT64_MAX && eng->RecentTradeCounts[instIdx] < MaxRecentTrades)
@@ -219,6 +222,8 @@ namespace Trade::Bridge::Detail
             }
 
             NoteLiveMarketTimestampMs(eng, latestTs);
+            if (touchedCandles) RecomputeTechnicals(eng, instIdx);
+            StepMarketAndMatching(eng, EffectiveMarketNowSec(UI::GetFrameTimeUs()));
         }
 
         void OnFundingRateResponse(Http::Response* resp)
@@ -454,8 +459,14 @@ namespace Trade::Bridge::Detail
             SStr_Copy(ctx->TrackedInstId[instIdx], curId);
             ctx->HasLiveTicker[instIdx] = ctx->HasLiveMarkPrice[instIdx] = ctx->HasLiveIndexPrice[instIdx] = false;
             ctx->HasLiveCandles[instIdx] = ctx->HasLiveTrades[instIdx] = ctx->HasLiveSwapAux[instIdx] = false;
-            ctx->LastTradeId[instIdx] = ctx->LastTradeTsMs[instIdx] = 0;
+            ctx->LastTradeId[instIdx] = ctx->LastTradeTsMs[instIdx] = ctx->LastPriceTsMs[instIdx] = 0;
+            ctx->LastWsTradeUs[instIdx] = ctx->LastMomUpdateUs[instIdx] = 0;
+            ctx->MomBuyVol[instIdx] = ctx->MomSellVol[instIdx] = 0.0;
             eng->HasLiveCandles[instIdx] = eng->HasLiveBook[instIdx] = false;
+            eng->Instruments[instIdx].LastTickDir = 0;
+            eng->Instruments[instIdx].MomentumBps = 0.0f;
+            eng->Instruments[instIdx].TradeRateTps = 0.0f;
+            eng->Instruments[instIdx].AggrBuyRatio = 0.5f;
         }
         else if (!eng->HasLiveCandles[instIdx])
             ctx->HasLiveCandles[instIdx] = false;
@@ -472,10 +483,20 @@ namespace Trade::Bridge::Detail
             SyncMarketPollSlot(g_mkt, eng, (u32)idx);
             InstrumentSpec& s = eng->Instruments[idx];
             const bool isSwap = (s.Type == InstType::Swap);
-            if (last > 0.0)
+            const bool staleVsTrade = g_mkt && tickerTsMs > 0 && g_mkt->LastPriceTsMs[idx] > 0 && tickerTsMs < g_mkt->LastPriceTsMs[idx];
+            if (last > 0.0 && !staleVsTrade)
             {
+                const f64 dirEps = MaxF64(1e-12, s.TickSize * 0.25);
+                if (s.LastPrice > 0.0 && last > s.LastPrice + dirEps)
+                    s.LastTickDir = 1;
+                else if (s.LastPrice > 0.0 && last < s.LastPrice - dirEps)
+                    s.LastTickDir = -1;
                 s.LastPrice = last;
-                if (g_mkt) g_mkt->HasLiveTicker[idx] = true;
+                if (g_mkt)
+                {
+                    g_mkt->HasLiveTicker[idx] = true;
+                    if (tickerTsMs > g_mkt->LastPriceTsMs[idx]) g_mkt->LastPriceTsMs[idx] = tickerTsMs;
+                }
                 const bool hasWsSwapMark = isSwap && IsWebSocketConnected() && g_mkt && g_mkt->HasLiveMarkPrice[idx];
                 if (s.Type == InstType::Spot || s.MarkPrice <= 0.0 || (!fromWs && !hasWsSwapMark)) s.MarkPrice = last;
 
@@ -485,24 +506,44 @@ namespace Trade::Bridge::Detail
                 {
                     CandleBar& tip = eng->Candles[idx][cc - 1];
                     const u64 barDurMs = BarIntervalDurationMs(eng->SelectedBarIndex);
-                    const bool inActiveBarWindow =
-                        (tickerTsMs >= tip.TimestampMs && barDurMs > 0 && tickerTsMs < tip.TimestampMs + barDurMs);
-                    if (inActiveBarWindow)
+                    const u64 tickBarTs =
+                        (barDurMs > 0 && tickerTsMs >= MinValidEpochMs) ? ((tickerTsMs / barDurMs) * barDurMs) : tip.TimestampMs;
+                    if (tickBarTs == tip.TimestampMs)
                     {
                         tip.Close = last;
                         if (last > tip.High) tip.High = last;
-                        if (last < tip.Low) tip.Low = last;
+                        if (tip.Low <= 0.0 || last < tip.Low) tip.Low = last;
+                        if (outTouchedSelectedCandles) *outTouchedSelectedCandles = true;
+                    }
+                    else if (tickBarTs > tip.TimestampMs && (barDurMs == 0 || tickBarTs <= tip.TimestampMs + barDurMs * 8ull))
+                    {
+                        const f64 openPx = tip.Close > 0.0 ? tip.Close : last;
+                        const CandleBar newBar = {tickBarTs, openPx, MaxF64(openPx, last), MinF64(openPx, last), last, 0.0};
+                        if (cc < MaxCandles)
+                        {
+                            eng->Candles[idx][cc] = newBar;
+                            eng->CandleCounts[idx] = cc + 1;
+                        }
+                        else
+                        {
+                            memmove(&eng->Candles[idx][0], &eng->Candles[idx][1], (MaxCandles - 1) * sizeof(CandleBar));
+                            eng->Candles[idx][MaxCandles - 1] = newBar;
+                        }
                         if (outTouchedSelectedCandles) *outTouchedSelectedCandles = true;
                     }
                 }
+            }
+            else if (last > 0.0 && g_mkt)
+            {
+                g_mkt->HasLiveTicker[idx] = true;
             }
             if (open24 > 0.0)
             {
                 s.Open24h = open24;
                 if (s.LastPrice > 0.0) s.Change24hPct = ((s.LastPrice - open24) / open24) * 100.0;
             }
-            if (high24 > 0.0) s.High24h = high24;
-            if (low24 > 0.0) s.Low24h = low24;
+            if (high24 > 0.0) s.High24h = s.LastPrice > high24 ? s.LastPrice : high24;
+            if (low24 > 0.0) s.Low24h = (s.LastPrice > 0.0 && s.LastPrice < low24) ? s.LastPrice : low24;
 
             const f64 px = s.LastPrice > 0.0 ? s.LastPrice : last;
             const f64 ctVal = isSwap ? (s.ContractVal > 0.0 ? s.ContractVal : 1.0) : 1.0;
@@ -547,46 +588,17 @@ namespace Trade::Bridge::Detail
         }
     }
 
-    void ApplyRawBookToEngine(EngineState* eng, u32 instIdx, const f64* askPx, const f64* askRawSz, u32 askCount, const f64* bidPx,
-                              const f64* bidRawSz, u32 bidCount, u64 updatedMs, bool updateLastFromMid)
-    {
-        if (!eng || instIdx >= eng->InstrumentCount) return;
-        OrderBookSnapshot& book = eng->Books[instIdx];
-        const InstrumentSpec& spec = eng->Instruments[instIdx];
-        const f64 ctFactor = (spec.Type == InstType::Swap) ? (spec.ContractVal > 0.0 ? spec.ContractVal : 1.0) : 1.0;
-
-        book.AskCount = 0;
-        f64 cumAsk = 0.0;
-        for (u32 i = 0; i < askCount && book.AskCount < MaxBookLevels; i++)
-        {
-            if (askPx[i] <= 0.0 || askRawSz[i] <= 0.0) continue;
-            const f64 sz = askRawSz[i] * ctFactor;
-            cumAsk += sz;
-            book.Asks[book.AskCount++] = {askPx[i], sz, cumAsk};
-        }
-
-        book.BidCount = 0;
-        f64 cumBid = 0.0;
-        for (u32 i = 0; i < bidCount && book.BidCount < MaxBookLevels; i++)
-        {
-            if (bidPx[i] <= 0.0 || bidRawSz[i] <= 0.0) continue;
-            const f64 sz = bidRawSz[i] * ctFactor;
-            cumBid += sz;
-            book.Bids[book.BidCount++] = {bidPx[i], sz, cumBid};
-        }
-
-        if (book.AskCount > 0 || book.BidCount > 0) eng->HasLiveBook[instIdx] = true;
-        FinalizeOrderBookMetrics(eng, instIdx, updatedMs, updateLastFromMid);
-    }
-
-    void ApplyLiveTradeToEngine(EngineState* eng, u32 instIdx, f64 price, f64 rawSize, OrderSide side, u64 tsMs, u64 tradeId, bool fromWs)
+    void ApplyLiveTradeToEngine(EngineState* eng, u32 instIdx, f64 price, f64 rawSize, OrderSide side, u64 tsMs, u64 tradeId, bool fromWs,
+                                bool* outTouchedCandles)
     {
         if (!eng || instIdx >= eng->InstrumentCount || price <= 0.0 || rawSize <= 0.0) return;
 
+        bool hadLiveBefore = true;
         if (g_mkt)
         {
             SyncMarketPollSlot(g_mkt, eng, instIdx);
-            if (!g_mkt->HasLiveTrades[instIdx])
+            hadLiveBefore = g_mkt->HasLiveTrades[instIdx];
+            if (!hadLiveBefore)
             {
                 eng->RecentTradeCounts[instIdx] = 0;
                 g_mkt->HasLiveTrades[instIdx] = true;
@@ -604,29 +616,89 @@ namespace Trade::Bridge::Detail
             if (tsMs > g_mkt->LastTradeTsMs[instIdx]) g_mkt->LastTradeTsMs[instIdx] = tsMs;
         }
 
-        const InstrumentSpec& s = eng->Instruments[instIdx];
+        InstrumentSpec& s = eng->Instruments[instIdx];
         const f64 ctFactor = (s.Type == InstType::Swap) ? (s.ContractVal > 0.0 ? s.ContractVal : 1.0) : 1.0;
-        PushRecentMarketTrade(eng, instIdx, price, rawSize * ctFactor, side, tsMs);
-    }
+        const f64 baseSize = rawSize * ctFactor;
+        PushRecentMarketTrade(eng, instIdx, price, baseSize, side, tsMs);
 
-    void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid)
-    {
-        OrderBookSnapshot& book = eng->Books[instIdx];
-        SStr_Copy(book.InstId, eng->Instruments[instIdx].InstId);
-        if (updatedMs >= MinValidEpochMs && updatedMs > book.UpdatedMs) book.UpdatedMs = updatedMs;
-
-        if (book.AskCount > 0 && book.BidCount > 0)
+        if (fromWs || !g_mkt || tsMs >= g_mkt->LastPriceTsMs[instIdx])
         {
-            book.Spread = book.Asks[0].Price - book.Bids[0].Price;
-            const f64 mid = (book.Asks[0].Price + book.Bids[0].Price) * 0.5;
-            book.SpreadBps = mid > 0.0 ? (book.Spread / mid) * 10000.0 : 0.0;
-            const f64 totA = book.Asks[book.AskCount - 1].CumSize;
-            const f64 totB = book.Bids[book.BidCount - 1].CumSize;
-            book.ImbalancePct = (totA + totB) > 1e-9 ? ((totB - totA) / (totA + totB)) * 100.0 : 0.0;
-            if (updateLastFromMid || eng->Instruments[instIdx].LastPrice <= 0.0)
+            const u64 nowUs = UI::GetFrameTimeUs();
+            f64 decay = 1.0;
+            if (g_mkt)
             {
-                eng->Instruments[instIdx].LastPrice = mid;
-                if (eng->Instruments[instIdx].MarkPrice <= 0.0) eng->Instruments[instIdx].MarkPrice = mid;
+                if (g_mkt->LastMomUpdateUs[instIdx] > 0 && nowUs > g_mkt->LastMomUpdateUs[instIdx])
+                {
+                    const f64 dtSec = MinF64(10.0, (f64)(nowUs - g_mkt->LastMomUpdateUs[instIdx]) * 1e-6);
+                    decay = std::exp(-dtSec / 1.8);
+                }
+                g_mkt->LastMomUpdateUs[instIdx] = nowUs;
+                g_mkt->MomBuyVol[instIdx] = g_mkt->MomBuyVol[instIdx] * decay + (side == OrderSide::Buy ? baseSize : 0.0);
+                g_mkt->MomSellVol[instIdx] = g_mkt->MomSellVol[instIdx] * decay + (side == OrderSide::Sell ? baseSize : 0.0);
+                const f64 totVol = g_mkt->MomBuyVol[instIdx] + g_mkt->MomSellVol[instIdx];
+                s.AggrBuyRatio = totVol > 1e-12 ? (f32)(g_mkt->MomBuyVol[instIdx] / totVol) : 0.5f;
+            }
+
+            const f64 prevPx = s.LastPrice;
+            const f64 dirEps = MaxF64(1e-12, s.TickSize * 0.25);
+            if (prevPx > 0.0 && price > prevPx + dirEps)
+                s.LastTickDir = 1;
+            else if (prevPx > 0.0 && price < prevPx - dirEps)
+                s.LastTickDir = -1;
+            else if (s.LastTickDir == 0)
+                s.LastTickDir = (side == OrderSide::Buy) ? (i8)1 : (i8)-1;
+            if (fromWs || hadLiveBefore)
+            {
+                const f64 deltaBps = (prevPx > 0.0) ? ((price - prevPx) / prevPx) * 10000.0 : 0.0;
+                const f64 nextMom = (f64)s.MomentumBps * decay + deltaBps;
+                s.MomentumBps = (f32)(nextMom < -999.0 ? -999.0 : (nextMom > 999.0 ? 999.0 : nextMom));
+                const f64 nextTps = (f64)s.TradeRateTps * decay + (1.0 / 1.8);
+                s.TradeRateTps = (f32)(nextTps < 0.0 ? 0.0 : (nextTps > 999.0 ? 999.0 : nextTps));
+            }
+
+            s.LastPrice = price;
+            const bool hasWsSwapMark = (s.Type == InstType::Swap) && IsWebSocketConnected() && g_mkt && g_mkt->HasLiveMarkPrice[instIdx];
+            if (s.Type == InstType::Spot || s.MarkPrice <= 0.0 || !hasWsSwapMark) s.MarkPrice = price;
+            if (s.Open24h > 0.0) s.Change24hPct = ((price - s.Open24h) / s.Open24h) * 100.0;
+            if (price > s.High24h) s.High24h = price;
+            if (s.Low24h <= 0.0 || price < s.Low24h) s.Low24h = price;
+
+            if (g_mkt)
+            {
+                if (tsMs > g_mkt->LastPriceTsMs[instIdx]) g_mkt->LastPriceTsMs[instIdx] = tsMs;
+                if (fromWs) g_mkt->LastWsTradeUs[instIdx] = nowUs;
+            }
+
+            const u32 cc = eng->CandleCounts[instIdx];
+            if (eng->HasLiveCandles[instIdx] && cc > 0)
+            {
+                const u64 barDurMs = BarIntervalDurationMs(eng->SelectedBarIndex);
+                CandleBar* tip = &eng->Candles[instIdx][cc - 1];
+                const u64 tradeBarTs = (barDurMs > 0 && tsMs >= MinValidEpochMs) ? ((tsMs / barDurMs) * barDurMs) : tip->TimestampMs;
+                if (tradeBarTs == tip->TimestampMs)
+                {
+                    tip->Close = price;
+                    if (price > tip->High) tip->High = price;
+                    if (tip->Low <= 0.0 || price < tip->Low) tip->Low = price;
+                    tip->Volume += baseSize;
+                    if (outTouchedCandles) *outTouchedCandles = true;
+                }
+                else if (tradeBarTs > tip->TimestampMs && (barDurMs == 0 || tradeBarTs <= tip->TimestampMs + barDurMs * 8ull))
+                {
+                    const f64 openPx = tip->Close > 0.0 ? tip->Close : price;
+                    const CandleBar newBar = {tradeBarTs, openPx, MaxF64(openPx, price), MinF64(openPx, price), price, baseSize};
+                    if (cc < MaxCandles)
+                    {
+                        eng->Candles[instIdx][cc] = newBar;
+                        eng->CandleCounts[instIdx] = cc + 1;
+                    }
+                    else
+                    {
+                        memmove(&eng->Candles[instIdx][0], &eng->Candles[instIdx][1], (MaxCandles - 1) * sizeof(CandleBar));
+                        eng->Candles[instIdx][MaxCandles - 1] = newBar;
+                    }
+                    if (outTouchedCandles) *outTouchedCandles = true;
+                }
             }
         }
     }
@@ -665,7 +737,7 @@ namespace Trade::Bridge::Detail
         }
 
         SChar bookUrl[192];
-        SStr_Format(bookUrl, S("https://www.okx.com/api/v5/market/books?instId=%s&sz=12"), spec.InstId);
+        SStr_Format(bookUrl, S("https://www.okx.com/api/v5/market/books?instId=%s&sz=50"), spec.InstId);
         StartScopedInstGet(&g_mkt->BookReq, g_mkt->BookReqInstId, spec.InstId, bookUrl, OnOrderBookResponse);
 
         if (g_mkt->TradesReq != Http::InvalidRequestId && SStr_CompareIgnoreCaseAscii(g_mkt->TradesReqInstId, spec.InstId) != 0)
@@ -699,7 +771,7 @@ namespace Trade::Bridge::Detail
         SyncMarketPollSlot(g_mkt, eng, instIdx);
         const InstrumentSpec& spec = eng->Instruments[instIdx];
         SChar bookUrl[192];
-        SStr_Format(bookUrl, S("https://www.okx.com/api/v5/market/books?instId=%s&sz=12"), spec.InstId);
+        SStr_Format(bookUrl, S("https://www.okx.com/api/v5/market/books?instId=%s&sz=50"), spec.InstId);
         StartScopedInstGet(&g_mkt->BookReq, g_mkt->BookReqInstId, spec.InstId, bookUrl, OnOrderBookResponse);
     }
 
@@ -708,21 +780,5 @@ namespace Trade::Bridge::Detail
         return g_mkt && (g_mkt->TickerSwapReq != Http::InvalidRequestId || g_mkt->TickerSpotReq != Http::InvalidRequestId ||
                          g_mkt->BookReq != Http::InvalidRequestId || g_mkt->TradesReq != Http::InvalidRequestId ||
                          g_mkt->CandleReq != Http::InvalidRequestId);
-    }
-
-    void RestOnBarChanged(EngineState* eng)
-    {
-        if (g_hist) CancelHttpReqSlot(&g_hist->ReqId);
-        if (g_mkt && eng)
-        {
-            for (u32 i = 0; i < MaxInstruments; i++)
-            {
-                g_mkt->HasLiveCandles[i] = false;
-                eng->HasLiveCandles[i] = false;
-                eng->CandleResetRevision[i]++;
-                eng->CandleHistoryLoading[i] = false;
-                eng->CandleHistoryExhausted[i] = false;
-            }
-        }
     }
 } // namespace Trade::Bridge::Detail

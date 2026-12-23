@@ -20,14 +20,17 @@ namespace Trade::Charts::Internal
         const bool reduced = IsMotionReduced();
         bool needAnim = false;
 
-        const bool dark = Endfield::IsDark();
+        // Prototype v3 Oscilloscope Well (#0B0D0C recessed dark default, optional #E2E1E2 mineral drafting paper, zero CRT scanlines)
+        const bool darkWell = Endfield::IsChartWellDark();
         const Color bg = Endfield::ChartBg();
-        const Color gridCol = dark ? Color(0x222429) : Color(0xD8D8D2);
-        const Color axisTextCol = Endfield::SteelText();
+        const Color gridCol = darkWell ? Color(155, 164, 160, 29) : Color(72, 78, 76, 42);
+        const Color minorGridCol = darkWell ? Color(155, 164, 160, 14) : Color(72, 78, 76, 20);
+        const Color sepCol = darkWell ? Color(0x262B29) : Color(0xAEB4B2);
+        const Color axisTextCol = darkWell ? Color(0x8E9591) : Color(0x484D4A);
 
         Renderer::FillRect(box, bg);
-        Renderer::DrawRect(box, Endfield::RingColor(), 1);
-        Endfield::DrawLCorner(box, Endfield::AccentBorder(), 9, true);
+        Renderer::DrawRect(box, sepCol, 1);
+        Endfield::DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, Color(0x5A625E), 7, true);
 
         const u32 instIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
         rt.PlacedAxisPillCount = 0;
@@ -38,8 +41,8 @@ namespace Trade::Charts::Internal
 
         const InstrumentSpec& spec = eng->Instruments[instIdx];
         const u32 totalBars = eng->CandleCounts[instIdx];
-        const i32 axisRightW = 72;
-        const i32 topInfoH = 24;
+        const i32 axisRightW = 76;
+        const i32 topInfoH = 18;
         const i32 timeAxisH = 18;
         const Rect32 fullPlot = {box.Left + 8, box.Top + topInfoH, box.Right - axisRightW, box.Bottom - 6 - timeAxisH};
         const Rect32 timeGutter = {fullPlot.Left, fullPlot.Bottom, fullPlot.Right, fullPlot.Bottom + timeAxisH};
@@ -54,15 +57,15 @@ namespace Trade::Charts::Internal
             vs->ScaleInitialized = false;
             rt.Splitters.InstIdx = instIdx;
             rt.Splitters.Count = 0;
-            if (awaitingLiveCandles) DrawSyncingCandlesStatusPlate(box, fullPlot, gridCol, dark, vs->UseChinese);
+            if (awaitingLiveCandles) DrawSyncingCandlesStatusPlate(box, fullPlot, gridCol, darkWell, vs->UseChinese);
             return;
         }
 
         const CandleBar* bars = eng->Candles[instIdx];
 
-        // Partition fullPlot vertically into Main Price Plot + Active Sub-Chart Panes
+        // Partition fullPlot vertically into Main Price Plot + up to 10 Stacked Docked Sub-Chart Panes
         i32 priceH = fullPlotH;
-        SubPaneLayout subPanes[5] = {};
+        SubPaneLayout subPanes[MaxSubIndicators] = {};
         const u32 subCount = LayoutSubPanes(vs, fullPlot, &priceH, subPanes);
         rt.Splitters.InstIdx = instIdx;
         rt.Splitters.Count = subCount;
@@ -89,19 +92,13 @@ namespace Trade::Charts::Internal
             activeMask |= IndMask_Vwap;
         if (vs->ShowSar) activeMask |= IndMask_Sar;
         if (vs->ActiveMode == ChartMode::HeikinAshi || (modeCrossfade && vs->PrevMode == ChartMode::HeikinAshi)) activeMask |= IndMask_Ha;
-        if (!vs->ChartMaximized)
-        {
-            if (vs->SubVol) activeMask |= IndMask_Vol;
-            if (vs->SubMacd) activeMask |= IndMask_Macd;
-            if (vs->SubRsi) activeMask |= IndMask_Rsi;
-            if (vs->SubKdj) activeMask |= IndMask_Kdj;
-            if (vs->SubAtr) activeMask |= IndMask_Atr;
-        }
+        for (u32 s = 0; s < subCount; s++)
+            activeMask |= IndMaskForSubIndex((u32)subPanes[s].Kind);
+
         EnsureIndicatorsCached(&rt.IndCache, instIdx, eng->SelectedBarIndex, eng->CandleResetRevision[instIdx], activeMask, bars,
                                totalBars);
         const IndicatorBank& ind = rt.IndCache;
 
-        // Continuous fractional visible window [startF, endF] inside padded inner plot span
         const f32 barOriginX = PlotBarOriginX(fullPlot.Left);
         const f32 innerW = PlotInnerWidth(plotW);
         const f32 minVisF = MinZoomBarsForCount(totalBars);
@@ -118,19 +115,17 @@ namespace Trade::Charts::Internal
         const u32 drawStart = visStart > 0 ? (visStart - 1u) : 0u;
         const u32 drawEnd = visEnd < totalBars ? (visEnd + 1u) : totalBars;
 
-        // Exact intact discrete-bar index range [wholeStart, wholeEnd) where 100% of bar glyph fits inside plot borders
-        f32 modeGlyphHalfW = ClampF32(stepX * 0.33f, 0.8f, 7.5f);
-        if (vs->ActiveMode == ChartMode::HollowCandle)
-            modeGlyphHalfW += 0.65f;
-        else if (vs->ActiveMode == ChartMode::OhlcBar)
-            modeGlyphHalfW = ClampF32(stepX * 0.36f, 1.8f, 8.0f) + 0.75f;
+        const AdaptiveBarMetrics barMetrics = ComputeAdaptiveBarMetrics(stepX);
+        f32 modeGlyphHalfW = barMetrics.HalfWidth;
+        if (vs->ActiveMode == ChartMode::OhlcBar) modeGlyphHalfW = MaxF32(1.2f, barMetrics.HalfWidth);
 
         u32 wholeStart = totalBars;
         u32 wholeEnd = 0u;
         for (u32 i = drawStart; i < drawEnd; i++)
         {
-            const f32 cx = BarIndexToCenterX(barOriginX, startF, stepX, i, rt.HorizMoving);
-            if (IsBarGlyphIntact(cx, modeGlyphHalfW, fullPlot.Left, fullPlot.Right))
+            const f32 rawCx = barOriginX + (((f32)i + 0.5f) - startF) * stepX;
+            const BarHorizontalSpan span = ComputeBarHorizontalSpanFromCenter(rawCx, stepX, modeGlyphHalfW, rt.HorizMoving);
+            if (span.Left >= (f32)fullPlot.Left + 1.0f && span.Right <= (f32)fullPlot.Right - 1.0f)
             {
                 if (wholeStart == totalBars) wholeStart = i;
                 wholeEnd = i + 1u;
@@ -146,7 +141,6 @@ namespace Trade::Charts::Internal
         const u32 scaleStart = (!isCurveMode && wholeEnd > wholeStart) ? wholeStart : visStart;
         const u32 scaleEnd = (!isCurveMode && wholeEnd > wholeStart) ? wholeEnd : visEnd;
 
-        // Compute target vertical scale & visible VWAP baseline over complete visible bars
         f64 targetMinPx = bars[scaleStart].Low;
         f64 targetMaxPx = bars[scaleStart].High;
         f64 vwapPV = 0.0;
@@ -179,10 +173,9 @@ namespace Trade::Charts::Internal
             vwapV += bars[i].Volume;
         }
 
-        // Frame nearby active Draft & Position TP/SL lines smoothly without collapsing scale on distant outliers
         {
             const f64 rawSpan = MaxF(spec.TickSize * 10.0, targetMaxPx - targetMinPx);
-            const f64 guardMargin = MaxF(rawSpan * 0.65, targetMaxPx * 0.022);
+            const f64 guardMargin = rawSpan * 0.22;
             const f64 guardLo = targetMinPx - guardMargin;
             const f64 guardHi = targetMaxPx + guardMargin;
             auto includeWithBounds = [&](f64 px, f64 loBound, f64 hiBound)
@@ -195,12 +188,14 @@ namespace Trade::Charts::Internal
             };
             if (eng->Mode == TradingMode::Sim && vs->Draft.Active)
             {
-                const f64 draftMargin = MaxF(rawSpan * 3.0, targetMaxPx * 0.20);
+                const f64 draftMargin = rawSpan * 0.35;
                 const f64 draftLo = MaxF(spec.TickSize, targetMinPx - draftMargin);
                 const f64 draftHi = targetMaxPx + draftMargin;
-                const f64 draftEntryPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
                 const bool allowDraftTpSl = !(spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
-                includeWithBounds(draftEntryPx, draftLo, draftHi);
+                if (vs->Draft.Type == OrderType::Limit && vs->Draft.Price > 0.0)
+                {
+                    includeWithBounds(vs->Draft.Price, draftLo, draftHi);
+                }
                 if (allowDraftTpSl)
                 {
                     includeWithBounds(vs->Draft.TpPrice, draftLo, draftHi);
@@ -217,29 +212,87 @@ namespace Trade::Charts::Internal
                     includeWithBounds(p.AvgEntry, guardLo, guardHi);
                     includeWithBounds(p.TpPrice, guardLo, guardHi);
                     includeWithBounds(p.SlPrice, guardLo, guardHi);
+                    if (p.Type == InstType::Swap && p.EstLiqPrice > 0.0) includeWithBounds(p.EstLiqPrice, guardLo, guardHi);
                 }
             }
         }
 
         const f64 baselinePx = vwapV > 1e-9 ? (vwapPV / vwapV) : bars[scaleStart].Open;
-        const f64 padPx = MaxF(spec.TickSize * 4.0, (targetMaxPx - targetMinPx) * 0.13);
-        targetMinPx -= padPx;
-        targetMaxPx += padPx;
+        const f64 rawLo = targetMinPx;
+        const f64 rawHi = targetMaxPx;
+        const f64 padPx = MaxF(spec.TickSize * 2.0, (rawHi - rawLo) * 0.055);
+        const f64 paddedLo = rawLo - padPx;
+        const f64 paddedHi = rawHi + padPx;
+
+        u32 modeKey = (u32)vs->ActiveMode | ((activeMask & 0x3FFu) << 4) | (vs->ShowPositionLines ? (1u << 16) : 0u);
+        if (eng->Mode == TradingMode::Sim)
+        {
+            modeKey ^= (eng->SimLedger.PositionCount * 0x9E3779B1u);
+            if (vs->Draft.Active)
+            {
+                const bool hasDraftBounds =
+                    (vs->Draft.Type == OrderType::Limit && vs->Draft.Price > 0.0) || vs->Draft.TpPrice > 0.0 || vs->Draft.SlPrice > 0.0;
+                if (hasDraftBounds) modeKey ^= ((1u << 18) ^ (vs->Draft.Revision * 2654435761u));
+            }
+        }
+
+        const bool sameScaleWindow = vs->ScaleInitialized && !rt.HorizMoving && (scaleStart == vs->LatchedVisStart) &&
+                                     (scaleEnd == vs->LatchedVisEnd) && (modeKey == vs->LatchedModeKey) &&
+                                     (vs->LatchedMaxPx > vs->LatchedMinPx);
+        if (sameScaleWindow)
+        {
+            const f64 latchedSpan = vs->LatchedMaxPx - vs->LatchedMinPx;
+            const f64 edgeGuard = latchedSpan * 0.022;
+            const bool nearEdge = (rawLo < vs->LatchedMinPx + edgeGuard) || (rawHi > vs->LatchedMaxPx - edgeGuard);
+            const bool overExpanded = (rawHi - rawLo) < (latchedSpan * 0.89 * 0.78);
+            if (nearEdge || overExpanded)
+            {
+                vs->LatchedMinPx = paddedLo;
+                vs->LatchedMaxPx = paddedHi;
+            }
+        }
+        else
+        {
+            vs->LatchedMinPx = paddedLo;
+            vs->LatchedMaxPx = paddedHi;
+            vs->LatchedVisStart = scaleStart;
+            vs->LatchedVisEnd = scaleEnd;
+            vs->LatchedModeKey = modeKey;
+        }
+        targetMinPx = vs->LatchedMinPx;
+        targetMaxPx = vs->LatchedMaxPx;
         const f64 targetSpan = MaxF(1e-12, targetMaxPx - targetMinPx);
+
+        // Instantaneous live price tip + quarter-tick hysteresis directional tracking (+1 bull / -1 bear)
+        const f64 tickDirEps = MaxF(1e-12, spec.TickSize * 0.25);
+        if (vs->PrevObservedLastPx <= 0.0)
+        {
+            vs->LastTickDir = spec.LastTickDir != 0 ? spec.LastTickDir : ((spec.LastPrice >= bars[totalBars - 1].Open) ? 1 : -1);
+            vs->PrevObservedLastPx = spec.LastPrice;
+        }
+        else if (fabs(spec.LastPrice - vs->PrevObservedLastPx) > tickDirEps)
+        {
+            vs->LastTickDir = (spec.LastPrice > vs->PrevObservedLastPx) ? 1 : -1;
+            vs->PrevObservedLastPx = spec.LastPrice;
+        }
+        else if (spec.LastTickDir != 0)
+        {
+            vs->LastTickDir = spec.LastTickDir;
+        }
+        vs->AnimLastPx = spec.LastPrice;
 
         if (!vs->ScaleInitialized || reduced)
         {
             vs->AnimMinPx = targetMinPx;
             vs->AnimMaxPx = targetMaxPx;
-            vs->AnimLastPx = spec.LastPrice;
             vs->ScaleInitialized = true;
         }
         else
         {
-            const f64 scaleEps = MaxF(1e-13, targetSpan * 0.0012);
-            DampF64(vs->AnimMinPx, targetMinPx, 18.0, dt, scaleEps, reduced, needAnim);
-            DampF64(vs->AnimMaxPx, targetMaxPx, 18.0, dt, scaleEps, reduced, needAnim);
-            DampF64(vs->AnimLastPx, spec.LastPrice, 20.0, dt, scaleEps, reduced, needAnim);
+            // Razor-sharp 50.0f vertical scale damping with <= 0.1px settle epsilon
+            const f64 scaleEps = MaxF(1e-13, targetSpan / MaxF(2500.0, (f64)priceH * 10.0));
+            DampF64(vs->AnimMinPx, targetMinPx, 50.0, dt, scaleEps, reduced, needAnim);
+            DampF64(vs->AnimMaxPx, targetMaxPx, 50.0, dt, scaleEps, reduced, needAnim);
         }
 
         const f64 minPx = vs->AnimMinPx;
@@ -252,7 +305,7 @@ namespace Trade::Charts::Internal
             return (f32)pricePlot.Top + (f32)priceH * (1.0f - (f32)norm);
         };
 
-        // Pre-update subpixel crosshair, hover dot & floating card bounds
+        // Zero-Lag 0.0ms Hardware Crosshair & Cross-Window Satellite Hover Sync
         const Point32 mouse = UI::GetMousePosition();
         const bool insidePlot = vs->ShowCrosshair && rt.CanvasMouseOver && PointInRect32(mouse, fullPlot);
 
@@ -266,71 +319,54 @@ namespace Trade::Charts::Internal
             inspectIdx = (u32)ClampI32(rawBar, (i32)inspLo, (i32)inspHi);
 
             const f32 targetBarX = barOriginX + (((f32)inspectIdx + 0.5f) - startF) * stepX;
-            const f32 targetCrossY = (f32)mouse.Y;
             const f64 dotPrice = vs->ActiveMode == ChartMode::HeikinAshi ? ind.HaClose[inspectIdx] : bars[inspectIdx].Close;
             const f32 targetDotY = ClampF32(priceToY(dotPrice), (f32)pricePlot.Top + 2.0f, (f32)pricePlot.Bottom - 2.0f);
 
-            if (!vs->HoverInitialized || vs->CrosshairAlpha <= 0.01f || reduced)
-            {
-                vs->AnimCrossX = targetBarX;
-                vs->AnimCrossY = targetCrossY;
-                vs->AnimDotX = targetBarX;
-                vs->AnimDotY = targetDotY;
-                vs->HoverInitialized = true;
-            }
-            else
-            {
-                DampF32(vs->AnimCrossX, targetBarX, 30.0f, dt, 0.12f, reduced, needAnim);
-                DampF32(vs->AnimCrossY, targetCrossY, 42.0f, dt, 0.12f, reduced, needAnim);
-                DampF32(vs->AnimDotX, targetBarX, 30.0f, dt, 0.12f, reduced, needAnim);
-                DampF32(vs->AnimDotY, targetDotY, 28.0f, dt, 0.12f, reduced, needAnim);
-            }
+            vs->AnimCrossX = targetBarX;
+            vs->AnimCrossY = (f32)mouse.Y;
+            vs->AnimDotX = targetBarX;
+            vs->AnimDotY = targetDotY;
+            vs->CrosshairAlpha = 1.0f;
+            vs->HoverInitialized = true;
         }
+        else if (vs->ShowCrosshair && vs->RemoteHoverActive)
+        {
+            inspectIdx = (u32)ClampI32((i32)vs->RemoteHoverInspectIdx, (i32)inspLo, (i32)inspHi);
+            const f32 remoteBarX = barOriginX + (((f32)inspectIdx + 0.5f) - startF) * stepX;
+            const f64 dotPrice = vs->ActiveMode == ChartMode::HeikinAshi ? ind.HaClose[inspectIdx] : bars[inspectIdx].Close;
+            const f32 targetDotY = ClampF32(priceToY(dotPrice), (f32)pricePlot.Top + 2.0f, (f32)pricePlot.Bottom - 2.0f);
 
-        const f32 targetAlpha = insidePlot ? 1.0f : 0.0f;
-        if (reduced)
-        {
-            vs->CrosshairAlpha = targetAlpha;
-        }
-        else if (fabsf(targetAlpha - vs->CrosshairAlpha) > 0.004f)
-        {
-            const f32 step = dt * 8.0f;
-            if (targetAlpha > vs->CrosshairAlpha)
-                vs->CrosshairAlpha = MinF32(1.0f, vs->CrosshairAlpha + step);
-            else
-                vs->CrosshairAlpha = MaxF32(0.0f, vs->CrosshairAlpha - step);
-            if (fabsf(targetAlpha - vs->CrosshairAlpha) <= 0.004f)
-                vs->CrosshairAlpha = targetAlpha;
-            else
-                needAnim = true;
+            vs->AnimCrossX = remoteBarX;
+            vs->AnimCrossY = -1000.0f;
+            vs->AnimDotX = remoteBarX;
+            vs->AnimDotY = targetDotY;
+            vs->CrosshairAlpha = 1.0f;
+            vs->HoverInitialized = true;
         }
         else
         {
-            vs->CrosshairAlpha = targetAlpha;
+            vs->CrosshairAlpha = 0.0f;
         }
 
         const bool hoverVisible = (vs->CrosshairAlpha > 0.01f && vs->HoverInitialized);
-        if (hoverVisible && !insidePlot)
-        {
-            const f32 relFrac = ClampF32((vs->AnimCrossX - barOriginX) / innerW, 0.0f, 0.9999f);
-            const i32 rawBar = (i32)floorf(startF + relFrac * visF);
-            inspectIdx = (u32)ClampI32(rawBar, (i32)inspLo, (i32)inspHi);
-        }
-
         const bool hasHoverPriceBadge = hoverVisible && vs->AnimCrossY >= (f32)pricePlot.Top && vs->AnimCrossY <= (f32)pricePlot.Bottom;
         const i32 hoverBadgeY = hasHoverPriceBadge ? (i32)roundf(vs->AnimCrossY) : -10000;
 
         const bool hasOverlayStrip = (vs->ShowEma || vs->ShowMa || vs->ShowBollinger || vs->ShowVwap || vs->ShowSar);
         const bool historyLoading = eng->CandleHistoryLoading[instIdx];
-        const i32 topLeftReservedH = (hasOverlayStrip ? 16 : 0) + (historyLoading ? 18 : 0);
+        const i32 topLeftReservedH = 0;
 
-        const bool hasHoverCard = hoverVisible && (plotW >= 250 && priceH >= 112);
+        const bool hasHoverCard = insidePlot && (plotW >= 250 && priceH >= 112);
         Rect32 hoverCardRect = {};
         if (hasHoverCard)
         {
             const i32 cardW = MinI32(238, plotW - 16);
             const i32 cardH = MinI32(92, priceH - 12);
-            const bool placeLeft = (vs->AnimCrossX > (f32)pricePlot.Left + (f32)plotW * 0.52f);
+            if (vs->AnimCrossX > (f32)pricePlot.Left + (f32)plotW * 0.58f)
+                rt.HoverCardLeft = true;
+            else if (vs->AnimCrossX < (f32)pricePlot.Left + (f32)plotW * 0.42f)
+                rt.HoverCardLeft = false;
+            const bool placeLeft = rt.HoverCardLeft;
             const i32 cardX = placeLeft ? (pricePlot.Left + 8) : (pricePlot.Right - cardW - 8);
             const i32 minTop = placeLeft ? (pricePlot.Top + 6 + topLeftReservedH) : (pricePlot.Top + 8);
             const i32 cardY = ClampI32(minTop, pricePlot.Top + 4, MaxI32(pricePlot.Top + 4, pricePlot.Bottom - cardH - 4));
@@ -357,6 +393,7 @@ namespace Trade::Charts::Internal
             .Bars = bars,
             .Ind = &ind,
             .InstIdx = instIdx,
+            .BarIntervalIdx = eng->SelectedBarIndex,
             .TotalBars = totalBars,
             .Box = box,
             .FullPlot = fullPlot,
@@ -382,10 +419,12 @@ namespace Trade::Charts::Internal
             .BaselinePx = baselinePx,
             .BgCol = bg,
             .GridCol = gridCol,
+            .MinorGridCol = minorGridCol,
+            .SepCol = sepCol,
             .AxisTextCol = axisTextCol,
-            .BullCol = dark ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight,
-            .BearCol = dark ? Endfield::Tokens::Red : Endfield::Tokens::RedInkLight,
-            .Dark = dark,
+            .BullCol = darkWell ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight,
+            .BearCol = darkWell ? Endfield::Tokens::Red : Endfield::Tokens::RedInkLight,
+            .Dark = darkWell,
             .SubpixelHoriz = rt.HorizMoving,
             .HoverVisible = hoverVisible,
             .HasHoverPriceBadge = hasHoverPriceBadge,
@@ -405,33 +444,27 @@ namespace Trade::Charts::Internal
         DrawBarLockedTimeGridAndAxis(frame);
         DrawChartGridAndAxis(frame);
 
-        // =====================================================================
-        // MAIN PRICE PLOT
-        // =====================================================================
         Renderer::PushClipRect(pricePlot);
-
-        const u32 dCount = drawEnd > drawStart ? (drawEnd - drawStart) : 0u;
-        f32* dxs = dCount > 0 ? SArena_PushArray<f32>(scratch.Arena(), dCount) : nullptr;
-        for (u32 k = 0; k < dCount; k++)
         {
-            const u32 idx = drawStart + k;
-            dxs[k] = barOriginX + (((f32)idx + 0.5f) - startF) * stepX;
+            const u32 dCount = drawEnd > drawStart ? (drawEnd - drawStart) : 0u;
+            f32* dxs = dCount > 0 ? SArena_PushArray<f32>(scratch.Arena(), dCount) : nullptr;
+            for (u32 k = 0; k < dCount; k++)
+            {
+                const u32 idx = drawStart + k;
+                dxs[k] = barOriginX + (((f32)idx + 0.5f) - startF) * stepX;
+            }
+
+            DrawBollingerOverlay(frame, dxs, dCount);
+            DrawPriceSeriesWithCrossfade(frame);
+            DrawMainIndicatorOverlays(frame, dxs, dCount);
+            DrawHistoricalFillMarkers(frame);
+            DrawVisibleHighLowCallouts(frame);
+            DrawPositionAndOrderLines(frame);
+            DrawTacticalPriceRuler(frame);
+            DrawOverlayReadoutStrip(frame);
         }
-
-        DrawBollingerOverlay(frame, dxs, dCount);
-        DrawPriceSeriesWithCrossfade(frame);
-        DrawMainIndicatorOverlays(frame, dxs, dCount);
-        DrawHistoricalFillMarkers(frame);
-        DrawVisibleHighLowCallouts(frame);
-        DrawPositionAndOrderLines(frame);
-        DrawTacticalPriceRuler(frame);
-        DrawOverlayReadoutStrip(frame);
-
         Renderer::PopClipRect();
 
-        // =====================================================================
-        // SYNCHRONIZED MULTI-PANE SUB-CHARTS (VOL / MACD / RSI / KDJ / ATR)
-        // =====================================================================
         for (u32 s = 0; s < subCount; s++)
         {
             const bool hoverInSub =
@@ -444,6 +477,30 @@ namespace Trade::Charts::Internal
         DrawCrosshairAndHoverCard(frame);
         DrawCrosshairTimePill(frame);
         DrawTopTelemetryStrip(frame);
+
+        // Floating Drag-Out Indicator Window Preview Badge when sub-pane header is dragged > 20px
+        if (rt.DetachDrag.Active && rt.DetachDrag.ThresholdMet)
+        {
+            const SChar* indCode = I18n::SubIndicatorCode(rt.DetachDrag.IndIdx);
+            SChar undockLbl[96];
+            if (vs->UseChinese)
+                SStr_Format(undockLbl, S(" ↗ 松开弹出独立指标窗口 // UNDOCK %s "), indCode);
+            else
+                SStr_Format(undockLbl, S(" ↗ RELEASE TO UNDOCK %s WINDOW "), indCode);
+
+            const Font::Family uFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+            const Renderer::FontSpec uSpec = TabularFont(uFont, 10, Renderer::FontStyle_Bold);
+            const SString sUndock = FrameText(undockLbl);
+            const i32 bw = (i32)Renderer::MeasureString(sUndock, uSpec).Width + 16;
+            const i32 bh = 22;
+            const i32 bx = ClampI32(rt.DetachDrag.CurrentPos.X - bw / 2, box.Left + 6, MaxI32(box.Left + 6, box.Right - bw - 6));
+            const i32 by = ClampI32(rt.DetachDrag.CurrentPos.Y - 26, box.Top + 6, MaxI32(box.Top + 6, box.Bottom - bh - 6));
+            const Rect32 bRect = {bx, by, bx + bw, by + bh};
+            Endfield::DrawClosedChamferTag(bRect, 5.0f, 0, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Yellow);
+            Renderer::FillRect({bRect.Left, bRect.Top, bRect.Left + 3, bRect.Bottom}, Endfield::Tokens::Yellow);
+            Renderer::DrawString(sUndock, {bRect.Left + 4, bRect.Top, bRect.Right - 4, bRect.Bottom}, Endfield::Tokens::Yellow, uSpec,
+                                 Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
+        }
 
         if (needAnim) UI::RequestNextFrame(UI::FrameReason::Animation);
     }

@@ -44,9 +44,7 @@ namespace Trade::Panels
     {
         f64 minRepresentable = 1.0;
         for (u8 d = 0; d < decimals && d < 6; d++)
-        {
             minRepresentable *= 0.1;
-        }
         if (!std::isfinite(rawStep) || rawStep <= 0.0) return minRepresentable;
         return rawStep < minRepresentable ? minRepresentable : rawStep;
     }
@@ -78,20 +76,11 @@ namespace Trade::Panels
         constexpr f64 c_base[5] = {1.0, 3.0, 5.0, 10.0, 20.0};
         u32 count = 0;
         for (u32 i = 0; i < 5; i++)
-        {
-            if (c_base[i] <= maxLev + 1e-6)
-            {
-                outLevs[count++] = c_base[i];
-            }
-        }
+            if (c_base[i] <= maxLev + 1e-6) outLevs[count++] = c_base[i];
         if (count == 5 && maxLev > 20.0 + 0.5)
-        {
             outLevs[4] = maxLev;
-        }
         else if (count > 0 && count < 5 && fabs(outLevs[count - 1] - maxLev) > 0.5)
-        {
             outLevs[count++] = maxLev;
-        }
         return count;
     }
 
@@ -301,10 +290,7 @@ namespace Trade::Panels
         {
             const bool kwHit = ContainsSubstringIgnoreCase(query, c_aliases[i].Keyword) ||
                                (allowAliasPrefix && ContainsSubstringIgnoreCase(c_aliases[i].Keyword, query));
-            if (kwHit && ContainsSubstringIgnoreCase(baseCcy, c_aliases[i].Ticker))
-            {
-                return 2;
-            }
+            if (kwHit && ContainsSubstringIgnoreCase(baseCcy, c_aliases[i].Ticker)) return 2;
         }
 
         if (category == Trade::InstCategory::UsStock && IsUsStockCategoryShortcut(query)) return 3;
@@ -383,9 +369,7 @@ namespace Trade::Panels
                 itemInWatch[cIdx] = (existingIdx >= 0 && state->Engine.Instruments[(u32)existingIdx].InWatchlist);
             }
             else
-            {
                 itemInWatch[cIdx] = false;
-            }
         }
 
         state->CachedCatalogStockCount = stockCount;
@@ -397,20 +381,14 @@ namespace Trade::Panels
             {
                 const bool wantInWatch = (pass == 1);
                 for (u32 cIdx = 0; cIdx < catCount; cIdx++)
-                {
                     if (itemRanks[cIdx] == (i8)tier && itemInWatch[cIdx] == wantInWatch)
-                    {
                         state->FilteredCatalogIndices[outCount++] = (u16)cIdx;
-                    }
-                }
             }
         }
         state->FilteredCatalogCount = outCount;
 
         if (queryOrFilterChanged && state->CatalogListView && UI::ListView::ScrollPixels(state->CatalogListView) > 0.5f && outCount > 0)
-        {
             UI::ListView::RevealKey(state->CatalogListView, 1);
-        }
     }
 
     void HandleGlobalChartShortcuts(AppState* state)
@@ -585,13 +563,19 @@ namespace Trade::Panels
     void SelectInstrumentByIndex(AppState* state, u32 instIdx)
     {
         if (!state || instIdx >= state->Engine.InstrumentCount) return;
+        const bool changed = (state->Engine.SelectedInstrument != instIdx);
         const Trade::InstrumentSpec& spec = state->Engine.Instruments[instIdx];
-        if (!IsSymbolVisibleInWatchFilter(state->WatchFilter, spec))
-        {
-            state->WatchFilter = 0;
-        }
+        if (!IsSymbolVisibleInWatchFilter(state->WatchFilter, spec)) state->WatchFilter = 0;
         state->Engine.SelectedInstrument = instIdx;
         state->ChartView.PanBars = 0;
+        state->ChartView.PanBarsF = 0.0f;
+        state->ChartView.TargetPanBarsF = 0.0f;
+        state->ChartView.PanVelocityF = 0.0f;
+        if (changed && !UI::IsAutomated() && !UI::GetEnvironment().ReducedMotion && !UI::Settings::IsMotionReduced())
+        {
+            state->ScrambleInstIdx = instIdx;
+            state->ScrambleStartUs = UI::GetFrameTimeUs();
+        }
         state->ChartPostOnly = false;
         state->ChartDraftWasActive = false;
         ResetChartOrderFields(state);
@@ -673,9 +657,7 @@ namespace Trade::Panels
                     const Trade::PaperOrder& o = ledger.OpenOrders[i];
                     if (o.Status == Trade::OrderStatus::Open && o.Type == Trade::InstType::Spot && o.Side == Trade::OrderSide::Sell &&
                         SStr_Compare(o.InstId, spec.InstId) == 0)
-                    {
                         openLocked += o.Quantity;
-                    }
                 }
             }
             const f64 avail = (held > openLocked) ? (held - openLocked) : 0.0;
@@ -694,9 +676,7 @@ namespace Trade::Panels
             {
                 const Trade::PaperPosition& p = ledger.Positions[i];
                 if (p.Type == Trade::InstType::Swap && p.Side == reqExistingSide && SStr_Compare(p.InstId, spec.InstId) == 0)
-                {
                     posQty += p.Quantity;
-                }
             }
             f64 reservedRo = 0.0;
             if (ordType == Trade::OrderType::Limit)
@@ -706,9 +686,7 @@ namespace Trade::Panels
                     const Trade::PaperOrder& o = ledger.OpenOrders[i];
                     if (o.Status == Trade::OrderStatus::Open && o.Type == Trade::InstType::Swap && o.ReduceOnly && o.Side == side &&
                         SStr_Compare(o.InstId, spec.InstId) == 0)
-                    {
                         reservedRo += o.Quantity;
-                    }
                 }
             }
             const f64 avail = (posQty > reservedRo) ? (posQty - reservedRo) : 0.0;
@@ -746,7 +724,7 @@ namespace Trade::Panels
         ResetNumberFieldState(state->QtyField);
     }
 
-    // Tactile Endfield chamfered pill button (Signal Yellow bottom bar for mode/tab, Cyan for overlay)
+    // Tactile Endfield chamfered pill button (Anodized Mineral Plate for active mode/tab, Cyan for active overlay)
     bool BuildToolbarPill(const SChar* id, const SChar* label, bool active, bool overlayAccent, u16 heightPx, u16 padX, u8 fontSize)
     {
         UI::ElementRenderFn bgFn = Endfield::RenderToolbarPillBg;
@@ -754,7 +732,7 @@ namespace Trade::Panels
         if (active)
         {
             bgFn = overlayAccent ? Endfield::RenderActiveOverlayBtnBg : Endfield::RenderActiveModeBtnBg;
-            textCol = overlayAccent ? Endfield::CyanText() : Endfield::TitleText();
+            textCol = overlayAccent ? Endfield::CyanText() : Endfield::ActivePlateText();
         }
 
         UI::Button::Begin(id, UI::Button::Options{}
@@ -766,7 +744,6 @@ namespace Trade::Panels
                                   .JustifyContent(UI::JustifyContent::Center)
                                   .AlignItems(UI::AlignItems::Center)
                                   .KeyboardFocusable(false)
-                                  .PixelSnapping(false)
                                   .SuppressInteractionOverlays()
                                   .RenderBackground(bgFn));
         {
@@ -776,10 +753,7 @@ namespace Trade::Panels
             UI::Text(S("lbl"), Trade::FrameText(label), txtOpts);
         }
         const UI::ElementResult res = UI::Button::End();
-        if (res.MousePressed(::Input::PointerButton::Left) || res.Activated())
-        {
-            UI::ClearKeyboardFocus();
-        }
+        if (res.MousePressed(::Input::PointerButton::Left) || res.Activated()) UI::ClearKeyboardFocus();
         return res.Activated();
     }
 } // namespace Trade::Panels

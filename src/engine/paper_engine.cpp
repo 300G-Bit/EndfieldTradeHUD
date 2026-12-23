@@ -269,6 +269,7 @@ namespace Trade
             s.VolUsd24h = 48000000.0;
         }
 
+        s.AggrBuyRatio = 0.5f;
         s.InWatchlist = true;
         s.IsFavorite = false;
         EngineDetail::PopulateSeedTelemetry(eng, s, s.Type == InstType::Swap ? 0.00010 : 0.0);
@@ -539,7 +540,17 @@ namespace Trade
         eng->Prefs.ShowSubRsi = false;
         eng->Prefs.ShowSubKdj = false;
         eng->Prefs.ShowSubAtr = false;
-        eng->Prefs.PrimaryChartMode = 0;
+        eng->Prefs.LightChartPaperWell = false;
+        eng->Prefs.MagneticWindowSnap = true;
+        eng->Prefs.PrimaryChartMode = 1; // HollowCandle (#8CE03C wireframe bullish candles per Modular Industrial v3)
+        eng->Prefs.SubIndicatorActiveMask = DefaultSubIndicatorMask;
+        eng->Prefs.DetachedIndicatorMask = 0u;
+        eng->Prefs.SyncLegacySubBoolsFromMask();
+        for (u32 i = 0; i < MaxSubIndicators; i++)
+        {
+            eng->Prefs.SubPaneWeights[i] = 1.0f;
+        }
+        eng->Prefs.ChartDeckRatio = 0.60f;
         eng->Prefs.SimInitialUsdt = 100000.0;
         eng->Prefs.AuthMode = OkxAuthMode::ApiKey;
         eng->Prefs.Site = OkxSite::Global;
@@ -670,6 +681,7 @@ namespace Trade
             s.LastPrice = c_catalogPresets[i].Price;
             s.Change24hPct = c_catalogPresets[i].ChgPct;
             s.VolUsd24h = c_catalogPresets[i].VolM * 1000000.0;
+            s.AggrBuyRatio = 0.5f;
             s.InWatchlist = true;
             s.IsFavorite = (i < 5);
             EngineDetail::PopulateSeedTelemetry(eng, s, c_catalogPresets[i].Funding);
