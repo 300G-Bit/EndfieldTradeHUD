@@ -429,6 +429,19 @@ namespace Trade::Panels
             }
             SettingsDetail::EndSettingRowCard();
 
+            SettingsDetail::BeginSettingRowCard(S("card_popout_btns"), Icons::Id::OpenInNewWindow, I18n::SettingsShowPopoutBtnsChk(lang),
+                                                I18n::SettingsShowPopoutBtnsDesc(lang));
+            {
+                if (UI::Toggle::Build(S("chk_show_popout_buttons"), state->Engine.Prefs.ShowPopoutButtons,
+                                      UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
+                        .Toggled)
+                {
+                    state->Engine.Prefs.ShowPopoutButtons = !state->Engine.Prefs.ShowPopoutButtons;
+                    Trade::SaveEngineState(&state->Engine);
+                }
+            }
+            SettingsDetail::EndSettingRowCard();
+
             SettingsDetail::BeginSettingBlockCard(S("card_chart_mode"), Icons::Id::Edit, I18n::SettingsChartModeLabel(lang),
                                                   I18n::SettingsChartModeDesc(lang));
             {

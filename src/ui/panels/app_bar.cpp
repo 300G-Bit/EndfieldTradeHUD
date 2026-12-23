@@ -1,5 +1,6 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
+#include "services/okx/okx_bridge.h"
 #include "services/window_placement.h"
 #include "ui/theme/endfield_theme.h"
 #include <cmath>
@@ -174,10 +175,7 @@ namespace Trade::Panels
 
     void DockAllSubIndicators(AppState* state)
     {
-        if (!state) return;
-        Trade::Satellite::DockAllIndicators(&state->Engine);
-        SyncChartSubIndicatorsFromPrefs(state);
-        Trade::SaveEngineState(&state->Engine);
+        DockAllDetachedWindows(state);
     }
 
     namespace
@@ -275,14 +273,15 @@ namespace Trade::Panels
         const bool masterHoverActive = ComputeMasterHoverBar(state->Engine, state->ChartView, &masterHoverIdx);
         const u32 preActiveMask = state->Engine.Prefs.SubIndicatorActiveMask;
         const u32 preDetachedMask = state->Engine.Prefs.DetachedIndicatorMask;
-        Trade::Satellite::SyncMasterFrame(&state->Engine, Endfield::IsDark(), &state->ChartView.VisibleBarsF,
-                                          &state->ChartView.TargetVisibleBarsF, &state->ChartView.PanBarsF,
-                                          &state->ChartView.TargetPanBarsF, masterHoverIdx, masterHoverActive,
-                                          &state->ChartView.RemoteHoverInspectIdx, &state->ChartView.RemoteHoverActive);
+        Trade::Satellite::SyncMasterFrame(
+            &state->Engine, Endfield::IsDark(), &state->ChartView.VisibleBarsF, &state->ChartView.TargetVisibleBarsF,
+            &state->ChartView.PanBarsF, &state->ChartView.TargetPanBarsF, masterHoverIdx, masterHoverActive,
+            &state->ChartView.RemoteHoverInspectIdx, &state->ChartView.RemoteHoverActive, Trade::Bridge::IsOkxSyncInFlight());
         if (state->Engine.Prefs.SubIndicatorActiveMask != preActiveMask || state->Engine.Prefs.DetachedIndicatorMask != preDetachedMask)
         {
             SyncChartSubIndicatorsFromPrefs(state);
         }
+        ExecutePendingMasterDeckCommands(state);
     }
 
     // =========================================================================

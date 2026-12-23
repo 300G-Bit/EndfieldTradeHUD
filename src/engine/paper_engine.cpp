@@ -542,10 +542,13 @@ namespace Trade
         eng->Prefs.ShowSubAtr = false;
         eng->Prefs.LightChartPaperWell = false;
         eng->Prefs.MagneticWindowSnap = true;
+        eng->Prefs.ShowPopoutButtons = false;
         eng->Prefs.PrimaryChartMode = 1; // HollowCandle (#8CE03C wireframe bullish candles per Modular Industrial v3)
+        eng->Prefs.DetachedDeckMask = 0u;
         eng->Prefs.SubIndicatorActiveMask = DefaultSubIndicatorMask;
         eng->Prefs.DetachedIndicatorMask = 0u;
         eng->Prefs.SyncLegacySubBoolsFromMask();
+        memset(eng->Prefs.DeckWindows, 0, sizeof(eng->Prefs.DeckWindows));
         for (u32 i = 0; i < MaxSubIndicators; i++)
         {
             eng->Prefs.SubPaneWeights[i] = 1.0f;

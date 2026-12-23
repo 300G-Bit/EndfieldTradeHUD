@@ -27,7 +27,10 @@ namespace Trade::Satellite
 
         bool g_cliParsed = false;
         bool g_isSatellite = false;
+        SatelliteKind g_satKind = SatelliteKind::None;
+        u8 g_satelliteSlotIdx = 0;
         u8 g_satelliteIndIdx = 0;
+        DeckModuleId g_satelliteDeckMod = DeckModuleId::Watchlist;
         SChar g_cliPrefix[96] = {};
         SChar g_satLogName[48] = {};
         SChar g_satAppDataDir[FileSystem::MaxPathLength] = {};
@@ -50,6 +53,20 @@ namespace Trade::Satellite
             if (mtx) ::ReleaseMutex((HANDLE)mtx);
         }
 
+        bool ParseBoundedDecimalArg(const wchar_t* s, u32 len, u32 exclusiveMax, u32* outVal)
+        {
+            if (len == 0) return false;
+            u32 val = 0;
+            for (u32 k = 0; k < len; k++)
+            {
+                if (s[k] < L'0' || s[k] > L'9') return false;
+                val = val * 10u + (u32)(s[k] - L'0');
+                if (val >= exclusiveMax) return false;
+            }
+            *outVal = val;
+            return true;
+        }
+
         void ParseSatelliteCommandLineOnce()
         {
             if (g_cliParsed) return;
@@ -57,8 +74,8 @@ namespace Trade::Satellite
             const wchar_t* p = ::GetCommandLineW();
             if (!p) return;
 
-            bool hasInd = false;
-            u8 parsedInd = 0;
+            SatelliteKind parsedKind = SatelliteKind::None;
+            u32 parsedIdx = 0;
             wchar_t parsedPrefix[96] = {};
 
             while (*p)
@@ -82,23 +99,18 @@ namespace Trade::Satellite
                 }
                 token[tLen] = L'\0';
 
-                if (tLen > 16u && wcsncmp(token, L"--satellite-ind=", 16u) == 0)
+                u32 val = 0;
+                if (tLen > 16u && wcsncmp(token, L"--satellite-ind=", 16u) == 0 &&
+                    ParseBoundedDecimalArg(token + 16u, tLen - 16u, MaxSubIndicators, &val))
                 {
-                    u32 val = 0;
-                    bool ok = true;
-                    for (u32 k = 16u; k < tLen; k++)
-                    {
-                        if (token[k] < L'0' || token[k] > L'9' || (val = val * 10u + (u32)(token[k] - L'0')) >= MaxSubIndicators)
-                        {
-                            ok = false;
-                            break;
-                        }
-                    }
-                    if (ok)
-                    {
-                        hasInd = true;
-                        parsedInd = (u8)val;
-                    }
+                    parsedKind = SatelliteKind::Indicator;
+                    parsedIdx = val;
+                }
+                else if (tLen > 17u && wcsncmp(token, L"--satellite-deck=", 17u) == 0 &&
+                         ParseBoundedDecimalArg(token + 17u, tLen - 17u, MaxDeckModules, &val))
+                {
+                    parsedKind = SatelliteKind::DeckModule;
+                    parsedIdx = val;
                 }
                 else if (tLen > 6u && wcsncmp(token, L"--shm=", 6u) == 0)
                 {
@@ -114,10 +126,21 @@ namespace Trade::Satellite
                 }
             }
 
-            if (hasInd && parsedPrefix[0] != L'\0')
+            if (parsedKind != SatelliteKind::None && parsedPrefix[0] != L'\0')
             {
                 g_isSatellite = true;
-                g_satelliteIndIdx = parsedInd;
+                g_satKind = parsedKind;
+                if (parsedKind == SatelliteKind::DeckModule)
+                {
+                    g_satelliteDeckMod = (DeckModuleId)parsedIdx;
+                    g_satelliteSlotIdx = (u8)(MaxSubIndicators + parsedIdx);
+                    g_satelliteIndIdx = 0;
+                }
+                else
+                {
+                    g_satelliteIndIdx = (u8)parsedIdx;
+                    g_satelliteSlotIdx = (u8)parsedIdx;
+                }
                 SStr_Copy(g_cliPrefix, 96, (const SChar*)parsedPrefix);
             }
         }
@@ -127,7 +150,7 @@ namespace Trade::Satellite
             if (!g_client) return;
             SAtomicStore(&g_client->UiWakePending, 0u);
             if (!g_client->Shm) return;
-            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteIndIdx];
+            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteSlotIdx];
             if (SAtomicLoad(&g_client->Shm->MasterShuttingDown) != 0u || SAtomicLoad(&slot.QuitRequested) != 0u)
             {
                 Host::RequestShutdown();
@@ -166,7 +189,77 @@ namespace Trade::Satellite
 
         u8 GetClientSlotIndex()
         {
-            return g_satelliteIndIdx;
+            return g_satelliteSlotIdx;
+        }
+
+        bool ClientBeginFrame(void** outHwnd)
+        {
+            if (outHwnd) *outHwnd = nullptr;
+            if (!g_client || !g_client->Shm)
+            {
+                Host::RequestShutdown();
+                return false;
+            }
+
+            SatelliteSharedBlock* shm = g_client->Shm;
+            SatelliteSlot& slot = shm->Slots[g_satelliteSlotIdx];
+            if (SAtomicLoad(&shm->MasterShuttingDown) != 0u || SAtomicLoad(&slot.QuitRequested) != 0u ||
+                (g_client->MasterProcHandle && ::WaitForSingleObject((HANDLE)g_client->MasterProcHandle, 0u) == WAIT_OBJECT_0))
+            {
+                Host::RequestShutdown();
+            }
+
+            if (SAtomicLoad(&slot.ProcessId) == 0u) SAtomicStore(&slot.ProcessId, (u32)::GetCurrentProcessId());
+            void* rawHwnd = Host::GetNativeWindowHandle();
+            if (rawHwnd)
+            {
+                EnsureSatelliteSnapSubclassed(rawHwnd);
+                if (LoadSlotNativeHwnd(slot) != rawHwnd) StoreSlotNativeHwnd(slot, rawHwnd);
+            }
+            if (outHwnd) *outHwnd = rawHwnd;
+            return true;
+        }
+
+        void ClientSyncUiPayloadLocked()
+        {
+            SatelliteSharedBlock* shm = g_client->Shm;
+            g_client->CachedSnap.Ready = (shm->Ui.Ready != 0u);
+            g_client->CachedSnap.DarkTheme = (shm->Ui.DarkTheme != 0u);
+            g_client->CachedSnap.LightPaperWell = (shm->Ui.LightPaperWell != 0u);
+            g_client->CachedSnap.MagneticSnap = (shm->Ui.MagneticSnap != 0u);
+            SAtomicStore(&g_client->MagneticSnapAtomic, g_client->CachedSnap.MagneticSnap ? 1u : 0u);
+            g_client->CachedSnap.Language = (shm->Ui.Language == (u8)UiLang::EnUS) ? UiLang::EnUS : UiLang::ZhCN;
+            g_client->CachedSnap.IndicatorIdx = g_satelliteIndIdx;
+            g_client->CachedSnap.VisibleBarsF = shm->Ui.VisibleBarsF > 1.0f ? shm->Ui.VisibleBarsF : 72.0f;
+            g_client->CachedSnap.PanBarsF = shm->Ui.PanBarsF >= 0.0f ? shm->Ui.PanBarsF : 0.0f;
+            g_client->CachedSnap.HoverInspectIdx = shm->Ui.HoverInspectIdx;
+            g_client->CachedSnap.HoverActive = (shm->Ui.HoverActive != 0u);
+            if (shm->Ui.ViewportEpoch != g_client->LastMasterViewportEpoch)
+            {
+                g_client->LastMasterViewportEpoch = shm->Ui.ViewportEpoch;
+                g_client->LastSentVis = g_client->CachedSnap.VisibleBarsF;
+                g_client->LastSentPan = g_client->CachedSnap.PanBarsF;
+            }
+            g_client->LastUiGen = SAtomicLoad(&shm->MasterUiGen);
+        }
+
+        void ClientEndFrame(void* rawHwnd, WindowPlacementState* ioLivePlacement)
+        {
+            if (!g_client || !g_client->Shm) return;
+            if (rawHwnd) TryInitialSatelliteSnapAndPublish(rawHwnd, ioLivePlacement);
+            ApplyClusterZOrder(g_client->Shm, -1);
+
+            if (ioLivePlacement && IsValidSlotPlacement(*ioLivePlacement, g_satelliteSlotIdx) &&
+                !SamePlacement(*ioLivePlacement, g_client->LastPublishedPlacement) && LockShm(g_client->ShmMutex, 25u))
+            {
+                SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteSlotIdx];
+                slot.LivePlacement = *ioLivePlacement;
+                slot.HasLivePlacement = 1u;
+                g_client->LastPublishedPlacement = *ioLivePlacement;
+                SAtomicFetchAdd(&g_client->Shm->ClientDirtyGen, 1u);
+                UnlockShm(g_client->ShmMutex);
+                if (g_client->MasterWakeEvent) ::SetEvent((HANDLE)g_client->MasterWakeEvent);
+            }
         }
     } // namespace Detail
 
@@ -174,16 +267,22 @@ namespace Trade::Satellite
     {
         ParseSatelliteCommandLineOnce();
         if (!g_isSatellite) return false;
-        SStr_Format(g_satLogName, 48, S("EndfieldTradeHUD_Sat%u"), (u32)g_satelliteIndIdx);
+        if (g_satKind == SatelliteKind::DeckModule)
+            SStr_Format(g_satLogName, 48, S("EndfieldTradeHUD_Deck%u"), (u32)g_satelliteDeckMod);
+        else
+            SStr_Format(g_satLogName, 48, S("EndfieldTradeHUD_Sat%u"), (u32)g_satelliteIndIdx);
         config.LogName = g_satLogName;
         config.Automation = Host::AutomationMode::Off;
 
         wchar_t baseDir[FileSystem::MaxPathLength] = {};
         const DWORD expLen = ::ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\EndfieldTradeHUD", baseDir, FileSystem::MaxPathLength);
-        if (expLen > 0 && expLen + 16u < FileSystem::MaxPathLength)
+        if (expLen > 0 && expLen + 20u < FileSystem::MaxPathLength)
         {
             (void)::CreateDirectoryW(baseDir, nullptr);
-            SStr_Format(g_satAppDataDir, FileSystem::MaxPathLength, S("%s\\sat_%u"), (const SChar*)baseDir, (u32)g_satelliteIndIdx);
+            if (g_satKind == SatelliteKind::DeckModule)
+                SStr_Format(g_satAppDataDir, FileSystem::MaxPathLength, S("%s\\deck_%u"), (const SChar*)baseDir, (u32)g_satelliteDeckMod);
+            else
+                SStr_Format(g_satAppDataDir, FileSystem::MaxPathLength, S("%s\\sat_%u"), (const SChar*)baseDir, (u32)g_satelliteIndIdx);
             if (::CreateDirectoryW((const wchar_t*)g_satAppDataDir, nullptr) != 0 || ::GetLastError() == ERROR_ALREADY_EXISTS)
                 config.AppDataDirectory = g_satAppDataDir;
         }
@@ -196,15 +295,45 @@ namespace Trade::Satellite
         return g_isSatellite;
     }
 
+    SatelliteKind GetSatelliteKind()
+    {
+        ParseSatelliteCommandLineOnce();
+        return g_satKind;
+    }
+
+    bool IsDeckSatelliteProcess()
+    {
+        ParseSatelliteCommandLineOnce();
+        return g_satKind == SatelliteKind::DeckModule;
+    }
+
     u8 GetSatelliteIndicatorIndex()
     {
         ParseSatelliteCommandLineOnce();
         return g_satelliteIndIdx;
     }
 
+    DeckModuleId GetSatelliteDeckModule()
+    {
+        ParseSatelliteCommandLineOnce();
+        return g_satelliteDeckMod;
+    }
+
+    void GetSatelliteMinSize(i32* outMinW, i32* outMinH)
+    {
+        ParseSatelliteCommandLineOnce();
+        i32 minW = kSatMinWidth, minH = kSatMinHeight;
+        if (g_isSatellite) SlotMinSize(g_satelliteSlotIdx, &minW, &minH);
+        if (outMinW) *outMinW = minW;
+        if (outMinH) *outMinH = minH;
+    }
+
     void InitializeClient(SArena* permanentArena, WindowPlacementState* outInitialPlacement)
     {
-        if (outInitialPlacement) *outInitialPlacement = {true, false, 160, 540, kSatDefaultWidth, kSatDefaultHeight};
+        ParseSatelliteCommandLineOnce();
+        i32 defW = kSatDefaultWidth, defH = kSatDefaultHeight;
+        if (g_isSatellite) SlotDefaultSize(g_satelliteSlotIdx, &defW, &defH);
+        if (outInitialPlacement) *outInitialPlacement = {true, false, 160, 540, defW, defH};
         if (!g_isSatellite || !permanentArena || g_cliPrefix[0] == u'\0')
         {
             Host::RequestShutdown();
@@ -220,7 +349,7 @@ namespace Trade::Satellite
 
         SChar shmName[128] = {}, mtxName[128] = {}, mWakeName[128] = {}, sWakeName[128] = {};
         FormatIpcNames(g_cliPrefix, shmName, mtxName, mWakeName);
-        FormatSlotWakeName(g_cliPrefix, g_satelliteIndIdx, sWakeName);
+        FormatSlotWakeName(g_cliPrefix, g_satelliteSlotIdx, sWakeName);
 
         HANDLE hMap = ::OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, (const wchar_t*)shmName);
         if (!hMap)
@@ -247,8 +376,8 @@ namespace Trade::Satellite
             const bool initSnap = (shm->Ui.Ready != 0u) ? (shm->Ui.MagneticSnap != 0u) : true;
             g_client->CachedSnap.MagneticSnap = initSnap;
             SAtomicStore(&g_client->MagneticSnapAtomic, initSnap ? 1u : 0u);
-            const WindowPlacementState initPl = shm->Slots[g_satelliteIndIdx].InitialPlacement;
-            if (outInitialPlacement && IsValidSatPlacement(initPl))
+            const WindowPlacementState initPl = shm->Slots[g_satelliteSlotIdx].InitialPlacement;
+            if (outInitialPlacement && IsValidSlotPlacement(initPl, g_satelliteSlotIdx))
             {
                 *outInitialPlacement = initPl;
                 g_client->LastPublishedPlacement = initPl;
@@ -256,13 +385,17 @@ namespace Trade::Satellite
             UnlockShm(g_client->ShmMutex);
         }
 
+        SatelliteSlot& slot = shm->Slots[g_satelliteSlotIdx];
+        SAtomicStore(&slot.ProcessId, (u32)::GetCurrentProcessId());
         void* rawHwnd = Host::GetNativeWindowHandle();
         HWND hwnd = (HWND)rawHwnd;
         if (hwnd && ::IsWindow(hwnd))
         {
-            StoreSlotNativeHwnd(shm->Slots[g_satelliteIndIdx], rawHwnd);
+            StoreSlotNativeHwnd(slot, rawHwnd);
+            const SChar* code = (g_satKind == SatelliteKind::DeckModule) ? I18n::DeckModuleCode((u32)g_satelliteDeckMod)
+                                                                         : I18n::SubIndicatorCode((u32)g_satelliteIndIdx);
             SChar initTitle[96] = {};
-            SStr_Format(initTitle, 96, S("EndfieldTradeHUD // %s"), I18n::SubIndicatorCode((u32)g_satelliteIndIdx));
+            SStr_Format(initTitle, 96, S("EndfieldTradeHUD // %s"), code);
             ::SetWindowTextW(hwnd, (const wchar_t*)initTitle);
             EnsureSatelliteSnapSubclassed(rawHwnd);
         }
@@ -277,92 +410,45 @@ namespace Trade::Satellite
     bool ReadClientSnapshot(ClientSnapshot* outSnap, WindowPlacementState* ioLivePlacement)
     {
         if (!outSnap) return false;
-        if (!g_client || !g_client->Shm)
+        void* rawHwnd = nullptr;
+        if (!ClientBeginFrame(&rawHwnd))
         {
             memset(outSnap, 0, sizeof(*outSnap));
             outSnap->IndicatorIdx = g_satelliteIndIdx;
-            Host::RequestShutdown();
             return false;
         }
 
         SatelliteSharedBlock* shm = g_client->Shm;
-        SatelliteSlot& slot = shm->Slots[g_satelliteIndIdx];
-        if (SAtomicLoad(&shm->MasterShuttingDown) != 0u || SAtomicLoad(&slot.QuitRequested) != 0u ||
-            (g_client->MasterProcHandle && ::WaitForSingleObject((HANDLE)g_client->MasterProcHandle, 0u) == WAIT_OBJECT_0))
-        {
-            Host::RequestShutdown();
-        }
-
-        void* rawHwnd = Host::GetNativeWindowHandle();
-        HWND hwnd = (HWND)rawHwnd;
-        if (rawHwnd)
-        {
-            EnsureSatelliteSnapSubclassed(rawHwnd);
-            if (LoadSlotNativeHwnd(slot) != rawHwnd) StoreSlotNativeHwnd(slot, rawHwnd);
-        }
-
         const u32 curMktGen = SAtomicLoad(&shm->MasterMarketGen);
         const u32 curUiGen = SAtomicLoad(&shm->MasterUiGen);
         if ((curMktGen != g_client->LastMarketGen || curUiGen != g_client->LastUiGen || !g_client->CachedSnap.Ready) &&
             LockShm(g_client->ShmMutex, 50u))
         {
-            if (curUiGen != g_client->LastUiGen || !g_client->CachedSnap.Ready)
-            {
-                g_client->CachedSnap.Ready = (shm->Ui.Ready != 0u);
-                g_client->CachedSnap.DarkTheme = (shm->Ui.DarkTheme != 0u);
-                g_client->CachedSnap.LightPaperWell = (shm->Ui.LightPaperWell != 0u);
-                g_client->CachedSnap.MagneticSnap = (shm->Ui.MagneticSnap != 0u);
-                SAtomicStore(&g_client->MagneticSnapAtomic, g_client->CachedSnap.MagneticSnap ? 1u : 0u);
-                g_client->CachedSnap.Language = (shm->Ui.Language == (u8)UiLang::EnUS) ? UiLang::EnUS : UiLang::ZhCN;
-                g_client->CachedSnap.IndicatorIdx = g_satelliteIndIdx;
-                g_client->CachedSnap.VisibleBarsF = shm->Ui.VisibleBarsF > 1.0f ? shm->Ui.VisibleBarsF : 72.0f;
-                g_client->CachedSnap.PanBarsF = shm->Ui.PanBarsF >= 0.0f ? shm->Ui.PanBarsF : 0.0f;
-                g_client->CachedSnap.HoverInspectIdx = shm->Ui.HoverInspectIdx;
-                g_client->CachedSnap.HoverActive = (shm->Ui.HoverActive != 0u);
-                if (shm->Ui.ViewportEpoch != g_client->LastMasterViewportEpoch)
-                {
-                    g_client->LastMasterViewportEpoch = shm->Ui.ViewportEpoch;
-                    g_client->LastSentVis = g_client->CachedSnap.VisibleBarsF;
-                    g_client->LastSentPan = g_client->CachedSnap.PanBarsF;
-                }
-                g_client->LastUiGen = SAtomicLoad(&shm->MasterUiGen);
-            }
+            if (curUiGen != g_client->LastUiGen || !g_client->CachedSnap.Ready) ClientSyncUiPayloadLocked();
             if (curMktGen != g_client->LastMarketGen || !g_client->CachedSnap.Ready)
             {
                 const u32 cnt = shm->Market.CandleCount <= MaxCandles ? shm->Market.CandleCount : MaxCandles;
                 g_client->CachedSnap.SelectedBarIndex = shm->Market.SelectedBarIndex;
                 g_client->CachedSnap.CandleResetRev = shm->Market.CandleResetRev;
                 g_client->CachedSnap.CandleCount = cnt;
-                g_client->CachedSnap.Spec = shm->Market.Spec;
+                memcpy(&g_client->CachedSnap.Spec, &shm->Market.Spec, sizeof(InstrumentSpec));
                 if (cnt > 0) memcpy(g_client->CachedSnap.Candles, shm->Market.Candles, (size_t)cnt * sizeof(CandleBar));
                 g_client->LastMarketGen = SAtomicLoad(&shm->MasterMarketGen);
             }
             UnlockShm(g_client->ShmMutex);
 
-            if (hwnd && g_client->CachedSnap.Spec.InstId[0] != u'\0' &&
+            if (rawHwnd && g_client->CachedSnap.Spec.InstId[0] != u'\0' &&
                 SStr_Compare(g_client->LastTitleInstId, g_client->CachedSnap.Spec.InstId) != 0)
             {
                 SStr_Copy(g_client->LastTitleInstId, 32, g_client->CachedSnap.Spec.InstId);
                 SChar wndTitle[128] = {};
                 SStr_Format(wndTitle, 128, S("EndfieldTradeHUD // %s · %s"), I18n::SubIndicatorCode((u32)g_satelliteIndIdx),
                             g_client->LastTitleInstId);
-                ::SetWindowTextW(hwnd, (const wchar_t*)wndTitle);
+                ::SetWindowTextW((HWND)rawHwnd, (const wchar_t*)wndTitle);
             }
         }
 
-        if (rawHwnd) TryInitialSatelliteSnapAndPublish(rawHwnd, ioLivePlacement);
-
-        if (ioLivePlacement && IsValidSatPlacement(*ioLivePlacement) &&
-            !SamePlacement(*ioLivePlacement, g_client->LastPublishedPlacement) && LockShm(g_client->ShmMutex, 25u))
-        {
-            slot.LivePlacement = *ioLivePlacement;
-            slot.HasLivePlacement = 1u;
-            g_client->LastPublishedPlacement = *ioLivePlacement;
-            SAtomicFetchAdd(&shm->ClientDirtyGen, 1u);
-            UnlockShm(g_client->ShmMutex);
-            if (g_client->MasterWakeEvent) ::SetEvent((HANDLE)g_client->MasterWakeEvent);
-        }
-
+        ClientEndFrame(rawHwnd, ioLivePlacement);
         const size_t copyBytes = offsetof(ClientSnapshot, Candles) + (size_t)g_client->CachedSnap.CandleCount * sizeof(CandleBar);
         memcpy(outSnap, &g_client->CachedSnap, copyBytes);
         return outSnap->Ready;
@@ -370,14 +456,14 @@ namespace Trade::Satellite
 
     void PushClientViewport(f32 targetVisibleBarsF, f32 targetPanBarsF)
     {
-        if (!g_client || !g_client->Shm) return;
+        if (!g_client || !g_client->Shm || IsDeckSlot(g_satelliteSlotIdx)) return;
         const f32 vis = ClampF32(targetVisibleBarsF, 2.0f, 640.0f);
         const f32 pan = ClampF32(targetPanBarsF, 0.0f, (f32)MaxCandles);
         if (std::fabs(vis - g_client->LastSentVis) <= 1e-3f && std::fabs(pan - g_client->LastSentPan) <= 1e-3f) return;
 
         if (LockShm(g_client->ShmMutex, 25u))
         {
-            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteIndIdx];
+            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteSlotIdx];
             slot.TargetVisibleBarsF = vis;
             slot.TargetPanBarsF = pan;
             slot.ViewportCmdSeq = (slot.ViewportCmdSeq + 1u == 0u) ? 1u : (slot.ViewportCmdSeq + 1u);
@@ -391,13 +477,13 @@ namespace Trade::Satellite
 
     void PushClientHover(u32 inspectIdx, bool active)
     {
-        if (!g_client || !g_client->Shm) return;
+        if (!g_client || !g_client->Shm || IsDeckSlot(g_satelliteSlotIdx)) return;
         if (!active && !g_client->LastSentHoverActive) return;
         if (active && g_client->LastSentHoverActive && g_client->LastSentHoverIdx == inspectIdx) return;
 
         if (LockShm(g_client->ShmMutex, 20u))
         {
-            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteIndIdx];
+            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteSlotIdx];
             slot.HoverInspectIdx = inspectIdx;
             slot.HoverActive = active ? 1u : 0u;
             slot.HoverTickMs = (u64)::GetTickCount64();
@@ -416,7 +502,7 @@ namespace Trade::Satellite
         SAtomicStore(&g_client->MagneticSnapAtomic, enabled ? 1u : 0u);
         if (LockShm(g_client->ShmMutex, 25u))
         {
-            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteIndIdx];
+            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteSlotIdx];
             slot.SnapToggleValue = enabled ? 1u : 0u;
             slot.SnapToggleSeq = (slot.SnapToggleSeq + 1u == 0u) ? 1u : (slot.SnapToggleSeq + 1u);
             SAtomicFetchAdd(&g_client->Shm->ClientDirtyGen, 1u);
@@ -433,7 +519,7 @@ namespace Trade::Satellite
             return;
         }
         g_client->RedockTriggered = true;
-        SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteIndIdx];
+        SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteSlotIdx];
         SAtomicStore(&slot.ClosedByRedock, 1u);
         SAtomicStore(&slot.RedockRequested, 1u);
         SAtomicFetchAdd(&g_client->Shm->ClientDirtyGen, 1u);
@@ -455,10 +541,10 @@ namespace Trade::Satellite
 
         if (g_client->Shm)
         {
-            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteIndIdx];
+            SatelliteSlot& slot = g_client->Shm->Slots[g_satelliteSlotIdx];
             if (LockShm(g_client->ShmMutex, 40u))
             {
-                if (IsValidSatPlacement(finalPlacement))
+                if (IsValidSlotPlacement(finalPlacement, g_satelliteSlotIdx))
                 {
                     slot.LivePlacement = finalPlacement;
                     slot.HasLivePlacement = 1u;
@@ -467,7 +553,7 @@ namespace Trade::Satellite
                 UnlockShm(g_client->ShmMutex);
             }
             SAtomicStore(&slot.HasVisRect, 0u);
-            SAtomicStore(&slot.ClosedByRedock, (closedByRedock || g_client->RedockTriggered) ? 1u : 0u);
+            SAtomicStore(&slot.ClosedByRedock, (IsDeckSlot(g_satelliteSlotIdx) || closedByRedock || g_client->RedockTriggered) ? 1u : 0u);
             SAtomicStore(&slot.ClientExited, 1u);
             SAtomicFetchAdd(&g_client->Shm->ClientDirtyGen, 1u);
             if (g_client->MasterWakeEvent) ::SetEvent((HANDLE)g_client->MasterWakeEvent);
@@ -494,6 +580,17 @@ namespace Trade::Satellite
         {
             return 0;
         }
+        bool ClientBeginFrame(void** outHwnd)
+        {
+            if (outHwnd) *outHwnd = nullptr;
+            return false;
+        }
+        void ClientSyncUiPayloadLocked()
+        {
+        }
+        void ClientEndFrame(void*, WindowPlacementState*)
+        {
+        }
     } // namespace Detail
 
     bool ConfigureIfSatellite(Host::Config&)
@@ -504,9 +601,26 @@ namespace Trade::Satellite
     {
         return false;
     }
+    SatelliteKind GetSatelliteKind()
+    {
+        return SatelliteKind::None;
+    }
+    bool IsDeckSatelliteProcess()
+    {
+        return false;
+    }
     u8 GetSatelliteIndicatorIndex()
     {
         return 0;
+    }
+    DeckModuleId GetSatelliteDeckModule()
+    {
+        return DeckModuleId::Watchlist;
+    }
+    void GetSatelliteMinSize(i32* outMinW, i32* outMinH)
+    {
+        if (outMinW) *outMinW = kSatMinWidth;
+        if (outMinH) *outMinH = kSatMinHeight;
     }
     void InitializeClient(SArena*, WindowPlacementState* outInitialPlacement)
     {

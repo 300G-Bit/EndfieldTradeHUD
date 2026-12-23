@@ -114,6 +114,20 @@ namespace Trade::Panels
         u64 CachedWatchOrderHash;
         u64 LastWatchSortUs;
 
+        // Detachable 3-deck module header drag-to-float & standalone deck satellite runtime state
+        bool DeckDragActive;
+        bool DeckDragThresholdMet;
+        u8 DeckDragModIdx;
+        Point32 DeckDragStart;
+        Point32 DeckDragCur;
+        bool SatOkxSyncInFlight;
+        bool SatMagneticSnap;
+        Trade::WindowPlacementState SatellitePlacement;
+        bool SatRedockRequested;
+        bool SatThemeInitialized;
+        bool SatAppliedThemeDark;
+        u32 SatObservedSelectedInst;
+
         // Symbol-switch scrambleRecombine timer, horizontal Top-Chart / Bottom-Deck splitter & CAD junction geometry
         u32 ScrambleInstIdx;
         u64 ScrambleStartUs;
@@ -229,18 +243,31 @@ namespace Trade::Panels
     void SyncChartSubIndicatorsFromPrefs(AppState* state);
     void ToggleSubIndicatorPill(AppState* state, u8 indIdx);
     void DockAllSubIndicators(AppState* state);
+    void DockAllDetachedWindows(AppState* state);
+    void PopOutDeckModule(AppState* state, Trade::DeckModuleId mod, bool placeAtCursor);
+    void DockDeckModule(AppState* state, Trade::DeckModuleId mod);
+    void ApplyPickedOrderBookPrice(AppState* state, f64 pickedBookPx);
+    void UpdateDeckHeaderDrag(AppState* state);
+    void BuildDetachableDeckBezel(AppState* state, Trade::DeckModuleId mod, const SChar* id, const SChar* codeTitle,
+                                  const SChar* counterTag, const SChar* popoutBtnId);
+    void BuildDeckDragPreviewOverlay(AppState* state);
+    void ExecutePendingMasterDeckCommands(AppState* state);
+    void InitAppWidgetStates(AppState* state);
+    void ReleaseAppWidgetStates(AppState* state);
     void SyncSatelliteBeginFrame(SatelliteWindowState* sat);
+    void SyncSatelliteDeckBeginFrame(AppState* state);
     void SyncMasterSatellitesBeginFrame(AppState* state);
 
     // Top-level HUD panel, satellite window & overlay builders
     void BuildTopAppBar(AppState* state);
     void BuildSatelliteIndicatorWindow(SatelliteWindowState* sat);
+    void BuildSatelliteDeckWindow(AppState* state);
     void BuildTelemetryStrip(AppState* state);
     void BuildOrderBookTelemetryCard(AppState* state, u32 instIdx, const Trade::InstrumentSpec& spec);
-    void BuildLeftWatchlistRail(AppState* state);
+    void BuildLeftWatchlistRail(AppState* state, bool fillWidth = false, bool omitRightBorder = false, bool standaloneWindow = false);
     void BuildCenterStage(AppState* state);
     void BuildFloatingChartOrderCard(AppState* state);
-    void BuildBlotterPanel(AppState* state);
+    void BuildBlotterPanel(AppState* state, bool omitRightBorder = false, bool standaloneWindow = false);
     void BuildBlotterLiveBody(AppState* state);
     void BuildBlotterFillsTab(AppState* state);
     void BuildBlotterAnalyticsTab(AppState* state);

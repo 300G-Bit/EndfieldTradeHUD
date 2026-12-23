@@ -171,7 +171,12 @@ namespace Trade::Panels
         const Trade::UiLang lang = state->Engine.Language;
         const bool isLive = (state->Engine.Mode == Trade::TradingMode::Live);
         const i32 winW = UI::GetWindowSize().Width;
-        const bool showSubMeta = (winW >= 1180);
+        const bool anyDetached = state->Engine.Prefs.HasAnyDetachedWindow();
+        u32 detachedDeckCount = 0;
+        for (u32 d = 0; d < Trade::MaxDeckModules; d++)
+            if (state->Engine.Prefs.IsDeckDetached(d)) detachedDeckCount++;
+        const i32 dockReserve = (i32)detachedDeckCount * 64 + (anyDetached ? 76 : 0);
+        const bool showSubMeta = (winW - dockReserve >= 1140);
 
         UI::BeginContainer(S("kpi_strip"), UI::ElementOptions{}
                                                .Width(UI::SizeFill())
@@ -283,9 +288,9 @@ namespace Trade::Panels
             }
             UI::EndContainer();
 
-            UI::BeginContainer(S("kpi_rhs"), UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(6));
+            UI::BeginContainer(S("kpi_rhs"), UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(5));
             {
-                if (!isLive && winW >= 1120)
+                if (!isLive && (winW - dockReserve >= 1060))
                 {
                     const Trade::PaperLedger& ledger = Trade::ActiveLedger(&state->Engine);
                     const u32 n = ledger.CurveCount <= Trade::MaxEquitySamples ? ledger.CurveCount : Trade::MaxEquitySamples;
@@ -302,11 +307,27 @@ namespace Trade::Panels
                         UI::ElementOptions{}.Width(UI::SizePixels(96)).Height(UI::SizePixels(18)).RenderBackground(RenderRibbonSparkline));
                 }
 
-                if (state->Engine.Prefs.DetachedIndicatorMask != 0u)
+                static constexpr const SChar* kDeckDockIds[Trade::MaxDeckModules] = {
+                    S("btn_dock_deck_watchlist"),
+                    S("btn_dock_deck_blotter"),
+                    S("btn_dock_deck_orderbook"),
+                };
+                for (u32 d = 0; d < Trade::MaxDeckModules; d++)
+                {
+                    if (!state->Engine.Prefs.IsDeckDetached(d)) continue;
+                    SChar dockLbl[32];
+                    SStr_Format(dockLbl, 32, S("%s↗"), I18n::DeckModuleShortName(lang, d));
+                    if (BuildToolbarPill(kDeckDockIds[d], dockLbl, true, true, 19, 6, 9))
+                    {
+                        DockDeckModule(state, (Trade::DeckModuleId)d);
+                    }
+                }
+
+                if (anyDetached)
                 {
                     if (BuildToolbarPill(S("btn_dock_all_indicators"), I18n::DockAllIndicatorsBtn(lang), true, false, 19, 7, 9))
                     {
-                        DockAllSubIndicators(state);
+                        DockAllDetachedWindows(state);
                     }
                 }
             }

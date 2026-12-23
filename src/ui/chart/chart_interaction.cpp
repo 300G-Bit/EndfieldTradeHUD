@@ -54,25 +54,27 @@ namespace Trade::Charts::Internal
             return 0.0;
         }
 
-        i32 FindHoveredSubPaneSplitter(const ChartRuntimeState& rt, u32 instIdx, Point32 mouse)
+        i32 FindHoveredSubPaneSplitter(const ChartRuntimeState& rt, u32 instIdx, Point32 mouse, bool showPopoutButtons)
         {
             if (!rt.CanvasMouseOver || rt.Splitters.InstIdx != instIdx || rt.Splitters.Count == 0) return -1;
             for (u32 s = 0; s < rt.Splitters.Count; s++)
             {
                 const Rect32& b = rt.Splitters.Bounds[s];
-                if (mouse.X < b.Left || mouse.X >= b.Right - 38) continue;
+                const i32 rightInset = ((b.Right - b.Left) >= 120) ? (showPopoutButtons ? 38 : 20) : 0;
+                if (mouse.X < b.Left || mouse.X >= b.Right - rightInset) continue;
                 if (abs(mouse.Y - b.Top) <= 3) return (i32)s;
             }
             return -1;
         }
 
-        i32 FindHoveredSubPaneDetachHeader(const ChartRuntimeState& rt, u32 instIdx, Point32 mouse)
+        i32 FindHoveredSubPaneDetachHeader(const ChartRuntimeState& rt, u32 instIdx, Point32 mouse, bool showPopoutButtons)
         {
             if (!rt.CanvasMouseOver || rt.Splitters.InstIdx != instIdx || rt.Splitters.Count == 0) return -1;
             for (u32 s = 0; s < rt.Splitters.Count; s++)
             {
                 const Rect32& b = rt.Splitters.Bounds[s];
-                if (mouse.X < b.Left || mouse.X >= b.Right - 38) continue;
+                const i32 rightInset = ((b.Right - b.Left) >= 120) ? (showPopoutButtons ? 38 : 20) : 0;
+                if (mouse.X < b.Left || mouse.X >= b.Right - rightInset) continue;
                 if (mouse.Y >= b.Top + 4 && mouse.Y <= b.Top + 16) return (i32)s;
             }
             return -1;
@@ -100,9 +102,11 @@ namespace Trade::Charts::Internal
             }
         }
 
-        const i32 hoverSplitter = hoverInlineBtn ? -1 : FindHoveredSubPaneSplitter(rt, instIdx, mouse);
+        const bool showPopoutBtns = (eng != nullptr && eng->Prefs.ShowPopoutButtons);
+        const i32 hoverSplitter = hoverInlineBtn ? -1 : FindHoveredSubPaneSplitter(rt, instIdx, mouse, showPopoutBtns);
         rt.Splitters.HoverIdx = hoverSplitter;
-        const i32 hoverDetachHdr = (hoverInlineBtn || hoverSplitter >= 0) ? -1 : FindHoveredSubPaneDetachHeader(rt, instIdx, mouse);
+        const i32 hoverDetachHdr =
+            (hoverInlineBtn || hoverSplitter >= 0) ? -1 : FindHoveredSubPaneDetachHeader(rt, instIdx, mouse, showPopoutBtns);
 
         const bool pointerInKnownPrice = rt.CanvasMouseOver && knownPlotW > 40 && knownPriceH > 40 && mouse.X >= knownPlotLeft &&
                                          mouse.X < knownPlotLeft + knownPlotW && mouse.Y >= knownPlotTop &&
@@ -402,7 +406,8 @@ namespace Trade::Charts::Internal
             bool handledSubChrome = false;
             if (!handledInline)
             {
-                const i32 spIdx = FindHoveredSubPaneSplitter(rt, instIdx, mouse);
+                const bool showPopoutBtns = (eng != nullptr && eng->Prefs.ShowPopoutButtons);
+                const i32 spIdx = FindHoveredSubPaneSplitter(rt, instIdx, mouse, showPopoutBtns);
                 if (spIdx >= 0)
                 {
                     rt.Splitters.DragIdx = spIdx;
@@ -419,7 +424,7 @@ namespace Trade::Charts::Internal
                 }
                 else
                 {
-                    const i32 hdrSlot = FindHoveredSubPaneDetachHeader(rt, instIdx, mouse);
+                    const i32 hdrSlot = FindHoveredSubPaneDetachHeader(rt, instIdx, mouse, showPopoutBtns);
                     if (hdrSlot >= 0)
                     {
                         rt.DetachDrag = {

@@ -141,6 +141,18 @@ namespace Trade
         Count = 10
     };
 
+    enum class DeckModuleId : u8
+    {
+        Watchlist = 0, // MOD // 01 · WATCHLIST (标的)
+        Blotter = 1,   // LEDGER // 02 · EXEC_BLOTTER (持仓)
+        OrderBook = 2, // BOOK // 03 · L2_DEPTH_&_TAPE (盘口深度)
+        Count = 3
+    };
+
+    inline constexpr u32 MaxDeckModules = (u32)DeckModuleId::Count;
+    inline constexpr u32 AllDeckModulesMask = (1u << MaxDeckModules) - 1u;
+    inline constexpr u32 MaxSatelliteSlots = MaxSubIndicators + MaxDeckModules; // 13 (0..9 = SubIndicators, 10..12 = DeckModules)
+
     struct InstrumentSpec
     {
         SChar InstId[32];
@@ -448,7 +460,9 @@ namespace Trade
         bool ShowSubAtr;            // Default false: ATR sub-pane (synced with bit 4)
         bool LightChartPaperWell;   // Default false: #0B0D0C recessed oscilloscope well in Light mode; true = #E2E1E2 mineral paper
         bool MagneticWindowSnap;    // Default true: magnetic 0px-gap edge snapping & glued follow for detached indicator windows
+        bool ShowPopoutButtons;     // Default false: hide top-right [↗] quick pop-out buttons; drag headers directly to float
         u8 PrimaryChartMode;        // Default 1 (HollowCandle): 0=Candle..5=Baseline
+        u8 DetachedDeckMask;        // Default 0u: bits 0..2 (Watchlist, Blotter, OrderBook) detached into native OS windows
         u32 SubIndicatorActiveMask; // Bits 0..9 active sub-chart indicators (default VOL | MACD)
         u32 DetachedIndicatorMask;  // Bits 0..9 active indicators detached into native OS windows
         f32 SubPaneWeights[MaxSubIndicators]; // Relative sub-pane height weights [0.35f..3.0f]
@@ -458,6 +472,7 @@ namespace Trade
         OkxSite Site;                         // OKX regional endpoint (global / eea / us / tr)
         WindowPlacementState Window;
         WindowPlacementState IndicatorWindows[MaxSubIndicators];
+        WindowPlacementState DeckWindows[MaxDeckModules];
 
         u32 LegacyLow5SubMask() const noexcept
         {
@@ -522,6 +537,24 @@ namespace Trade
             }
         }
         void SetSubDetached(SubIndicatorId id, bool det) noexcept { SetSubDetached((u32)id, det); }
+
+        bool IsDeckDetached(u32 idx) const noexcept { return idx < MaxDeckModules && ((DetachedDeckMask & (1u << idx)) != 0u); }
+        bool IsDeckDetached(DeckModuleId id) const noexcept { return IsDeckDetached((u32)id); }
+
+        void SetDeckDetached(u32 idx, bool det) noexcept
+        {
+            if (idx >= MaxDeckModules) return;
+            if (det)
+                DetachedDeckMask = (u8)((DetachedDeckMask | (1u << idx)) & AllDeckModulesMask);
+            else
+                DetachedDeckMask = (u8)(DetachedDeckMask & ~(1u << idx));
+        }
+        void SetDeckDetached(DeckModuleId id, bool det) noexcept { SetDeckDetached((u32)id, det); }
+
+        bool HasAnyDetachedWindow() const noexcept
+        {
+            return (DetachedIndicatorMask & SubIndicatorActiveMask) != 0u || (DetachedDeckMask & AllDeckModulesMask) != 0u;
+        }
     };
 
     using UserPrefs = UiPreferences;

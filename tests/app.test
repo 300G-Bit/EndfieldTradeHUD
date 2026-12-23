@@ -35,6 +35,34 @@ wait trade_row_0
 query --diagnostics
 click tab_ob_book --wait
 
+# 1B. Verify default-hidden [↗] popout buttons & direct header drag-to-float on all 3 deck modules (标的 / 持仓 / 盘口深度) at 1280x800
+assert btn_popout_watchlist missing
+assert btn_popout_blotter missing
+assert btn_popout_orderbook missing
+drag hdr_watch --offset 40,10 --by 0,-45 --wait
+assert watchlist_panel missing
+wait btn_dock_deck_watchlist
+query --diagnostics
+drag bezel_blotter --offset 40,10 --by 0,-45 --wait
+assert blotter_panel missing
+wait btn_dock_deck_blotter
+query --diagnostics
+drag bezel_book --offset 40,10 --by 0,-45 --wait
+assert orderbook_panel missing
+assert bottom_deck missing
+assert deck_splitter missing
+assert kline_canvas.geometry.border.height > 620
+wait btn_dock_deck_orderbook
+wait btn_dock_all_indicators
+query --diagnostics
+click btn_dock_all_indicators --wait
+assert btn_dock_all_indicators missing
+wait bottom_deck
+wait watchlist_panel
+wait blotter_panel
+wait orderbook_panel
+query --diagnostics
+
 # 2. Verify Watchlist search ("us" substring fix + CJK/ASCII alias) & NVDA-USDT-SWAP dynamic 10x MaxLeverage cap at 1280x800
 click btn_watch_add --wait
 wait watch_search_input
@@ -507,6 +535,31 @@ assert --id brand .text == "终末地 // 交易终端"
 assert --id settings_ver_tag .text == "版本 v0.1.0 · 本地模拟只读"
 click btn_set_theme_light --wait
 click btn_set_theme_dark --wait
+
+# 8B. Verify chk_show_popout_buttons (default OFF -> ON shows [↗] buttons + click float/redock -> OFF hides [↗] buttons)
+click btn_set_tab_chart --wait
+wait chk_show_popout_buttons
+click chk_show_popout_buttons --wait
+click btn_open_settings --wait
+wait workspace
+wait btn_popout_watchlist
+wait btn_popout_blotter
+wait btn_popout_orderbook
+query --diagnostics
+click btn_popout_watchlist --wait
+assert watchlist_panel missing
+wait btn_dock_deck_watchlist
+click btn_dock_deck_watchlist --wait
+wait watchlist_panel
+click btn_open_settings --wait
+wait settings_page
+click btn_set_tab_chart --wait
+click chk_show_popout_buttons --wait
+click btn_open_settings --wait
+wait workspace
+assert btn_popout_watchlist missing
+assert btn_popout_blotter missing
+assert btn_popout_orderbook missing
 
 # 9. Live mode read-only gating on chart quick-order card & VIP fee blotter, then return to Sim mode
 click btn_mode_live --wait

@@ -36,10 +36,11 @@ namespace Trade::Panels
     // =========================================================================
     // Lower Blotter Panel: Sim (Positions / Orders / Fills / Analytics) or Live (Positions / Assets)
     // =========================================================================
-    void BuildBlotterPanel(AppState* state)
+    void BuildBlotterPanel(AppState* state, bool omitRightBorder, bool standaloneWindow)
     {
         const Trade::UiLang lang = state->Engine.Language;
         const bool isLive = (state->Engine.Mode == Trade::TradingMode::Live);
+        const bool isDeckSat = Trade::Satellite::IsDeckSatelliteProcess();
         const Trade::PaperLedger& ledger = Trade::ActiveLedger(&state->Engine);
         const Trade::OkxRealSnapshot& live = state->Engine.RealOkx;
         const Trade::InstrumentSpec& activeInst = Trade::ActiveInstrument(&state->Engine);
@@ -48,22 +49,28 @@ namespace Trade::Panels
         if (isLive && state->BlotterTab > 1) state->BlotterTab = 0;
         if (!isLive && state->BlotterTab > 3) state->BlotterTab = 0;
 
-        UI::BeginContainer(S("blotter_panel"), UI::ElementOptions{}
-                                                   .FlexGrow(1)
-                                                   .MinWidth(UI::SizePixels(0))
-                                                   .Height(UI::SizeFill())
-                                                   .Column()
-                                                   .Gap(0)
-                                                   .BackgroundColor(Endfield::PanelBg())
-                                                   .Border(UI::Border(0, 1, 0, 0))
-                                                   .BorderColor(Endfield::CadLineColor()));
+        UI::ElementOptions panelOpts = UI::ElementOptions{}
+                                           .Width(UI::SizeFill())
+                                           .FlexGrow(1)
+                                           .MinWidth(UI::SizePixels(0))
+                                           .Height(UI::SizeFill())
+                                           .Column()
+                                           .Gap(0)
+                                           .BackgroundColor(Endfield::PanelBg());
+        if (!omitRightBorder) panelOpts.Border(UI::Border(0, 1, 0, 0)).BorderColor(Endfield::CadLineColor());
+
+        UI::BeginContainer(S("blotter_panel"), panelOpts);
         {
-            SChar bezelCnt[28];
-            if (isLive)
-                SStr_Format(bezelCnt, S("RO · %u POS"), live.PositionCount);
-            else
-                SStr_Format(bezelCnt, S("POS %02u · ORD %02u"), ledger.PositionCount, ledger.OpenOrderCount);
-            Endfield::BuildMicroBezel(S("bezel_blotter"), S("LEDGER // 02 · EXEC_BLOTTER"), bezelCnt);
+            if (!standaloneWindow)
+            {
+                SChar bezelCnt[28];
+                if (isLive)
+                    SStr_Format(bezelCnt, S("RO · %u POS"), live.PositionCount);
+                else
+                    SStr_Format(bezelCnt, S("POS %02u · ORD %02u"), ledger.PositionCount, ledger.OpenOrderCount);
+                BuildDetachableDeckBezel(state, Trade::DeckModuleId::Blotter, S("bezel_blotter"), S("LEDGER // 02 · EXEC_BLOTTER"),
+                                         bezelCnt, S("btn_popout_blotter"));
+            }
 
             UI::BeginContainer(S("blotter_inner"), UI::ElementOptions{}
                                                        .Width(UI::SizeFill())
@@ -120,7 +127,7 @@ namespace Trade::Panels
                                      .TextWrap(UI::TextWrap::NoWrap)
                                      .TextOverflow(Renderer::TextOverflow::Ellipsis));
 
-                        const bool syncing = Trade::Bridge::IsOkxSyncInFlight();
+                        const bool syncing = isDeckSat ? state->SatOkxSyncInFlight : Trade::Bridge::IsOkxSyncInFlight();
                         const SChar* syncLbl =
                             syncing ? Trade::Tr(lang, S("同步中..."), S("SYNCING...")) : Trade::Tr(lang, S("刷新实盘"), S("SYNC OKX"));
                         if (UI::Button::Build(
@@ -129,7 +136,17 @@ namespace Trade::Panels
                                     UI::Button::Affix{}.Icon(Icons::Id::Sync)))
                                 .Activated())
                         {
-                            Trade::Bridge::RequestOkxAccountSync(&state->Engine);
+                            if (isDeckSat)
+                            {
+                                state->SatOkxSyncInFlight = true;
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::RequestOkxLiveSync;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                            }
+                            else
+                            {
+                                Trade::Bridge::RequestOkxAccountSync(&state->Engine);
+                            }
                         }
                     }
                     else
@@ -157,7 +174,16 @@ namespace Trade::Panels
                                     .Activated())
                             {
                                 state->EditingAmendOrderId = 0;
-                                Trade::CancelAllSimOrders(&state->Engine);
+                                if (isDeckSat)
+                                {
+                                    Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                    cmd.Kind = Trade::Satellite::SatelliteCmdKind::CancelAllOrders;
+                                    Trade::Satellite::PushClientDeckCommand(cmd);
+                                }
+                                else
+                                {
+                                    Trade::CancelAllSimOrders(&state->Engine);
+                                }
                             }
                         }
                     }
@@ -440,6 +466,16 @@ namespace Trade::Panels
                                                                 .Kind = UI::Toast::Kind::Warning,
                                                                 .DurationMs = 2200});
                             }
+                            else if (isDeckSat)
+                            {
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::UpdatePositionTpSl;
+                                cmd.U64Arg = pendingSaveTpSlPosId;
+                                cmd.F64Arg1 = state->BlotterTpDraft;
+                                cmd.F64Arg2 = state->BlotterSlDraft;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                                state->EditingTpSlPosId = 0;
+                            }
                             else if (Trade::UpdatePositionTpSl(&state->Engine, pendingSaveTpSlPosId, state->BlotterTpDraft,
                                                                state->BlotterSlDraft))
                             {
@@ -448,12 +484,56 @@ namespace Trade::Panels
                         }
                         if (pendingClearTpSlPosId != 0)
                         {
-                            Trade::UpdatePositionTpSl(&state->Engine, pendingClearTpSlPosId, 0.0, 0.0);
+                            if (isDeckSat)
+                            {
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::UpdatePositionTpSl;
+                                cmd.U64Arg = pendingClearTpSlPosId;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                            }
+                            else
+                            {
+                                Trade::UpdatePositionTpSl(&state->Engine, pendingClearTpSlPosId, 0.0, 0.0);
+                            }
                             state->EditingTpSlPosId = 0;
                         }
-                        if (pendingHalfClosePosId != 0) Trade::CloseSimPositionPartial(&state->Engine, pendingHalfClosePosId, 0.5, nowSec);
-                        if (pendingClosePosId != 0) Trade::CloseSimPositionMarket(&state->Engine, pendingClosePosId, nowSec);
-                        if (pendingFocusPosInst >= 0) SelectInstrumentByIndex(state, (u32)pendingFocusPosInst);
+                        if (pendingHalfClosePosId != 0)
+                        {
+                            if (isDeckSat)
+                            {
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::ClosePositionPartial;
+                                cmd.U64Arg = pendingHalfClosePosId;
+                                cmd.F64Arg1 = 0.5;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                            }
+                            else
+                                Trade::CloseSimPositionPartial(&state->Engine, pendingHalfClosePosId, 0.5, nowSec);
+                        }
+                        if (pendingClosePosId != 0)
+                        {
+                            if (isDeckSat)
+                            {
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::ClosePositionMarket;
+                                cmd.U64Arg = pendingClosePosId;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                            }
+                            else
+                                Trade::CloseSimPositionMarket(&state->Engine, pendingClosePosId, nowSec);
+                        }
+                        if (pendingFocusPosInst >= 0)
+                        {
+                            if (isDeckSat)
+                            {
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::SelectInstrument;
+                                cmd.U32Arg = (u32)pendingFocusPosInst;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                            }
+                            else
+                                SelectInstrumentByIndex(state, (u32)pendingFocusPosInst);
+                        }
                     }
                     else if (state->BlotterTab == 1)
                     {
@@ -596,14 +676,45 @@ namespace Trade::Panels
                         if (pendingAmendOrdIdx >= 0 && (u32)pendingAmendOrdIdx < ledger.OpenOrderCount)
                         {
                             const Trade::PaperOrder ao = ledger.OpenOrders[(u32)pendingAmendOrdIdx];
-                            if (Trade::AmendSimOrder(&state->Engine, ao.OrderId, state->BlotterAmendPxDraft, ao.TpPrice, ao.SlPrice,
-                                                     nowSec))
+                            if (isDeckSat)
+                            {
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::AmendOrder;
+                                cmd.U64Arg = ao.OrderId;
+                                cmd.F64Arg1 = state->BlotterAmendPxDraft;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                                state->EditingAmendOrderId = 0;
+                            }
+                            else if (Trade::AmendSimOrder(&state->Engine, ao.OrderId, state->BlotterAmendPxDraft, ao.TpPrice, ao.SlPrice,
+                                                          nowSec))
                             {
                                 state->EditingAmendOrderId = 0;
                             }
                         }
-                        if (pendingCancelOrdId != 0) Trade::CancelSimOrder(&state->Engine, pendingCancelOrdId);
-                        if (pendingFocusOrdInst >= 0) SelectInstrumentByIndex(state, (u32)pendingFocusOrdInst);
+                        if (pendingCancelOrdId != 0)
+                        {
+                            if (isDeckSat)
+                            {
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::CancelOrder;
+                                cmd.U64Arg = pendingCancelOrdId;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                            }
+                            else
+                                Trade::CancelSimOrder(&state->Engine, pendingCancelOrdId);
+                        }
+                        if (pendingFocusOrdInst >= 0)
+                        {
+                            if (isDeckSat)
+                            {
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::SelectInstrument;
+                                cmd.U32Arg = (u32)pendingFocusOrdInst;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                            }
+                            else
+                                SelectInstrumentByIndex(state, (u32)pendingFocusOrdInst);
+                        }
                     }
                     else if (state->BlotterTab == 2)
                     {

@@ -442,11 +442,13 @@ namespace Trade::Charts::Internal
         const i32 bodyH = MaxI32(10, bodyBot - bodyTop);
         const u32 dCount = f.DrawEnd - f.DrawStart;
 
-        const bool showBtns = ((pr.Right - pr.Left) >= 120);
+        const bool showCloseBtn = ((pr.Right - pr.Left) >= 120);
+        const bool showDetachBtn = showCloseBtn && (f.Eng != nullptr && f.Eng->Prefs.ShowPopoutButtons);
+        const i32 btnExcludeW = showDetachBtn ? 38 : (showCloseBtn ? 20 : 0);
         const Rect32 closeRect = {pr.Right - 17, pr.Top + 2, pr.Right - 3, pr.Top + 15};
         const Rect32 detachRect = {pr.Right - 34, pr.Top + 2, pr.Right - 19, pr.Top + 15};
-        const bool closeHot = showBtns && rt.CanvasMouseOver && PointInRect32(mouse, closeRect);
-        const bool detachHot = showBtns && rt.CanvasMouseOver && PointInRect32(mouse, detachRect);
+        const bool closeHot = showCloseBtn && rt.CanvasMouseOver && PointInRect32(mouse, closeRect);
+        const bool detachHot = showDetachBtn && rt.CanvasMouseOver && PointInRect32(mouse, detachRect);
 
         // Invariant #181A19 15px micro-bezel header strip for sub-pane (drag handle to undock!)
         Renderer::FillRect({pr.Left, pr.Top + 1, pr.Right, pr.Top + headerH + 1}, Endfield::Tokens::ObsidianBezel);
@@ -456,7 +458,7 @@ namespace Trade::Charts::Internal
         const bool splitterHovered =
             !splitterDragging && spState.DragIdx < 0 && !closeHot && !detachHot &&
             ((spState.HoverIdx >= 0 && (u32)spState.HoverIdx < spState.Count && spState.Kinds[spState.HoverIdx] == pane.Kind) ||
-             (rt.CanvasMouseOver && mouse.X >= pr.Left && mouse.X < pr.Right - 38 && abs(mouse.Y - pr.Top) <= 3));
+             (rt.CanvasMouseOver && mouse.X >= pr.Left && mouse.X < pr.Right - btnExcludeW && abs(mouse.Y - pr.Top) <= 3));
         if (splitterDragging)
         {
             Renderer::FillRect({pr.Left, pr.Top, pr.Right, pr.Top + 2}, Endfield::Tokens::Yellow);
@@ -472,7 +474,8 @@ namespace Trade::Charts::Internal
             Renderer::FillRect({pr.Left, pr.Top, pr.Right, pr.Top + 1}, f.SepCol);
         }
 
-        const Rect32 hdrRect = {pr.Left + 5, pr.Top + 1, showBtns ? (detachRect.Left - 4) : (pr.Right - 6), pr.Top + headerH + 1};
+        const i32 hdrRight = showDetachBtn ? (detachRect.Left - 4) : (showCloseBtn ? (closeRect.Left - 4) : (pr.Right - 6));
+        const Rect32 hdrRect = {pr.Left + 5, pr.Top + 1, hdrRight, pr.Top + headerH + 1};
         const Rect32 bodyRect = {pr.Left, bodyTop, pr.Right, bodyBot};
 
         f32* xs = SArena_PushArray<f32>(f.Scratch, dCount);
@@ -503,16 +506,19 @@ namespace Trade::Charts::Internal
         }
         Renderer::PopClipRect();
 
-        if (showBtns)
+        if (showDetachBtn)
         {
-            // [↗] Pop-out to independent native OS indicator window
+            // Optional [↗] Pop-out to independent native OS indicator window (hidden by default; drag header directly)
             Renderer::FillRect(detachRect, detachHot ? Endfield::Tokens::Yellow : Endfield::Tokens::ChartWellDark);
             Renderer::DrawRect(detachRect, detachHot ? Endfield::Tokens::NearBlack : Color(0x303633), 1);
             Renderer::DrawString(FrameText(S("↗")), detachRect, detachHot ? Endfield::Tokens::NearBlack : Endfield::Tokens::Yellow,
                                  TabularFont(Endfield::UiFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                  Renderer::TextOverflow::Hidden);
             RegisterInlineHitAction(InlineBtnAction::DetachSubPane, (u64)pane.Kind, detachRect);
+        }
 
+        if (showCloseBtn)
+        {
             // [×] Close sub-pane
             Renderer::FillRect(closeRect, closeHot ? Endfield::Tokens::Red : Endfield::Tokens::ChartWellDark);
             Renderer::DrawRect(closeRect, closeHot ? Endfield::Tokens::NearBlack : Color(0x303633), 1);

@@ -343,7 +343,7 @@ namespace Trade::Panels
                 break;
             case CmdActionId::DockAllIndicators:
                 ExitSettingsViewIfOpen(state);
-                DockAllSubIndicators(state);
+                DockAllDetachedWindows(state);
                 break;
             case CmdActionId::ToggleSubObv:
                 ExitSettingsViewIfOpen(state);

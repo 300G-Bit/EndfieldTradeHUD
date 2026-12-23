@@ -27,6 +27,7 @@ loopui_add_app(EndfieldTradeHUD
 
         # Services layer
         src/services/indicator_satellite_client_win32.cpp
+        src/services/indicator_satellite_deck_win32.cpp
         src/services/indicator_satellite_snap_win32.cpp
         src/services/indicator_satellite_win32.cpp
         src/services/okx/okx_api_win32.cpp
@@ -67,6 +68,7 @@ loopui_add_app(EndfieldTradeHUD
         src/ui/panels/chart_order_card.cpp
         src/ui/panels/chart_stage.cpp
         src/ui/panels/command_palette.cpp
+        src/ui/panels/deck_float_panel.cpp
         src/ui/panels/kpi_strip.cpp
         src/ui/panels/order_ticket.cpp
         src/ui/panels/overlays.cpp

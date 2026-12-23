@@ -34,18 +34,14 @@ namespace Trade
             const f64 h = Json::AsNumber(jh, 0.0);
             if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) || !std::isfinite(h) || w < (f64)minW || w > 32768.0 ||
                 h < (f64)minH || h > 32768.0 || x <= -30000.0 || x > 32768.0 || y <= -30000.0 || y > 32768.0)
-            {
                 return false;
-            }
 
             const i32 ix = (i32)std::llround(x);
             const i32 iy = (i32)std::llround(y);
             const i32 iw = (i32)std::llround(w);
             const i32 ih = (i32)std::llround(h);
             if (iw < minW || iw > 32768 || ih < minH || ih > 32768 || ix <= -30000 || ix > 32768 || iy <= -30000 || iy > 32768)
-            {
                 return false;
-            }
 
             *outState = {true, Json::AsBool(Json::Get(win, S("maximized")), false), ix, iy, iw, ih};
             return true;
@@ -61,6 +57,44 @@ namespace Trade
             Json::ObjectSet(a, &jw, S("height"), Json::MakeNumber((f64)wp.Height));
             Json::ObjectSet(a, &jw, S("maximized"), Json::MakeBool(wp.Maximized));
             return jw;
+        }
+
+        void WriteWindowPlacementArray(SArena* a, Json::Value* root, const SChar* key, const WindowPlacementState* items, u32 count,
+                                       i32 minW, i32 minH)
+        {
+            u32 saved = 0;
+            for (u32 i = 0; i < count; i++)
+            {
+                const WindowPlacementState& w = items[i];
+                if (w.HasSaved && w.Width >= minW && w.Height >= minH && w.X > -30000 && w.Y > -30000) saved++;
+            }
+            if (saved == 0) return;
+            Json::Value arr = Json::MakeArray(a, saved);
+            for (u32 i = 0; i < count; i++)
+            {
+                const WindowPlacementState& w = items[i];
+                if (w.HasSaved && w.Width >= minW && w.Height >= minH && w.X > -30000 && w.Y > -30000)
+                    Json::ArrayPush(a, &arr, SerializeWindowPlacement(a, w, (i32)i));
+            }
+            Json::ObjectSet(a, root, key, arr);
+        }
+
+        void ReadWindowPlacementArray(const Json::Value* root, const Json::Value* prefs, const SChar* key, WindowPlacementState* outItems,
+                                      u32 count, i32 minW, i32 minH)
+        {
+            const Json::Value* arr = Json::Get(root, key);
+            if (!Json::IsArray(arr) && Json::IsObject(prefs)) arr = Json::Get(prefs, key);
+            if (!Json::IsArray(arr)) return;
+            for (u32 i = 0; i < arr->ArrayValue.Count; i++)
+            {
+                const Json::Value* jw = &arr->ArrayValue.Items[i];
+                const Json::Value* jid = Json::IsObject(jw) ? Json::Get(jw, S("id")) : nullptr;
+                if (!Json::IsNumber(jid)) continue;
+                const f64 idNum = Json::AsNumber(jid, -1.0);
+                if (!std::isfinite(idNum) || idNum < 0.0 || idNum >= (f64)count) continue;
+                const u32 idx = (u32)std::llround(idNum);
+                if (idx < count) TryParseWindowPlacement(jw, minW, minH, &outItems[idx]);
+            }
         }
 
         const Json::Value* LookupPrefOrRootNumber(const Json::Value* prefs, const Json::Value* root, const SChar* key)
@@ -385,7 +419,7 @@ namespace Trade
         SArenaTemp scratch = SArena_BeginScratch();
         SArena* a = scratch.Arena;
 
-        Json::Value root = Json::MakeObject(a, 12);
+        Json::Value root = Json::MakeObject(a, 13);
         Json::ObjectSet(a, &root, S("mode"), Json::MakeNumber((f64)(u8)eng->Mode));
         Json::ObjectSet(a, &root, S("selectedInstrument"), Json::MakeNumber((f64)eng->SelectedInstrument));
         Json::ObjectSet(a, &root, S("selectedInstId"), Json::MakeString(a, ActiveInstrument(eng).InstId));
@@ -394,27 +428,9 @@ namespace Trade
 
         const WindowPlacementState& wp = eng->Prefs.Window;
         if (wp.HasSaved && wp.Width >= 640 && wp.Height >= 480 && wp.X > -30000 && wp.Y > -30000)
-        {
             Json::ObjectSet(a, &root, S("window"), SerializeWindowPlacement(a, wp));
-        }
-
-        u32 savedIndWins = 0;
-        for (u32 i = 0; i < MaxSubIndicators; i++)
-        {
-            const WindowPlacementState& iw = eng->Prefs.IndicatorWindows[i];
-            if (iw.HasSaved && iw.Width >= 360 && iw.Height >= 160 && iw.X > -30000 && iw.Y > -30000) savedIndWins++;
-        }
-        if (savedIndWins > 0)
-        {
-            Json::Value indWinArr = Json::MakeArray(a, savedIndWins);
-            for (u32 i = 0; i < MaxSubIndicators; i++)
-            {
-                const WindowPlacementState& iw = eng->Prefs.IndicatorWindows[i];
-                if (!iw.HasSaved || iw.Width < 360 || iw.Height < 160 || iw.X <= -30000 || iw.Y <= -30000) continue;
-                Json::ArrayPush(a, &indWinArr, SerializeWindowPlacement(a, iw, (i32)i));
-            }
-            Json::ObjectSet(a, &root, S("indicatorWindows"), indWinArr);
-        }
+        WriteWindowPlacementArray(a, &root, S("indicatorWindows"), eng->Prefs.IndicatorWindows, MaxSubIndicators, 360, 160);
+        WriteWindowPlacementArray(a, &root, S("deckWindows"), eng->Prefs.DeckWindows, MaxDeckModules, 260, 180);
 
         u32 effSubMask = eng->Prefs.SubIndicatorActiveMask & AllSubIndicatorsMask;
         const u32 legLow5 = eng->Prefs.LegacyLow5SubMask();
@@ -423,8 +439,9 @@ namespace Trade
             effSubMask = (effSubMask & ~0x1Fu) | legLow5;
         }
         const u32 effDetachedMask = eng->Prefs.DetachedIndicatorMask & effSubMask;
+        const u32 effDeckMask = (u32)(eng->Prefs.DetachedDeckMask & AllDeckModulesMask);
 
-        Json::Value prefs = Json::MakeObject(a, 27);
+        Json::Value prefs = Json::MakeObject(a, 29);
         Json::ObjectSet(a, &prefs, S("showRightOrderRail"), Json::MakeBool(eng->Prefs.ShowRightOrderRail));
         Json::ObjectSet(a, &prefs, S("useConfirmBand"), Json::MakeBool(eng->Prefs.UseConfirmBand));
         Json::ObjectSet(a, &prefs, S("useChartOrderConfirm"), Json::MakeBool(eng->Prefs.UseChartOrderConfirm));
@@ -453,6 +470,8 @@ namespace Trade
         Json::ObjectSet(a, &prefs, S("chartDeckRatio"), Json::MakeNumber((f64)ClampF32(eng->Prefs.ChartDeckRatio, 0.42f, 0.80f, 0.60f)));
         Json::ObjectSet(a, &prefs, S("lightChartPaperWell"), Json::MakeBool(eng->Prefs.LightChartPaperWell));
         Json::ObjectSet(a, &prefs, S("magneticWindowSnap"), Json::MakeBool(eng->Prefs.MagneticWindowSnap));
+        Json::ObjectSet(a, &prefs, S("showPopoutButtons"), Json::MakeBool(eng->Prefs.ShowPopoutButtons));
+        Json::ObjectSet(a, &prefs, S("detachedDeckMask"), Json::MakeNumber((f64)effDeckMask));
         Json::ObjectSet(a, &prefs, S("primaryChartMode"),
                         Json::MakeNumber((f64)(eng->Prefs.PrimaryChartMode < 6 ? eng->Prefs.PrimaryChartMode : 1)));
         Json::ObjectSet(a, &prefs, S("simInitialUsdt"), Json::MakeNumber(eng->Prefs.SimInitialUsdt));
@@ -570,6 +589,7 @@ namespace Trade
             }
             eng->Prefs.LightChartPaperWell = Json::AsBool(Json::Get(prefs, S("lightChartPaperWell")), eng->Prefs.LightChartPaperWell);
             eng->Prefs.MagneticWindowSnap = Json::AsBool(Json::Get(prefs, S("magneticWindowSnap")), true);
+            eng->Prefs.ShowPopoutButtons = Json::AsBool(Json::Get(prefs, S("showPopoutButtons")), false);
 
             const u32 chartModeVal = Json::AsUInt(Json::Get(prefs, S("primaryChartMode")), (u32)eng->Prefs.PrimaryChartMode);
             eng->Prefs.PrimaryChartMode = chartModeVal < 6 ? (u8)chartModeVal : 1;
@@ -581,10 +601,13 @@ namespace Trade
             eng->Prefs.Site = siteVal <= 3 ? (OkxSite)siteVal : OkxSite::Global;
         }
 
+        if (!Json::IsObject(prefs) || !Json::Get(prefs, S("showPopoutButtons")))
+            eng->Prefs.ShowPopoutButtons = Json::AsBool(Json::Get(&root, S("showPopoutButtons")), false);
+
         if (const Json::Value* jSubMask = LookupPrefOrRootNumber(prefs, &root, S("subIndicatorActiveMask")))
         {
             const f64 maskNum = Json::AsNumber(jSubMask, (f64)eng->Prefs.SubIndicatorActiveMask);
-            if (std::isfinite(maskNum) && maskNum >= 0.0)
+            if (std::isfinite(maskNum) && maskNum >= 0.0 && maskNum <= 65535.0)
             {
                 eng->Prefs.SubIndicatorActiveMask = ((u32)maskNum) & AllSubIndicatorsMask;
                 eng->Prefs.SyncLegacySubBoolsFromMask();
@@ -593,36 +616,24 @@ namespace Trade
         if (const Json::Value* jDetMask = LookupPrefOrRootNumber(prefs, &root, S("detachedIndicatorMask")))
         {
             const f64 detNum = Json::AsNumber(jDetMask, 0.0);
-            if (std::isfinite(detNum) && detNum >= 0.0)
+            if (std::isfinite(detNum) && detNum >= 0.0 && detNum <= 65535.0)
             {
                 eng->Prefs.DetachedIndicatorMask = ((u32)detNum) & AllSubIndicatorsMask;
                 eng->Prefs.SubIndicatorActiveMask |= eng->Prefs.DetachedIndicatorMask;
                 eng->Prefs.SyncLegacySubBoolsFromMask();
             }
         }
+        eng->Prefs.DetachedDeckMask = 0u;
+        if (const Json::Value* jDeckMask = LookupPrefOrRootNumber(prefs, &root, S("detachedDeckMask")))
+        {
+            const f64 deckNum = Json::AsNumber(jDeckMask, 0.0);
+            if (std::isfinite(deckNum) && deckNum >= 0.0 && deckNum <= 65535.0)
+                eng->Prefs.DetachedDeckMask = (u8)(((u32)deckNum) & AllDeckModulesMask);
+        }
 
         TryParseWindowPlacement(Json::Get(&root, S("window")), 640, 480, &eng->Prefs.Window);
-
-        const Json::Value* indWinArr = Json::Get(&root, S("indicatorWindows"));
-        if (!Json::IsArray(indWinArr) && Json::IsObject(prefs))
-        {
-            indWinArr = Json::Get(prefs, S("indicatorWindows"));
-        }
-        if (Json::IsArray(indWinArr))
-        {
-            for (u32 i = 0; i < indWinArr->ArrayValue.Count; i++)
-            {
-                const Json::Value* jw = &indWinArr->ArrayValue.Items[i];
-                if (!Json::IsObject(jw)) continue;
-                const Json::Value* jid = Json::Get(jw, S("id"));
-                if (!Json::IsNumber(jid)) continue;
-                const f64 idNum = Json::AsNumber(jid, -1.0);
-                if (!std::isfinite(idNum) || idNum < 0.0 || idNum >= (f64)MaxSubIndicators) continue;
-                const u32 idx = (u32)std::llround(idNum);
-                if (idx >= MaxSubIndicators) continue;
-                TryParseWindowPlacement(jw, 360, 160, &eng->Prefs.IndicatorWindows[idx]);
-            }
-        }
+        ReadWindowPlacementArray(&root, prefs, S("indicatorWindows"), eng->Prefs.IndicatorWindows, MaxSubIndicators, 360, 160);
+        ReadWindowPlacementArray(&root, prefs, S("deckWindows"), eng->Prefs.DeckWindows, MaxDeckModules, 260, 180);
 
         // Restore watchlist & custom instruments BEFORE selectedInstrument resolution
         bool reseededInst[MaxInstruments] = {};

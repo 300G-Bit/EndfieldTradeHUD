@@ -16,6 +16,7 @@ namespace Trade::Panels
         {
             u64 SplitterId = 0;
             u64 BottomDeckId = 0;
+            u32 DockedCount = 0;
             bool SplitterActive = false;
         };
         CadJunctionState g_cadJunction = {};
@@ -101,7 +102,7 @@ namespace Trade::Panels
         void RenderCenterStageCadCrossesFg(UI::Element* el)
         {
             (void)el;
-            if (g_cadJunction.SplitterId == 0 || g_cadJunction.BottomDeckId == 0) return;
+            if (g_cadJunction.SplitterId == 0 || g_cadJunction.BottomDeckId == 0 || g_cadJunction.DockedCount < 2u) return;
             const UI::Element* spEl = UI::GetElement(UI::ElementID(g_cadJunction.SplitterId));
             const UI::Element* deckEl = UI::GetElement(UI::ElementID(g_cadJunction.BottomDeckId));
             if (!spEl || !deckEl) return;
@@ -115,6 +116,7 @@ namespace Trade::Panels
                 Endfield::DrawReseauCross({cutX1, midY}, 5);
             }
 
+            if (g_cadJunction.DockedCount < 3u) return;
             const UI::Element* col2 = UI::NextSiblingOf(col1);
             if (!col2) return;
             const i32 cutX2 = col2->Geometry.BorderRect.Right - 1;
@@ -131,20 +133,29 @@ namespace Trade::Panels
     void BuildCenterStage(AppState* state)
     {
         RefreshTicketInitialPrice(state);
+        UpdateDeckHeaderDrag(state);
 
         const Trade::UiLang lang = state->Engine.Language;
         const u32 instIdx = state->Engine.SelectedInstrument < state->Engine.InstrumentCount ? state->Engine.SelectedInstrument : 0;
         const Trade::InstrumentSpec& spec = state->Engine.Instruments[instIdx];
 
+        const bool watchDocked = !state->Engine.Prefs.IsDeckDetached(Trade::DeckModuleId::Watchlist);
+        const bool blotterDocked = !state->Engine.Prefs.IsDeckDetached(Trade::DeckModuleId::Blotter);
+        const bool bookDocked = !state->Engine.Prefs.IsDeckDetached(Trade::DeckModuleId::OrderBook);
+        const u32 dockedCount = (u32)watchDocked + (u32)blotterDocked + (u32)bookDocked;
+        const bool showBottomDeck = !state->ChartView.ChartMaximized && (dockedCount > 0u);
+
         state->ActiveStreamMode = state->Engine.MarketStreamMode;
         g_cadJunction.SplitterId = 0;
         g_cadJunction.BottomDeckId = 0;
+        g_cadJunction.DockedCount = dockedCount;
         g_cadJunction.SplitterActive = state->DeckSplitterDragging;
 
         const Size32 winSz = UI::GetWindowSize();
         const i32 availW = winSz.Width - (state->Engine.Prefs.ShowRightOrderRail ? 268 : 0);
-        const i32 availDeckH =
-            (winSz.Height - (i32)UI::AppBar::Height() - 26 - 5) > 360 ? (winSz.Height - (i32)UI::AppBar::Height() - 26 - 5) : 360;
+        const i32 fullCenterH =
+            (winSz.Height - (i32)UI::AppBar::Height() - 26) > 365 ? (winSz.Height - (i32)UI::AppBar::Height() - 26) : 365;
+        const i32 availDeckH = (fullCenterH - 5) > 360 ? (fullCenterH - 5) : 360;
         const f32 rawRatio = state->Engine.Prefs.ChartDeckRatio;
         const f32 clampedRatio = (std::isfinite(rawRatio) && rawRatio >= 0.42f && rawRatio <= 0.80f) ? rawRatio : 0.60f;
         const i32 minTopH = 220;
@@ -168,7 +179,7 @@ namespace Trade::Panels
                                                .Column()
                                                .Gap(0)
                                                .BackgroundColor(Endfield::PanelBg());
-            if (state->ChartView.ChartMaximized)
+            if (!showBottomDeck)
                 upperOpts.FlexGrow(1);
             else
                 upperOpts.Height(UI::SizePixels((u16)topStageH)).FlexShrink(0);
@@ -561,7 +572,7 @@ namespace Trade::Panels
                 UI::EndContainer();
 
                 // Full-Width Chart Stage (flush zero-gap K-line canvas + draggable right-of-cursor chart_ord_card)
-                const i32 estStageH = state->ChartView.ChartMaximized ? (availDeckH - 46) : (topStageH - 46);
+                const i32 estStageH = !showBottomDeck ? (fullCenterH - 46) : (topStageH - 46);
                 state->LastChartStageHeight = estStageH;
                 UI::Element& stageEl = UI::BeginContainer(
                     S("chart_stage"), UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Column());
@@ -582,6 +593,8 @@ namespace Trade::Panels
                         const i32 fallbackTop = (i32)UI::AppBar::Height() + 26 + 46;
                         state->LastChartStageRect = {stageLeft, fallbackTop, stageLeft + availW, fallbackTop + estStageH};
                     }
+                    Trade::Satellite::UpdateMasterChartStageClientRect(state->LastChartStageRect.Left, state->LastChartStageRect.Top,
+                                                                       state->LastChartStageRect.Right, state->LastChartStageRect.Bottom);
 
                     const bool preDraftActive = state->ChartView.Draft.Active;
                     const u32 preDraftRev = state->ChartView.Draft.Revision;
@@ -597,8 +610,8 @@ namespace Trade::Panels
             }
             UI::EndContainer();
 
-            // 2. DRAGGABLE HORIZONTAL CAD SPLITTER + LOWER 3-MODULE DECK (Watchlist | Blotter | OrderBook & 24h Telemetry)
-            if (!state->ChartView.ChartMaximized)
+            // 2. DRAGGABLE HORIZONTAL CAD SPLITTER + ADAPTIVE LOWER 1..3-MODULE DECK
+            if (showBottomDeck)
             {
                 UI::Element& splitEl = UI::MakeElement(S("deck_splitter"), UI::ElementOptions{}
                                                                                .Width(UI::SizeFill())
@@ -638,49 +651,46 @@ namespace Trade::Panels
                     S("bottom_deck"), UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Row().Gap(0));
                 g_cadJunction.BottomDeckId = deckEl.ID.Value;
                 {
-                    // Bottom-Left: MOD // 01 · WATCHLIST
-                    BuildLeftWatchlistRail(state);
+                    const bool splitTwoWings = (dockedCount == 2u && !blotterDocked);
 
-                    // Bottom-Center: LEDGER // 02 · EXEC_BLOTTER
-                    BuildBlotterPanel(state);
-
-                    // Bottom-Right: BOOK // 03 · L2_DEPTH_&_TAPE (+ Compact 24H Telemetry Footer)
-                    const u16 bookW = (u16)(availW >= 1360 ? 336 : (availW >= 1160 ? 308 : 296));
-                    UI::BeginContainer(S("bottom_book_col"), UI::ElementOptions{}
-                                                                 .FlexShrink(0)
-                                                                 .Width(UI::SizePixels(bookW))
-                                                                 .Height(UI::SizeFill())
-                                                                 .Column()
-                                                                 .Gap(0)
-                                                                 .BackgroundColor(Endfield::PanelBg()));
+                    if (watchDocked)
                     {
-                        SChar tickTag[24];
-                        Trade::FormatPrice(tickTag, 24, spec.TickSize, spec.TickSize);
-                        Endfield::BuildMicroBezel(S("bezel_book"), S("BOOK // 03 · L2_DEPTH_&_TAPE"), tickTag);
-
-                        const f64 pickedBookPx =
-                            Trade::Charts::BuildOrderBookPanel(S("orderbook_panel"), &state->Engine, state->ChartView.UseChinese);
-                        if (pickedBookPx > 0.0)
-                        {
-                            state->TicketType = Trade::OrderType::Limit;
-                            state->TicketPrice = Trade::SnapPriceToTick(pickedBookPx, spec.TickSize);
-                            if (state->TicketQtyInUsdt && state->TicketPrice > 0.0)
-                            {
-                                state->TicketQty = Trade::SnapQtyToLot((state->TicketUsdtDraft + 1e-9) / state->TicketPrice, spec.LotSize);
-                            }
-                            ResetNumberFieldState(state->PriceField);
-                            if (!state->Engine.Prefs.ShowRightOrderRail && state->Engine.Mode == Trade::TradingMode::Sim)
-                            {
-                                state->ChartPostOnly = false;
-                                Trade::Charts::OpenChartOrderAtPrice(&state->Engine, &state->ChartView, pickedBookPx);
-                                state->ChartDraftWasActive = state->ChartView.Draft.Active;
-                                ResetChartOrderFields(state);
-                            }
-                        }
-
-                        BuildOrderBookTelemetryCard(state, instIdx, spec);
+                        BuildLeftWatchlistRail(state, dockedCount == 1u || splitTwoWings, dockedCount == 1u, false);
                     }
-                    UI::EndContainer();
+
+                    if (blotterDocked)
+                    {
+                        BuildBlotterPanel(state, !bookDocked, false);
+                    }
+
+                    if (bookDocked)
+                    {
+                        const u16 bookW = (u16)(availW >= 1360 ? 336 : (availW >= 1160 ? 308 : 296));
+                        UI::ElementOptions bookOpts =
+                            UI::ElementOptions{}.Height(UI::SizeFill()).Column().Gap(0).BackgroundColor(Endfield::PanelBg());
+                        if (dockedCount == 1u || splitTwoWings)
+                            bookOpts.Width(UI::SizeFill()).FlexGrow(1).MinWidth(UI::SizePixels(0));
+                        else
+                            bookOpts.FlexShrink(0).Width(UI::SizePixels(bookW));
+
+                        UI::BeginContainer(S("bottom_book_col"), bookOpts);
+                        {
+                            SChar tickTag[24];
+                            Trade::FormatPrice(tickTag, 24, spec.TickSize, spec.TickSize);
+                            BuildDetachableDeckBezel(state, Trade::DeckModuleId::OrderBook, S("bezel_book"),
+                                                     S("BOOK // 03 · L2_DEPTH_&_TAPE"), tickTag, S("btn_popout_orderbook"));
+
+                            const f64 pickedBookPx =
+                                Trade::Charts::BuildOrderBookPanel(S("orderbook_panel"), &state->Engine, state->ChartView.UseChinese);
+                            if (pickedBookPx > 0.0)
+                            {
+                                ApplyPickedOrderBookPrice(state, pickedBookPx);
+                            }
+
+                            BuildOrderBookTelemetryCard(state, instIdx, spec);
+                        }
+                        UI::EndContainer();
+                    }
                 }
                 UI::EndContainer();
             }

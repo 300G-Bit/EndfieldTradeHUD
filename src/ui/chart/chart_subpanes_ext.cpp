@@ -279,6 +279,9 @@ namespace Trade::Charts
             u32 CandleCount = 0;
             u32 BarIntervalIdx = 2;
             u32 CandleResetRev = 0;
+            u32 BoundBarIntervalIdx = 0xFFFFFFFFu;
+            u32 BoundCandleResetRev = 0xFFFFFFFFu;
+            SChar BoundInstId[32] = {};
             u8 IndicatorIdx = 0;
             bool MouseOver = false;
             bool HorizMoving = false;
@@ -536,6 +539,30 @@ namespace Trade::Charts
 
         const f32 minVisF = Internal::MinZoomBarsForCount(candleCount);
         const f32 maxVisF = Internal::MaxZoomBarsForCount(candleCount);
+
+        const bool instChanged = (SStr_Compare(spec.InstId, g_detRt.BoundInstId) != 0);
+        const bool barChanged = (barIntervalIdx != g_detRt.BoundBarIntervalIdx);
+        const bool revChanged = (candleResetRev != g_detRt.BoundCandleResetRev);
+        if (instChanged || barChanged || revChanged)
+        {
+            const bool wasBound = (g_detRt.BoundBarIntervalIdx != 0xFFFFFFFFu);
+            SStr_Copy(g_detRt.BoundInstId, 32, spec.InstId);
+            g_detRt.BoundBarIntervalIdx = barIntervalIdx;
+            g_detRt.BoundCandleResetRev = candleResetRev;
+            g_detRt.ScaleLatch = {};
+            vs->PanVelocityF = 0.0f;
+            if (wasBound && (barChanged || instChanged))
+            {
+                vs->PanBars = 0;
+                vs->PanBarsF = 0.0f;
+                vs->TargetPanBarsF = 0.0f;
+            }
+            vs->TargetVisibleBarsF = Internal::ClampF32(vs->TargetVisibleBarsF, minVisF, maxVisF);
+            vs->VisibleBarsF = vs->TargetVisibleBarsF;
+            const f32 maxPan = Internal::MaxF32(0.0f, (f32)candleCount - vs->VisibleBarsF);
+            vs->TargetPanBarsF = Internal::ClampF32(vs->TargetPanBarsF, 0.0f, maxPan);
+            vs->PanBarsF = vs->TargetPanBarsF;
+        }
 
         g_detRt.Spec = &spec;
         g_detRt.Bars = bars;

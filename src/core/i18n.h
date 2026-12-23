@@ -81,6 +81,16 @@ namespace Trade
         {
             return SubChartTitle(lang, (u32)id);
         }
+        const SChar* DeckModuleShortName(UiLang lang, u32 idx) noexcept;
+        const SChar* DeckModuleCode(u32 idx) noexcept;
+        inline const SChar* DeckModuleShortName(UiLang lang, DeckModuleId id) noexcept
+        {
+            return DeckModuleShortName(lang, (u32)id);
+        }
+        inline const SChar* DeckModuleCode(DeckModuleId id) noexcept
+        {
+            return DeckModuleCode((u32)id);
+        }
         const SChar* DockIndicatorBtn(UiLang lang) noexcept;
         const SChar* DockAllIndicatorsBtn(UiLang lang) noexcept;
         const SChar* MagneticSnapBtn(UiLang lang) noexcept;
@@ -217,6 +227,8 @@ namespace Trade
         const SChar* SettingsLightPaperWellDesc(UiLang lang) noexcept;
         const SChar* SettingsMagneticSnapChk(UiLang lang) noexcept;
         const SChar* SettingsMagneticSnapDesc(UiLang lang) noexcept;
+        const SChar* SettingsShowPopoutBtnsChk(UiLang lang) noexcept;
+        const SChar* SettingsShowPopoutBtnsDesc(UiLang lang) noexcept;
         const SChar* SettingsChartModeLabel(UiLang lang) noexcept;
         const SChar* SettingsChartModeDesc(UiLang lang) noexcept;
         const SChar* SettingsCloseBtn(UiLang lang) noexcept;

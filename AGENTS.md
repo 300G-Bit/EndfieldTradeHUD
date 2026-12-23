@@ -78,7 +78,7 @@ Aligned with LoopUI's Data-Oriented / Orthodox C++20 style (`loopui/docs/archite
 
 - **Instant Clean Exit (`<100 ms` steady-state)**:
   - Every background thread and subprocess tree must support immediate cancellation on `App::Shutdown()` (before LoopUI destroys the window).
-  - Windows CLI child trees (`cmd.exe` -> `node.exe`) and detached native OS indicator satellite processes (`--satellite-ind=<0..9>`) must run inside Win32 Job Objects (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) terminated atomically on shutdown so blocking `ReadFile` / `Tasks::Cancel` calls unblock immediately with zero orphan processes.
+  - Windows CLI child trees (`cmd.exe` -> `node.exe`) and detached native OS satellite processes (`--satellite-ind=<0..9>` and `--satellite-deck=<0..2>`) must run inside Win32 Job Objects (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) terminated atomically on shutdown so blocking `ReadFile` / `Tasks::Cancel` calls unblock immediately with zero orphan processes.
 - **Zero-Wasted-Frames & 0% Idle CPU**:
   - Do **not** call `UI::RequestNextFrame(...)` inside `EventQueue::Call` handlers or `App::Begin()` when those callbacks already woke the current frame (that queues a redundant back-to-back frame).
   - Smooth damped animations must have sensible pixel-scale convergence epsilons so rendering settles cleanly to 0% idle CPU.

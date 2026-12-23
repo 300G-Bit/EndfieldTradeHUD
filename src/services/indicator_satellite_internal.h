@@ -6,13 +6,16 @@
 namespace Trade::Satellite::Detail
 {
     inline constexpr u32 kShmMagic = 0x45465341u; // 'EFSA'
-    inline constexpr u32 kShmVersion = 2u;
+    inline constexpr u32 kShmVersion = 3u;
     inline constexpr i32 kSatMinWidth = 360;
     inline constexpr i32 kSatMinHeight = 160;
     inline constexpr i32 kSatDefaultWidth = 720;
     inline constexpr i32 kSatDefaultHeight = 250;
     inline constexpr i32 kMagneticSnapDistPx = 14;
     inline constexpr i32 kMagneticGlueTolPx = 2;
+    inline constexpr u32 kDeckCmdRingSize = 8u;
+    inline constexpr u32 kAllSatelliteSlotsMask = (1u << MaxSatelliteSlots) - 1u;
+    inline constexpr u32 kDeckSlotsMask = AllDeckModulesMask << MaxSubIndicators;
 
     struct SnapRect32
     {
@@ -47,6 +50,34 @@ namespace Trade::Satellite::Detail
         u8 Reserved[2];
     };
 
+    struct MasterDeckPayload
+    {
+        u32 InstrumentCount;
+        u32 SelectedInstrument;
+        u32 SelectedBarIndex;
+        u32 SelectedTradeCount;
+        StreamMode MarketStreamMode;
+        TradingMode Mode;
+        u8 OkxSyncInFlight;
+        u8 Reserved;
+        u64 LastMarketUpdateMs;
+        u64 LiveServerEpochMs;
+        InstrumentSpec Instruments[MaxInstruments];
+        bool HasLiveBook[MaxInstruments];
+        OrderBookSnapshot SelectedBook;
+        MarketTradeItem SelectedTrades[MaxRecentTrades];
+        TechnicalSnapshot SelectedTechnicals;
+        PaperLedger SimLedger;
+        OkxRealSnapshot RealOkx;
+        UiPreferences Prefs;
+    };
+
+    struct MasterCatalogPayload
+    {
+        u32 CatalogCount;
+        CatalogInstrument Catalog[MaxCatalogItems];
+    };
+
     struct SatelliteSlot
     {
         WindowPlacementState InitialPlacement;
@@ -56,6 +87,7 @@ namespace Trade::Satellite::Detail
         u32 HasVisRect;
         u32 NativeHwndLo;
         u32 NativeHwndHi;
+        u32 ProcessId;
         u32 QuitRequested;
         u32 FocusRequested;
         u32 RedockRequested;
@@ -69,6 +101,8 @@ namespace Trade::Satellite::Detail
         u64 HoverTickMs;
         u32 SnapToggleSeq;
         u32 SnapToggleValue;
+        u32 CmdWriteSeq;
+        SatelliteDeckCmd CmdRing[kDeckCmdRingSize];
     };
 
     struct SatelliteSharedBlock
@@ -79,17 +113,26 @@ namespace Trade::Satellite::Detail
         u32 MasterShuttingDown;
         u32 MasterMarketGen;
         u32 MasterUiGen;
+        u32 MasterDeckGen;
+        u32 MasterCatalogGen;
         u32 ClientDirtyGen;
+        u32 MasterHwndLo;
+        u32 MasterHwndHi;
         SnapRect32 MasterVisRect;
         u32 MasterHasVisRect;
+        SnapRect32 MasterChartVisRect;
+        u32 MasterHasChartVisRect;
         MasterMarketPayload Market;
         MasterUiPayload Ui;
-        SatelliteSlot Slots[MaxSubIndicators];
+        MasterDeckPayload Deck;
+        MasterCatalogPayload Catalog;
+        SatelliteSlot Slots[MaxSatelliteSlots];
     };
 
     struct MarketDiffSignature
     {
         bool Valid;
+        bool HasLive;
         u32 InstIdx;
         u32 BarIdx;
         u32 ResetRev;
@@ -135,21 +178,27 @@ namespace Trade::Satellite::Detail
         void* RebuildEvent;
         void* MasterWakeEvent;
         SatelliteSharedBlock* Shm;
-        void* SlotWakeEvents[MaxSubIndicators];
+        void* SlotWakeEvents[MaxSatelliteSlots];
         SThread WatcherThread;
         bool ThreadStarted;
         bool CachedRemoteHoverActive;
         bool HasPrevMasterVis;
+        bool MasterWasIconic;
+        bool HasChartClientRect;
         u32 ShuttingDown;
         u32 UiWakePending;
         u32 MagneticSnapAtomic;
         u32 LastSeenClientDirtyGen;
         u32 ViewportEpoch;
         u32 CachedRemoteHoverIdx;
+        u32 HiddenWithMasterMask;
+        u32 LastCatalogCount;
         SnapRect32 PrevMasterVis;
+        SnapRect32 ChartClientRect;
         SLock ProcLock;
         SLock SnapLock;
-        MasterSlotRuntime Procs[MaxSubIndicators];
+        u32 LastCmdReadSeq[MaxSatelliteSlots];
+        MasterSlotRuntime Procs[MaxSatelliteSlots];
         MarketDiffSignature LastMarketSig;
         UiDiffSignature LastUiSig;
     };
@@ -169,11 +218,16 @@ namespace Trade::Satellite::Detail
         bool RedockTriggered;
         bool LastSentHoverActive;
         bool InitialSnapChecked;
+        bool DeckSynced;
+        bool CatalogSynced;
+        bool CachedOkxSyncInFlight;
         u32 ShuttingDown;
         u32 UiWakePending;
         u32 MagneticSnapAtomic;
         u32 LastMarketGen;
         u32 LastUiGen;
+        u32 LastDeckGen;
+        u32 LastCatalogGen;
         u32 LastMasterViewportEpoch;
         u32 LastSentHoverIdx;
         f32 LastSentVis;
@@ -186,6 +240,8 @@ namespace Trade::Satellite::Detail
     static_assert(__is_trivially_destructible(SnapRect32), "SnapRect32 must stay trivially destructible");
     static_assert(__is_trivially_destructible(MasterMarketPayload), "MasterMarketPayload must stay trivially destructible");
     static_assert(__is_trivially_destructible(MasterUiPayload), "MasterUiPayload must stay trivially destructible");
+    static_assert(__is_trivially_destructible(MasterDeckPayload), "MasterDeckPayload must stay trivially destructible");
+    static_assert(__is_trivially_destructible(MasterCatalogPayload), "MasterCatalogPayload must stay trivially destructible");
     static_assert(__is_trivially_destructible(SatelliteSlot), "SatelliteSlot must stay trivially destructible");
     static_assert(__is_trivially_destructible(SatelliteSharedBlock), "SatelliteSharedBlock must stay trivially destructible");
     static_assert(__is_trivially_destructible(MarketDiffSignature), "MarketDiffSignature must stay trivially destructible");
@@ -193,6 +249,7 @@ namespace Trade::Satellite::Detail
     static_assert(__is_trivially_destructible(MasterSlotRuntime), "MasterSlotRuntime must stay trivially destructible");
     static_assert(__is_trivially_destructible(MasterState), "MasterState must stay trivially destructible");
     static_assert(__is_trivially_destructible(ClientState), "ClientState must stay trivially destructible");
+    static_assert(MaxSatelliteSlots <= 32u, "Satellite slot masks are 32-bit");
 
     inline i32 AbsI32(i32 v)
     {
@@ -210,9 +267,37 @@ namespace Trade::Satellite::Detail
         return v < lo ? lo : (v > hi ? hi : v);
     }
 
-    inline bool IsValidSatPlacement(const WindowPlacementState& p)
+    inline bool IsDeckSlot(u32 slot)
     {
-        return p.HasSaved && p.Width >= kSatMinWidth && p.Height >= kSatMinHeight && p.X > -30000 && p.Y > -30000;
+        return slot >= MaxSubIndicators && slot < MaxSatelliteSlots;
+    }
+
+    inline void SlotMinSize(u32 slot, i32* outW, i32* outH)
+    {
+        static constexpr i32 kDeckMin[MaxDeckModules][2] = {{260, 260}, {420, 220}, {280, 280}};
+        const bool deck = IsDeckSlot(slot);
+        *outW = deck ? kDeckMin[slot - MaxSubIndicators][0] : kSatMinWidth;
+        *outH = deck ? kDeckMin[slot - MaxSubIndicators][1] : kSatMinHeight;
+    }
+
+    inline void SlotDefaultSize(u32 slot, i32* outW, i32* outH)
+    {
+        static constexpr i32 kDeckDef[MaxDeckModules][2] = {{320, 520}, {680, 340}, {350, 540}};
+        const bool deck = IsDeckSlot(slot);
+        *outW = deck ? kDeckDef[slot - MaxSubIndicators][0] : kSatDefaultWidth;
+        *outH = deck ? kDeckDef[slot - MaxSubIndicators][1] : kSatDefaultHeight;
+    }
+
+    inline bool IsValidSatPlacement(const WindowPlacementState& p, i32 minW = kSatMinWidth, i32 minH = kSatMinHeight)
+    {
+        return p.HasSaved && p.Width >= minW && p.Height >= minH && p.X > -30000 && p.Y > -30000;
+    }
+
+    inline bool IsValidSlotPlacement(const WindowPlacementState& p, u32 slot)
+    {
+        i32 minW = 0, minH = 0;
+        SlotMinSize(slot, &minW, &minH);
+        return IsValidSatPlacement(p, minW, minH);
     }
 
     inline bool SamePlacement(const WindowPlacementState& a, const WindowPlacementState& b)
@@ -230,16 +315,31 @@ namespace Trade::Satellite::Detail
         return false;
     }
 
-    inline void StoreSlotNativeHwnd(SatelliteSlot& s, void* h)
+    inline bool IsRectOverlapping(const SnapRect32& a, const SnapRect32& b)
+    {
+        return b.Left < a.Right && b.Right > a.Left && b.Top < a.Bottom && b.Bottom > a.Top;
+    }
+
+    inline void StoreHwndPair(u32* lo, u32* hi, void* h)
     {
         const u64 raw = (u64)(uintptr_t)h;
-        SAtomicStore(&s.NativeHwndLo, (u32)(raw & 0xFFFFFFFFull));
-        SAtomicStore(&s.NativeHwndHi, (u32)(raw >> 32));
+        SAtomicStore(lo, (u32)(raw & 0xFFFFFFFFull));
+        SAtomicStore(hi, (u32)(raw >> 32));
+    }
+
+    inline void* LoadHwndPair(const u32* lo, const u32* hi)
+    {
+        return (void*)(uintptr_t)(((u64)SAtomicLoad(hi) << 32) | (u64)SAtomicLoad(lo));
+    }
+
+    inline void StoreSlotNativeHwnd(SatelliteSlot& s, void* h)
+    {
+        StoreHwndPair(&s.NativeHwndLo, &s.NativeHwndHi, h);
     }
 
     inline void* LoadSlotNativeHwnd(const SatelliteSlot& s)
     {
-        return (void*)(uintptr_t)(((u64)SAtomicLoad(&s.NativeHwndHi) << 32) | (u64)SAtomicLoad(&s.NativeHwndLo));
+        return LoadHwndPair(&s.NativeHwndLo, &s.NativeHwndHi);
     }
 
     inline void FormatIpcNames(const SChar* pfx, SChar* outShm, SChar* outMtx, SChar* outMWake)
@@ -254,15 +354,29 @@ namespace Trade::Satellite::Detail
         SStr_Format(outSWake, 128, S("%s_SWake_%u"), pfx, (u32)idx);
     }
 
+    // indicator_satellite_win32.cpp (master)
     MasterState* GetMasterState();
+    bool PopOutSlot(EngineState* eng, u8 slot, bool placeAtCursorScreenPos);
+    void CloseSlotsByMask(EngineState* eng, u32 slotMask, u32 waitMs);
+
+    // indicator_satellite_client_win32.cpp (client)
     ClientState* GetClientState();
     u8 GetClientSlotIndex();
+    bool ClientBeginFrame(void** outHwnd);
+    void ClientSyncUiPayloadLocked();
+    void ClientEndFrame(void* satHwnd, WindowPlacementState* ioLivePlacement);
 
+    // indicator_satellite_snap_win32.cpp (DWM snap, glued follow, cluster z-order)
     void EnsureMasterSnapSubclassed();
     void UnsubclassMasterSnap();
     void SyncMasterVisibleRectAndFollow(void* masterHwnd, bool allowGluedFollow);
-
+    void SyncMasterWindowCoupling(void* masterHwnd);
+    void ApplyClusterZOrder(SatelliteSharedBlock* shm, i32 forcedInCluster);
     void EnsureSatelliteSnapSubclassed(void* satHwnd);
     void UnsubclassSatelliteSnap();
     void TryInitialSatelliteSnapAndPublish(void* satHwnd, WindowPlacementState* ioLivePlacement);
+
+    // indicator_satellite_deck_win32.cpp (deck payload diff + command ring)
+    bool PopulateDeckPayloadIfChanged(SatelliteSharedBlock* shm, void* shmMutex, const EngineState* eng, bool okxSyncInFlight,
+                                      u32* ioLastCatalogCount);
 } // namespace Trade::Satellite::Detail

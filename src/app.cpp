@@ -15,6 +15,7 @@ namespace App
     {
         Trade::Panels::AppState* g = nullptr;
         Trade::Panels::SatelliteWindowState* g_sat = nullptr;
+        Trade::Panels::AppState* g_satDeck = nullptr;
     } // namespace
 
     void Configure(Host::Config& config)
@@ -34,6 +35,22 @@ namespace App
         SChar exeDir[FileSystem::MaxPathLength] = {};
         Trade::Bridge::GetExecutableDirectory(exeDir, FileSystem::MaxPathLength);
         Endfield::RegisterFonts(permanentArena, exeDir);
+
+        if (Trade::Satellite::IsDeckSatelliteProcess())
+        {
+            g_satDeck = SArena_Push<Trade::Panels::AppState>(permanentArena);
+            memset(g_satDeck, 0, sizeof(*g_satDeck));
+            g_satDeck->ActiveRangeFrac = 0.5f;
+            g_satDeck->SatMagneticSnap = true;
+            g_satDeck->SatObservedSelectedInst = UINT32_MAX;
+            Trade::Charts::InitViewState(&g_satDeck->ChartView);
+            Trade::Panels::InitAppWidgetStates(g_satDeck);
+            Trade::Satellite::InitializeClient(permanentArena, &g_satDeck->SatellitePlacement);
+            i32 minW = 280, minH = 240;
+            Trade::Satellite::GetSatelliteMinSize(&minW, &minH);
+            Trade::WindowPlacement::ApplySaved(g_satDeck->SatellitePlacement, minW, minH);
+            return;
+        }
 
         if (Trade::Satellite::IsSatelliteProcess())
         {
@@ -86,27 +103,7 @@ namespace App
         g->ActiveStreamMode = Trade::StreamMode::OfflineSim;
         g->ScrambleInstIdx = g->Engine.SelectedInstrument;
 
-        g->PriceField = UI::NumberField::MakeState();
-        g->QtyField = UI::NumberField::MakeState();
-        g->TpField = UI::NumberField::MakeState();
-        g->SlField = UI::NumberField::MakeState();
-        g->ChartPriceField = UI::NumberField::MakeState();
-        g->ChartQtyField = UI::NumberField::MakeState();
-        g->ChartTpField = UI::NumberField::MakeState();
-        g->ChartSlField = UI::NumberField::MakeState();
-        g->BlotterTpField = UI::NumberField::MakeState();
-        g->BlotterSlField = UI::NumberField::MakeState();
-        g->BlotterAmendPxField = UI::NumberField::MakeState();
-        g->SimCapitalField = UI::NumberField::MakeState();
-
-        g->WatchSearchInput = UI::TextInput::MakeState(128);
-        g->ApiKeyInput = UI::TextInput::MakeState(128);
-        g->ApiSecretInput = UI::TextInput::MakeState(128);
-        g->ApiPassphraseInput = UI::TextInput::MakeState(128);
-        g->CmdPaletteInput = UI::TextInput::MakeState(128);
-        g->CatalogListView = UI::ListView::MakeState();
-        g->CmdPaletteListView = UI::ListView::MakeState();
-        g->Toasts = UI::Toast::MakeState(8);
+        Trade::Panels::InitAppWidgetStates(g);
 
         Trade::Panels::SyncTicketToInstrument(g, g->Engine.SelectedInstrument);
         Trade::Bridge::Initialize(permanentArena, &g->Engine);
@@ -117,6 +114,12 @@ namespace App
 
     void Begin()
     {
+        if (Trade::Satellite::IsDeckSatelliteProcess())
+        {
+            Trade::Panels::SyncSatelliteDeckBeginFrame(g_satDeck);
+            return;
+        }
+
         if (Trade::Satellite::IsSatelliteProcess())
         {
             Trade::Panels::SyncSatelliteBeginFrame(g_sat);
@@ -137,6 +140,12 @@ namespace App
 
     void Build()
     {
+        if (Trade::Satellite::IsDeckSatelliteProcess())
+        {
+            Trade::Panels::BuildSatelliteDeckWindow(g_satDeck);
+            return;
+        }
+
         if (Trade::Satellite::IsSatelliteProcess())
         {
             if (!g_sat) return;
@@ -185,6 +194,7 @@ namespace App
 
         Trade::Panels::BuildConfirmBandOverlay(g);
         Trade::Panels::BuildCommandPaletteOverlay(g);
+        Trade::Panels::BuildDeckDragPreviewOverlay(g);
         Trade::Panels::BuildToastHost(g);
     }
 
@@ -194,6 +204,19 @@ namespace App
 
     void Shutdown()
     {
+        if (Trade::Satellite::IsDeckSatelliteProcess())
+        {
+            if (g_satDeck)
+            {
+                i32 minW = 280, minH = 240;
+                Trade::Satellite::GetSatelliteMinSize(&minW, &minH);
+                Trade::WindowPlacement::CaptureOnShutdown(&g_satDeck->SatellitePlacement, minW, minH);
+                Trade::Satellite::ShutdownClient(g_satDeck->SatellitePlacement, true);
+                Trade::Panels::ReleaseAppWidgetStates(g_satDeck);
+            }
+            return;
+        }
+
         if (Trade::Satellite::IsSatelliteProcess())
         {
             if (g_sat)
@@ -210,26 +233,6 @@ namespace App
         Trade::Satellite::ShutdownMaster(&g->Engine);
         Trade::WindowPlacement::CaptureOnShutdown(&g->Engine.Prefs.Window);
         Trade::SaveEngineState(&g->Engine);
-
-        UI::NumberField::ReleaseState(g->PriceField);
-        UI::NumberField::ReleaseState(g->QtyField);
-        UI::NumberField::ReleaseState(g->TpField);
-        UI::NumberField::ReleaseState(g->SlField);
-        UI::NumberField::ReleaseState(g->ChartPriceField);
-        UI::NumberField::ReleaseState(g->ChartQtyField);
-        UI::NumberField::ReleaseState(g->ChartTpField);
-        UI::NumberField::ReleaseState(g->ChartSlField);
-        UI::NumberField::ReleaseState(g->BlotterTpField);
-        UI::NumberField::ReleaseState(g->BlotterSlField);
-        UI::NumberField::ReleaseState(g->BlotterAmendPxField);
-        UI::NumberField::ReleaseState(g->SimCapitalField);
-        UI::TextInput::ReleaseState(g->WatchSearchInput);
-        UI::TextInput::ReleaseState(g->ApiKeyInput);
-        UI::TextInput::ReleaseState(g->ApiSecretInput);
-        UI::TextInput::ReleaseState(g->ApiPassphraseInput);
-        UI::TextInput::ReleaseState(g->CmdPaletteInput);
-        UI::ListView::ReleaseState(g->CatalogListView);
-        UI::ListView::ReleaseState(g->CmdPaletteListView);
-        UI::Toast::ReleaseState(g->Toasts);
+        Trade::Panels::ReleaseAppWidgetStates(g);
     }
 } // namespace App

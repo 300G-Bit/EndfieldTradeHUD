@@ -204,6 +204,22 @@ namespace Trade::I18n
         const auto& tbl = ActiveTable(lang);
         return tbl.SubChartTitles[idx < MaxSubIndicators ? idx : 0];
     }
+    const SChar* DeckModuleShortName(UiLang lang, u32 idx) noexcept
+    {
+        static constexpr const SChar* c_zh[MaxDeckModules] = {S("标的"), S("持仓"), S("盘口深度")};
+        static constexpr const SChar* c_en[MaxDeckModules] = {S("WATCH"), S("BLOTTER"), S("DEPTH")};
+        const u32 safeIdx = idx < MaxDeckModules ? idx : 0;
+        return IsZh(lang) ? c_zh[safeIdx] : c_en[safeIdx];
+    }
+    const SChar* DeckModuleCode(u32 idx) noexcept
+    {
+        static constexpr const SChar* c_codes[MaxDeckModules] = {
+            S("MOD // 01 · WATCHLIST"),
+            S("LEDGER // 02 · EXEC_BLOTTER"),
+            S("BOOK // 03 · L2_DEPTH_&_TAPE"),
+        };
+        return c_codes[idx < MaxDeckModules ? idx : 0];
+    }
     const SChar* DockIndicatorBtn(UiLang lang) noexcept
     {
         return ActiveTable(lang).DockIndicatorBtn;
@@ -615,6 +631,15 @@ namespace Trade::I18n
     const SChar* SettingsMagneticSnapDesc(UiLang lang) noexcept
     {
         return ActiveTable(lang).SettingsMagneticSnapDesc;
+    }
+    const SChar* SettingsShowPopoutBtnsChk(UiLang lang) noexcept
+    {
+        return Tr(lang, S("显示卡片右上角快捷浮出按钮 [↗]"), S("Show card top-right quick pop-out button [↗]"));
+    }
+    const SChar* SettingsShowPopoutBtnsDesc(UiLang lang) noexcept
+    {
+        return Tr(lang, S("默认隐藏右上角 [↗] 按钮，直接按住模块顶栏或副图标题栏拖动即可提取为独立浮动窗口"),
+                  S("Hidden by default — drag any module bezel or sub-chart header directly to float as an OS window"));
     }
     const SChar* SettingsChartModeLabel(UiLang lang) noexcept
     {

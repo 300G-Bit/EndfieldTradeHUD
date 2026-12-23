@@ -9,15 +9,25 @@ namespace Trade::Panels
     {
         using Trade::FrameText;
         namespace I18n = Trade::I18n;
+
+        void PushWatchCmd(Trade::Satellite::SatelliteCmdKind kind, u32 u32Arg = 0u, const SChar* txt = nullptr)
+        {
+            Trade::Satellite::SatelliteDeckCmd cmd = {};
+            cmd.Kind = kind;
+            cmd.U32Arg = u32Arg;
+            if (txt) SStr_Copy(cmd.TextArg, 32, txt);
+            Trade::Satellite::PushClientDeckCommand(cmd);
+        }
     } // namespace
 
     // =========================================================================
     // 3. Left Rail: True Custom Watchlist (Favorites, US Stocks, Virtualized 2048-Catalog Drawer)
     // =========================================================================
-    void BuildLeftWatchlistRail(AppState* state)
+    void BuildLeftWatchlistRail(AppState* state, bool fillWidth, bool omitRightBorder, bool standaloneWindow)
     {
         const Trade::UiLang lang = state->Engine.Language;
         const bool isZh = Trade::IsZh(lang);
+        const bool isDeckSat = Trade::Satellite::IsDeckSatelliteProcess();
 
         u32 activeWatchCount = 0;
         for (u32 i = 0; i < state->Engine.InstrumentCount; i++)
@@ -28,19 +38,22 @@ namespace Trade::Panels
         const i32 availW = UI::GetWindowSize().Width - (state->Engine.Prefs.ShowRightOrderRail ? 268 : 0);
         const u16 watchW = (u16)(availW >= 1360 ? 286 : (availW >= 1160 ? 264 : 256));
 
-        UI::BeginContainer(S("watchlist_panel"), UI::ElementOptions{}
-                                                     .FlexShrink(0)
-                                                     .Width(UI::SizePixels(watchW))
-                                                     .Height(UI::SizeFill())
-                                                     .Column()
-                                                     .Gap(0)
-                                                     .BackgroundColor(Endfield::PanelBg())
-                                                     .Border(UI::Border(0, 1, 0, 0))
-                                                     .BorderColor(Endfield::CadLineColor()));
+        UI::ElementOptions panelOpts = UI::ElementOptions{}.Height(UI::SizeFill()).Column().Gap(0).BackgroundColor(Endfield::PanelBg());
+        if (fillWidth)
+            panelOpts.Width(UI::SizeFill()).FlexGrow(1).MinWidth(UI::SizePixels(0));
+        else
+            panelOpts.FlexShrink(0).Width(UI::SizePixels(watchW));
+        if (!omitRightBorder) panelOpts.Border(UI::Border(0, 1, 0, 0)).BorderColor(Endfield::CadLineColor());
+
+        UI::BeginContainer(S("watchlist_panel"), panelOpts);
         {
-            SChar cntBuf[24];
-            I18n::FormatWatchCount(cntBuf, 24, lang, activeWatchCount);
-            Endfield::BuildMicroBezel(S("hdr_watch"), S("MOD // 01 · WATCHLIST"), cntBuf);
+            if (!standaloneWindow)
+            {
+                SChar cntBuf[24];
+                I18n::FormatWatchCount(cntBuf, 24, lang, activeWatchCount);
+                BuildDetachableDeckBezel(state, Trade::DeckModuleId::Watchlist, S("hdr_watch"), S("MOD // 01 · WATCHLIST"), cntBuf,
+                                         S("btn_popout_watchlist"));
+            }
 
             UI::BeginContainer(S("watch_body"), UI::ElementOptions{}
                                                     .Width(UI::SizeFill())
@@ -166,17 +179,32 @@ namespace Trade::Panels
                         if (sRes.Submitted && trimmedLen > 0)
                         {
                             const i32 firstCatMatch = (state->FilteredCatalogCount > 0) ? (i32)state->FilteredCatalogIndices[0] : -1;
-                            const i32 addedByEnter =
-                                firstCatMatch >= 0 ? Trade::AddCatalogInstrumentToWatchlist(&state->Engine, (u32)firstCatMatch, true, true)
-                                                   : Trade::AddSymbolByIdToWatchlist(&state->Engine, trimmedSubmit, true, true);
-                            if (addedByEnter >= 0)
+                            if (isDeckSat)
                             {
+                                if (firstCatMatch >= 0)
+                                    PushWatchCmd(Trade::Satellite::SatelliteCmdKind::AddCatalogWatchlist, (u32)firstCatMatch);
+                                else
+                                    PushWatchCmd(Trade::Satellite::SatelliteCmdKind::AddSymbolWatchlist, 0u, trimmedSubmit);
                                 state->WatchAddOpen = false;
                                 state->CatalogCacheValid = false;
-                                state->CmdPaletteCacheValid = false;
                                 UI::TextInput::Clear(state->WatchSearchInput);
                                 UI::ClearKeyboardFocus();
-                                SelectInstrumentByIndex(state, (u32)addedByEnter);
+                            }
+                            else
+                            {
+                                const i32 addedByEnter =
+                                    firstCatMatch >= 0
+                                        ? Trade::AddCatalogInstrumentToWatchlist(&state->Engine, (u32)firstCatMatch, true, true)
+                                        : Trade::AddSymbolByIdToWatchlist(&state->Engine, trimmedSubmit, true, true);
+                                if (addedByEnter >= 0)
+                                {
+                                    state->WatchAddOpen = false;
+                                    state->CatalogCacheValid = false;
+                                    state->CmdPaletteCacheValid = false;
+                                    UI::TextInput::Clear(state->WatchSearchInput);
+                                    UI::ClearKeyboardFocus();
+                                    SelectInstrumentByIndex(state, (u32)addedByEnter);
+                                }
                             }
                         }
 
@@ -313,19 +341,33 @@ namespace Trade::Panels
                             state->WatchAddOpen = false;
                             UI::TextInput::Clear(state->WatchSearchInput);
                             UI::ClearKeyboardFocus();
-                            SelectInstrumentByIndex(state, (u32)pendingSelectExisting);
+                            if (isDeckSat)
+                                PushWatchCmd(Trade::Satellite::SatelliteCmdKind::SelectInstrument, (u32)pendingSelectExisting);
+                            else
+                                SelectInstrumentByIndex(state, (u32)pendingSelectExisting);
                         }
                         else if (pendingAddCat >= 0)
                         {
-                            const i32 addedIdx = Trade::AddCatalogInstrumentToWatchlist(&state->Engine, (u32)pendingAddCat, true, true);
-                            if (addedIdx >= 0)
+                            if (isDeckSat)
                             {
                                 state->WatchAddOpen = false;
                                 state->CatalogCacheValid = false;
-                                state->CmdPaletteCacheValid = false;
                                 UI::TextInput::Clear(state->WatchSearchInput);
                                 UI::ClearKeyboardFocus();
-                                SelectInstrumentByIndex(state, (u32)addedIdx);
+                                PushWatchCmd(Trade::Satellite::SatelliteCmdKind::AddCatalogWatchlist, (u32)pendingAddCat);
+                            }
+                            else
+                            {
+                                const i32 addedIdx = Trade::AddCatalogInstrumentToWatchlist(&state->Engine, (u32)pendingAddCat, true, true);
+                                if (addedIdx >= 0)
+                                {
+                                    state->WatchAddOpen = false;
+                                    state->CatalogCacheValid = false;
+                                    state->CmdPaletteCacheValid = false;
+                                    UI::TextInput::Clear(state->WatchSearchInput);
+                                    UI::ClearKeyboardFocus();
+                                    SelectInstrumentByIndex(state, (u32)addedIdx);
+                                }
                             }
                         }
                     }
@@ -680,23 +722,39 @@ namespace Trade::Panels
 
                     if (pendingStarInst >= 0)
                     {
-                        Trade::ToggleFavoriteInstrument(&state->Engine, (u32)pendingStarInst);
-                        state->CmdPaletteCacheValid = false;
+                        if (isDeckSat)
+                        {
+                            if ((u32)pendingStarInst < state->Engine.InstrumentCount)
+                                state->Engine.Instruments[(u32)pendingStarInst].IsFavorite =
+                                    !state->Engine.Instruments[(u32)pendingStarInst].IsFavorite;
+                            PushWatchCmd(Trade::Satellite::SatelliteCmdKind::ToggleFavorite, (u32)pendingStarInst);
+                        }
+                        else
+                        {
+                            Trade::ToggleFavoriteInstrument(&state->Engine, (u32)pendingStarInst);
+                            state->CmdPaletteCacheValid = false;
+                        }
                     }
                     if (pendingRemoveInst >= 0)
                     {
-                        const u32 prevSel = state->Engine.SelectedInstrument;
-                        state->CatalogCacheValid = false;
-                        state->CmdPaletteCacheValid = false;
-                        if (Trade::RemoveInstrumentFromWatchlist(&state->Engine, (u32)pendingRemoveInst) &&
-                            state->Engine.SelectedInstrument != prevSel)
+                        if (isDeckSat)
+                            PushWatchCmd(Trade::Satellite::SatelliteCmdKind::RemoveWatchlist, (u32)pendingRemoveInst);
+                        else
                         {
-                            SelectInstrumentByIndex(state, state->Engine.SelectedInstrument);
+                            const u32 prevSel = state->Engine.SelectedInstrument;
+                            state->CatalogCacheValid = false;
+                            state->CmdPaletteCacheValid = false;
+                            if (Trade::RemoveInstrumentFromWatchlist(&state->Engine, (u32)pendingRemoveInst) &&
+                                state->Engine.SelectedInstrument != prevSel)
+                                SelectInstrumentByIndex(state, state->Engine.SelectedInstrument);
                         }
                     }
                     if (pendingSelectInst >= 0)
                     {
-                        SelectInstrumentByIndex(state, (u32)pendingSelectInst);
+                        if (isDeckSat)
+                            PushWatchCmd(Trade::Satellite::SatelliteCmdKind::SelectInstrument, (u32)pendingSelectInst);
+                        else
+                            SelectInstrumentByIndex(state, (u32)pendingSelectInst);
                     }
                 }
                 UI::EndContainer();
