@@ -6,8 +6,10 @@
 
 ## 快速上手
 
-1. 前往 [GitHub Releases](https://github.com/300G-Bit/EndfieldTradeHUD/releases) 下载 **`EndfieldTradeHUD-v0.1.0-windows-x64.zip`**，完整解压后双击运行 **`EndfieldTradeHUD.exe`**。
-2. **运行环境**：Windows 10 / 11（`x64`）、支持 `Direct3D 11` 的显卡，以及 [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)。
+前往 [GitHub Releases](https://github.com/300G-Bit/EndfieldTradeHUD/releases) 按需下载任一零配置单文件版本（Windows 10/11 `x64` + `Direct3D 11`，内置完整中英文字体，无需安装，双击即用）：
+
+1. **`EndfieldTradeHUD-v0.1.0-windows-x64.exe`** — 纯原生单文件版（依赖系统常见预装的 [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)；另提供附带说明文档与许可证的 `EndfieldTradeHUD-v0.1.0-windows-x64.zip`）。
+2. **`EndfieldTradeHUD-v0.1.0-windows-x64-standalone.exe`** — 免运行库独立单文件版（内置 MSVC `x64` 运行库并自动解包缓存至 `%LOCALAPPDATA%\EndfieldTradeHUD\runtime\`，全新裸机 Windows 亦可直接双击运行）。
 
 ## 核心特性
 
@@ -23,10 +25,10 @@
 ```powershell
 .\run.ps1                                                       # 构建（如未编译）并启动 Release 终端
 loopui test                                                     # 运行自动化回归测试
-powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1  # 打包便携版 Release .zip
+powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1  # 在 dist/ 生成纯原生单 EXE、免运行库独立单 EXE 与 .zip
 ```
 
 ## 许可与免责声明
 
-- 基于 **[MIT License](./LICENSE)**（`Copyright (c) 2026 300G-Bit`）开源；便携包 `assets/fonts/` 内置的 `HarmonyOS Sans` 与 `Noto Sans SC` 字体适用各自随包附带的字体许可证。
+- 基于 **[MIT License](./LICENSE)**（`Copyright (c) 2026 300G-Bit`）开源；可执行文件内嵌的 `HarmonyOS Sans` 与 `Noto Sans SC` 字体适用各自开源/商用字体许可证（`HarmonyOS-Sans-LICENSE.txt`、`NotoSansSC-OFL.txt`）。
 - **免责声明**：本软件仅作本地模拟交易与只读行情展示（`SIM-ONLY`），不构成任何投资或交易建议；界面视觉为受《明日方舟：终末地》启发的非官方工程致敬设计，与鹰角网络（Hypergryph）、Gryphline 及 OKX 无任何官方关联。

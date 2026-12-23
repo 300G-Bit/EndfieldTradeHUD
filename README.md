@@ -6,8 +6,10 @@ A native Windows C++20 (`Direct3D 11` + `DirectWrite`, built on [**LoopUI**](htt
 
 ## Quickstart
 
-1. Download **`EndfieldTradeHUD-v0.1.0-windows-x64.zip`** from [GitHub Releases](https://github.com/300G-Bit/EndfieldTradeHUD/releases), extract the archive, and run **`EndfieldTradeHUD.exe`**.
-2. **Requirements**: Windows 10 / 11 (`x64`), Direct3D 11 GPU, and [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
+Download one of the zero-config single-file Windows (`x64`, Direct3D 11) releases from [GitHub Releases](https://github.com/300G-Bit/EndfieldTradeHUD/releases) and double-click to run (all fonts embedded, no installation required):
+
+1. **`EndfieldTradeHUD-v0.1.0-windows-x64.exe`** — Pure native single-file `.exe` (requires [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), pre-installed on most Windows 10/11 PCs; also available in `EndfieldTradeHUD-v0.1.0-windows-x64.zip` with documentation & licenses).
+2. **`EndfieldTradeHUD-v0.1.0-windows-x64-standalone.exe`** — Self-contained bare-Windows single-file `.exe` (bundles the MSVC `x64` CRT runtime into `%LOCALAPPDATA%\EndfieldTradeHUD\runtime\`, zero VC++ Redistributable prerequisite).
 
 ## Key Features
 
@@ -23,10 +25,10 @@ Requires a local [**LoopUI**](https://github.com/rodrigonso/loopui) SDK (`loopui
 ```powershell
 .\run.ps1                                                       # Build (if needed) and launch Release app
 loopui test                                                     # Run automated UI regression suite
-powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1  # Package portable Release .zip
+powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1  # Build native single-EXE, standalone single-EXE & .zip in dist/
 ```
 
 ## License & Disclaimer
 
-- Licensed under the **[MIT License](./LICENSE)** (`Copyright (c) 2026 300G-Bit`). Bundled release fonts (`HarmonyOS Sans`, `Noto Sans SC`) follow their licenses in `assets/fonts/`.
+- Licensed under the **[MIT License](./LICENSE)** (`Copyright (c) 2026 300G-Bit`). Embedded release fonts (`HarmonyOS Sans`, `Noto Sans SC`) follow their respective licenses (`HarmonyOS-Sans-LICENSE.txt`, `NotoSansSC-OFL.txt`).
 - **Disclaimer**: Local paper-trading simulator and read-only market viewer only (`SIM-ONLY`); not financial or investment advice. Unofficial visual tribute inspired by *Arknights: Endfield*, not affiliated with Hypergryph, Gryphline, or OKX.

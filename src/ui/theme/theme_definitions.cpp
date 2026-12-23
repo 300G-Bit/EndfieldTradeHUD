@@ -35,8 +35,22 @@ namespace Endfield
             return Renderer::RegisterFontData(data, (u32)size);
         }
 
-        bool LoadFontWithFallback(SArena* permanentArena, const SChar* exeDir, const SChar* relAssetPath)
+        bool LoadFontWithFallback(SArena* permanentArena, const SChar* exeDir, const SChar* resourceName, const SChar* relAssetPath)
         {
+            if (resourceName && resourceName[0] != u'\0')
+            {
+                Resources::OpenResult res = Resources::Open(resourceName);
+                if (res.Succeeded() && res.Resource.Data && res.Resource.Size > 0 && res.Resource.Size <= 0xFFFFFFFFull)
+                {
+                    const bool ok = Renderer::RegisterFontData(res.Resource.Data, (u32)res.Resource.Size);
+                    Resources::Close(&res.Resource);
+                    if (ok) return true;
+                }
+                else if (res.Succeeded())
+                {
+                    Resources::Close(&res.Resource);
+                }
+            }
             if (!relAssetPath || relAssetPath[0] == u'\0') return false;
             if (exeDir && exeDir[0] != u'\0')
             {
@@ -427,11 +441,12 @@ namespace Endfield
         if (g_fontsRegistered) return;
         g_fontsRegistered = true;
 
-        LoadFontWithFallback(permanentArena, exeDir, S("assets/fonts/HarmonyOS_Sans_Light.ttf"));
-        const bool hReg = LoadFontWithFallback(permanentArena, exeDir, S("assets/fonts/HarmonyOS_Sans_Regular.ttf"));
-        LoadFontWithFallback(permanentArena, exeDir, S("assets/fonts/HarmonyOS_Sans_Medium.ttf"));
-        LoadFontWithFallback(permanentArena, exeDir, S("assets/fonts/HarmonyOS_Sans_Bold.ttf"));
-        const bool nReg = LoadFontWithFallback(permanentArena, exeDir, S("assets/fonts/NotoSansSC.ttf"));
+        LoadFontWithFallback(permanentArena, exeDir, S("HarmonyOS_Sans_Light.ttf"), S("assets/fonts/HarmonyOS_Sans_Light.ttf"));
+        const bool hReg =
+            LoadFontWithFallback(permanentArena, exeDir, S("HarmonyOS_Sans_Regular.ttf"), S("assets/fonts/HarmonyOS_Sans_Regular.ttf"));
+        LoadFontWithFallback(permanentArena, exeDir, S("HarmonyOS_Sans_Medium.ttf"), S("assets/fonts/HarmonyOS_Sans_Medium.ttf"));
+        LoadFontWithFallback(permanentArena, exeDir, S("HarmonyOS_Sans_Bold.ttf"), S("assets/fonts/HarmonyOS_Sans_Bold.ttf"));
+        const bool nReg = LoadFontWithFallback(permanentArena, exeDir, S("NotoSansSC.ttf"), S("assets/fonts/NotoSansSC.ttf"));
 
         g_hasHarmony = hReg;
         g_hasNotoSc = nReg;
