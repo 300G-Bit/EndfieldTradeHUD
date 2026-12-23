@@ -38,13 +38,13 @@ namespace Trade::Charts
 
             Internal::ScratchScope scratch(UI::GetArena());
 
-            const bool dark = Endfield::IsDark();
-            const Color topBg = dark ? Endfield::Tokens::DarkStatTop : Endfield::Tokens::LightField;
-            const Color botBg = dark ? Endfield::Tokens::DarkStatBot : Endfield::Tokens::LightWell;
-            Endfield::DrawChamferPlate(r, topBg, botBg, Endfield::RingColor(), 10.0f, true);
-            Endfield::DrawLCorner(r, dark ? Color(0x646A67) : Color(0x8E9390), 7, false);
+            const bool dark = Obsidian::IsDark();
+            const Color topBg = dark ? Obsidian::Tokens::DarkStatTop : Obsidian::Tokens::LightField;
+            const Color botBg = dark ? Obsidian::Tokens::DarkStatBot : Obsidian::Tokens::LightWell;
+            Obsidian::DrawChamferPlate(r, topBg, botBg, Obsidian::RingColor(), 10.0f, true);
+            Obsidian::DrawLCorner(r, dark ? Color(0x646A67) : Color(0x8E9390), 7, false);
 
-            const Color gridCol = dark ? Endfield::Tokens::DarkGrid : Endfield::Tokens::LightGrid;
+            const Color gridCol = dark ? Obsidian::Tokens::DarkGrid : Obsidian::Tokens::LightGrid;
             for (i32 i = 1; i <= 4; i++)
             {
                 const i32 gx = r.Left + (w * i) / 5;
@@ -57,8 +57,8 @@ namespace Trade::Charts
             const bool isZh =
                 rt.RenderEng ? Trade::IsZh(rt.RenderEng->Language) : (rt.RenderVs ? rt.RenderVs->UseChinese : g_sparkSnap.FallbackZh);
             const SChar* hdrLbl = isZh ? S("05 // 权益曲线") : S("05 // EQUITY");
-            Renderer::DrawString(FrameText(hdrLbl), {r.Left + 10, r.Top + 2, r.Right - 16, r.Top + 16}, Endfield::SteelText(),
-                                 Internal::TabularFont(Endfield::FontForText(hdrLbl, true), 9), Renderer::TextAlign::MiddleLeft,
+            Renderer::DrawString(FrameText(hdrLbl), {r.Left + 10, r.Top + 2, r.Right - 16, r.Top + 16}, Obsidian::SteelText(),
+                                 Internal::TabularFont(Obsidian::FontForText(hdrLbl, true), 9), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Hidden);
 
             const u32 n = g_sparkSnap.Count;
@@ -132,12 +132,12 @@ namespace Trade::Charts
 
             const bool profitable = g_sparkSnap.TotalEquityUsdt >= g_sparkSnap.InitialEquityUsdt - 0.01;
             const Color traceCol =
-                profitable ? (dark ? Endfield::Tokens::Yellow : Endfield::Tokens::LightPlateInk) : Endfield::NegativeInk();
-            const Color fillCol = profitable ? (dark ? Endfield::Tokens::Yellow : Endfield::Tokens::YellowLow) : Endfield::Tokens::Red;
+                profitable ? (dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::LightPlateInk) : Obsidian::NegativeInk();
+            const Color fillCol = profitable ? (dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::YellowLow) : Obsidian::Tokens::Red;
 
             Renderer::DrawPath(
                 baseLine.View(),
-                Renderer::PathStyle{}.Stroke(Endfield::CyanInk().WithOpacity(0.62f), 1.1f).Join(Renderer::PathStrokeJoin::Round));
+                Renderer::PathStyle{}.Stroke(Obsidian::CyanInk().WithOpacity(0.62f), 1.1f).Join(Renderer::PathStrokeJoin::Round));
 
             Internal::DrawLayeredAreaFill(eqAreaView, innerClip, fillCol, 0.30f, 0.02f, true, 5);
 
@@ -157,7 +157,7 @@ namespace Trade::Charts
         SArena* frameArena = UI::GetArena();
 
         g_sparkSnap.Valid = true;
-        g_sparkSnap.FallbackZh = Endfield::HasCjk(ledger.Name);
+        g_sparkSnap.FallbackZh = Obsidian::HasCjk(ledger.Name);
         g_sparkSnap.InitialEquityUsdt = ledger.InitialEquityUsdt;
         g_sparkSnap.TotalEquityUsdt = ledger.TotalEquityUsdt;
         g_sparkSnap.Count = n;

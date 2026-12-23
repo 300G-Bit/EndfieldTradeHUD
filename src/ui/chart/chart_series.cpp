@@ -335,7 +335,7 @@ namespace Trade::Charts::Internal
             FormatPrice(pxLbl, 32, lvlPx, f.Spec->TickSize);
             const i32 lblY = ClampI32(gy, f.PricePlot.Top + 9, f.PricePlot.Bottom - 8);
             Renderer::DrawString(FrameText(pxLbl), {f.PricePlot.Right + 8, lblY - 7, f.Box.Right - 3, lblY + 7}, lblCol,
-                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 TabularFont(Obsidian::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Hidden);
         }
 
@@ -562,8 +562,8 @@ namespace Trade::Charts::Internal
             {
                 const Renderer::PathView areaPoly = BuildFlattenedMonotoneAreaPoly(UI::GetArena(), xs, ys, tangents, count, priceFloorY);
 
-                const Color traceCol = ctx.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::LightPlateInk;
-                const Color fillCol = ctx.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::YellowLow;
+                const Color traceCol = ctx.Dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::LightPlateInk;
+                const Color fillCol = ctx.Dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::YellowLow;
                 DrawLayeredAreaFill(areaPoly, {ctx.Plot.Left, ctx.Plot.Top, ctx.Plot.Right, ctx.Plot.Top + ctx.PriceH}, fillCol,
                                     ctx.Dark ? 0.28f : 0.30f, 0.015f, true, 20);
 
@@ -614,14 +614,14 @@ namespace Trade::Charts::Internal
                     SStr_Format(bTag, S(" 基准 %s "), bPx);
                 else
                     SStr_Format(bTag, S(" BASE %s "), bPx);
-                const Font::Family tagFont = ctx.UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+                const Font::Family tagFont = ctx.UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
                 const SString sTag = FrameText(bTag);
                 const Renderer::FontSpec tagFontSpec = TabularFont(tagFont, 9, Renderer::FontStyle_Bold);
                 const Size16 tsz = Renderer::MeasureString(sTag, tagFontSpec);
                 const i32 tagTop = ClampI32(iBaseY - 15, ctx.Plot.Top + 2, ctx.Plot.Top + ctx.PriceH - 16);
                 const Rect32 tagRect = {ctx.Plot.Left + 6, tagTop, ctx.Plot.Left + 12 + (i32)tsz.Width, tagTop + 14};
-                Endfield::DrawClosedChamferTag(tagRect, 4.0f, 0, Endfield::Tokens::ObsidianBezel, Color(0x3E4441));
-                Renderer::DrawString(sTag, tagRect, Endfield::Tokens::MicroTagText, tagFontSpec, Renderer::TextAlign::Center,
+                Obsidian::DrawClosedChamferTag(tagRect, 4.0f, 0, Obsidian::Tokens::ObsidianBezel, Color(0x3E4441));
+                Renderer::DrawString(sTag, tagRect, Obsidian::Tokens::MicroTagText, tagFontSpec, Renderer::TextAlign::Center,
                                      Renderer::TextOverflow::Hidden);
             }
         }

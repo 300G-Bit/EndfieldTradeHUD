@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(EndfieldTradeHUD VERSION 0.2.0 LANGUAGES CXX)
+project(ObsidianDraft VERSION 0.2.0 LANGUAGES CXX)
 
 enable_testing()
 find_package(LoopUI REQUIRED)
 
-set(_endfield_font_resources
+set(_obsidian_font_resources
     HarmonyOS_Sans_Light.ttf
     HarmonyOS_Sans_Regular.ttf
     HarmonyOS_Sans_Medium.ttf
@@ -14,35 +14,34 @@ set(_endfield_font_resources
     HarmonyOS-Sans-LICENSE.txt
     NotoSansSC-OFL.txt)
 
-set(_endfield_fonts_dir "")
-set(_endfield_font_candidates "")
-if(DEFINED ENDFIELD_FONTS_DIR AND NOT "${ENDFIELD_FONTS_DIR}" STREQUAL "")
-    list(APPEND _endfield_font_candidates "${ENDFIELD_FONTS_DIR}")
+set(_obsidian_fonts_dir "")
+set(_obsidian_font_candidates "")
+if(DEFINED OBSIDIAN_FONTS_DIR AND NOT "${OBSIDIAN_FONTS_DIR}" STREQUAL "")
+    list(APPEND _obsidian_font_candidates "${OBSIDIAN_FONTS_DIR}")
 endif()
-if(DEFINED ENV{ENDFIELD_FONTS_DIR} AND NOT "$ENV{ENDFIELD_FONTS_DIR}" STREQUAL "")
-    list(APPEND _endfield_font_candidates "$ENV{ENDFIELD_FONTS_DIR}")
+if(DEFINED ENV{OBSIDIAN_FONTS_DIR} AND NOT "$ENV{OBSIDIAN_FONTS_DIR}" STREQUAL "")
+    list(APPEND _obsidian_font_candidates "$ENV{OBSIDIAN_FONTS_DIR}")
 endif()
-list(APPEND _endfield_font_candidates
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts"
-    "D:/github/EndfieldHUD/Resources/Fonts")
+list(APPEND _obsidian_font_candidates
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts")
 
-foreach(_cand_dir IN LISTS _endfield_font_candidates)
+foreach(_cand_dir IN LISTS _obsidian_font_candidates)
     if(IS_DIRECTORY "${_cand_dir}")
         set(_all_present TRUE)
-        foreach(_res_file IN LISTS _endfield_font_resources)
+        foreach(_res_file IN LISTS _obsidian_font_resources)
             if(NOT EXISTS "${_cand_dir}/${_res_file}")
                 set(_all_present FALSE)
                 break()
             endif()
         endforeach()
         if(_all_present)
-            set(_endfield_fonts_dir "${_cand_dir}")
+            set(_obsidian_fonts_dir "${_cand_dir}")
             break()
         endif()
     endif()
 endforeach()
 
-set(ENDFIELD_APP_SOURCES
+set(OBSIDIAN_APP_SOURCES
     # App orchestrator
     src/app.cpp
 
@@ -112,29 +111,29 @@ set(ENDFIELD_APP_SOURCES
     src/ui/panels/settings_page.cpp
     src/ui/panels/watchlist_panel.cpp)
 
-if(NOT "${_endfield_fonts_dir}" STREQUAL "")
-    message(STATUS "EndfieldTradeHUD: embedding 5 typography fonts as native RCDATA resources from ${_endfield_fonts_dir}")
-    loopui_add_app(EndfieldTradeHUD
+if(NOT "${_obsidian_fonts_dir}" STREQUAL "")
+    message(STATUS "ObsidianDraft: embedding 5 typography fonts as native RCDATA resources from ${_obsidian_fonts_dir}")
+    loopui_add_app(ObsidianDraft
         TESTS
-        RESOURCE_ROOT "${_endfield_fonts_dir}"
-        RESOURCES ${_endfield_font_resources}
-        SOURCES ${ENDFIELD_APP_SOURCES})
-    target_compile_definitions(EndfieldTradeHUD PRIVATE ENDFIELD_EMBEDDED_FONTS=1)
+        RESOURCE_ROOT "${_obsidian_fonts_dir}"
+        RESOURCES ${_obsidian_font_resources}
+        SOURCES ${OBSIDIAN_APP_SOURCES})
+    target_compile_definitions(ObsidianDraft PRIVATE OBSIDIAN_EMBEDDED_FONTS=1)
 else()
-    message(STATUS "EndfieldTradeHUD: bundled font directory not found; building with system/disk font fallback")
-    loopui_add_app(EndfieldTradeHUD
+    message(STATUS "ObsidianDraft: bundled font directory not found; building with system/disk font fallback")
+    loopui_add_app(ObsidianDraft
         TESTS
-        SOURCES ${ENDFIELD_APP_SOURCES})
+        SOURCES ${OBSIDIAN_APP_SOURCES})
 endif()
 
-target_include_directories(EndfieldTradeHUD PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(ObsidianDraft PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 if(WIN32)
-    target_sources(EndfieldTradeHUD PRIVATE src/version.rc)
-    target_link_libraries(EndfieldTradeHUD PRIVATE bcrypt crypt32 dwmapi shell32 winhttp)
+    target_sources(ObsidianDraft PRIVATE src/version.rc)
+    target_link_libraries(ObsidianDraft PRIVATE bcrypt crypt32 dwmapi shell32 winhttp)
 endif()
 
-loopui_add_test(EndfieldEngineTests
+loopui_add_test(ObsidianEngineTests
     SOURCES
         tests/engine_tests.cpp
         src/core/i18n.cpp
@@ -148,4 +147,4 @@ loopui_add_test(EndfieldEngineTests
         src/engine/paper_storage.cpp
         src/engine/paper_technicals.cpp)
 
-target_include_directories(EndfieldEngineTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(ObsidianEngineTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

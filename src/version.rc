@@ -18,12 +18,12 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "300G-Bit"
-            VALUE "FileDescription", "EndfieldTradeHUD - OKX Paper Trading Terminal (SIM-ONLY)"
+            VALUE "FileDescription", "ObsidianDraft - OKX Paper Trading Terminal (SIM-ONLY)"
             VALUE "FileVersion", "0.2.0.0"
-            VALUE "InternalName", "EndfieldTradeHUD"
+            VALUE "InternalName", "ObsidianDraft"
             VALUE "LegalCopyright", "Copyright (c) 2026 300G-Bit. MIT License (Paper-Trading Simulation Only)."
-            VALUE "OriginalFilename", "EndfieldTradeHUD.exe"
-            VALUE "ProductName", "EndfieldTradeHUD"
+            VALUE "OriginalFilename", "ObsidianDraft.exe"
+            VALUE "ProductName", "ObsidianDraft"
             VALUE "ProductVersion", "0.2.0"
         END
     END

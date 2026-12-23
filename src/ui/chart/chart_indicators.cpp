@@ -569,15 +569,15 @@ namespace Trade::Charts::Internal
         if (!f.HistoryLoading) return;
 
         const SChar* loadTxt = f.Vs->UseChinese ? S(" ◄ 加载历史K线... ") : S(" ◄ LOADING HISTORY... ");
-        const Font::Family lFont = f.Vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+        const Font::Family lFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
         const SString sLoad = FrameText(loadTxt);
         const Renderer::FontSpec loadFontSpec = TabularFont(lFont, 9, Renderer::FontStyle_Bold);
         const Size16 lsz = Renderer::MeasureString(sLoad, loadFontSpec);
         const i32 topY = f.PricePlot.Top + 4;
         const Rect32 lRect = {f.PricePlot.Left + 6, topY, f.PricePlot.Left + 12 + (i32)lsz.Width, topY + 15};
-        Endfield::DrawClosedChamferTag(lRect, 4.0f, 0, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Cyan);
-        Renderer::FillRect({lRect.Left, lRect.Top, lRect.Left + 2, lRect.Bottom}, Endfield::Tokens::Cyan);
-        Renderer::DrawString(sLoad, lRect, Endfield::Tokens::Cyan, loadFontSpec, Renderer::TextAlign::Center,
+        Obsidian::DrawClosedChamferTag(lRect, 4.0f, 0, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Cyan);
+        Renderer::FillRect({lRect.Left, lRect.Top, lRect.Left + 2, lRect.Bottom}, Obsidian::Tokens::Cyan);
+        Renderer::DrawString(sLoad, lRect, Obsidian::Tokens::Cyan, loadFontSpec, Renderer::TextAlign::Center,
                              Renderer::TextOverflow::Hidden);
     }
 } // namespace Trade::Charts::Internal

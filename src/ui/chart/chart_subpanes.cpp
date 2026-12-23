@@ -161,10 +161,10 @@ namespace Trade::Charts::Internal
         const u32 dCount = drawEnd > drawStart ? (drawEnd - drawStart) : 0u;
         if (dCount == 0) return;
 
-        const Font::Family hdrFont = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
-        const Color ghostCol = Endfield::GhostTrackColor(darkWell);
-        const Color capBull = darkWell ? Endfield::Tokens::PeakBullDark : Endfield::Tokens::PeakBullLight;
-        const Color capBear = darkWell ? Endfield::Tokens::PeakBearDark : Endfield::Tokens::PeakBearLight;
+        const Font::Family hdrFont = useChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
+        const Color ghostCol = Obsidian::GhostTrackColor(darkWell);
+        const Color capBull = darkWell ? Obsidian::Tokens::PeakBullDark : Obsidian::Tokens::PeakBullLight;
+        const Color capBear = darkWell ? Obsidian::Tokens::PeakBearDark : Obsidian::Tokens::PeakBearLight;
 
         f64 paneMin = 0.0;
         f64 paneMax = 1.0;
@@ -285,7 +285,7 @@ namespace Trade::Charts::Internal
             hBuf.Append(sDea, WellCyanText(darkWell));
             hBuf.Append(S("   "));
             hBuf.Append(sHist, ind.MacdHist[inspectIdx] >= 0.0 ? WellPositiveText(darkWell) : WellNegativeText(darkWell));
-            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(Endfield::MonoFontFamily(), 9));
+            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(Obsidian::MonoFontFamily(), 9));
         }
         else if (kind == SubPaneKind::Rsi)
         {
@@ -329,7 +329,7 @@ namespace Trade::Charts::Internal
             hBuf.Append(s14, r14Col, true);
             hBuf.Append(S("   "));
             hBuf.Append(s24, r24Col);
-            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(Endfield::MonoFontFamily(), 9));
+            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(Obsidian::MonoFontFamily(), 9));
         }
         else if (kind == SubPaneKind::Kdj)
         {
@@ -363,7 +363,7 @@ namespace Trade::Charts::Internal
 
             const Color kLineCol = WellAccentText(darkWell);
             const Color dLineCol = WellCyanText(darkWell);
-            const Color jCol = darkWell ? Endfield::Tokens::TriMagenta : Color(0xA61472);
+            const Color jCol = darkWell ? Obsidian::Tokens::TriMagenta : Color(0xA61472);
             DrawSmoothSeriesLine(scratch, xs, yK, dCount, kLineCol, 1.2f);
             DrawSmoothSeriesLine(scratch, xs, yD, dCount, dLineCol, 1.2f);
             DrawSmoothSeriesLine(scratch, xs, yJ, dCount, jCol, 1.15f);
@@ -379,7 +379,7 @@ namespace Trade::Charts::Internal
             hBuf.Append(sD, dLineCol);
             hBuf.Append(S("   "));
             hBuf.Append(sJ, jCol);
-            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(Endfield::MonoFontFamily(), 9));
+            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(Obsidian::MonoFontFamily(), 9));
         }
         else if (kind == SubPaneKind::Atr)
         {
@@ -420,7 +420,7 @@ namespace Trade::Charts::Internal
             ColoredTextBuf hBuf = {};
             hBuf.Append(S("⠿ ATR(14)   "));
             hBuf.Append(aStr, atrCol, true);
-            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(Endfield::MonoFontFamily(), 9));
+            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(Obsidian::MonoFontFamily(), 9));
         }
 
         if (outPaneMin) *outPaneMin = paneMin;
@@ -451,7 +451,7 @@ namespace Trade::Charts::Internal
         const bool detachHot = showDetachBtn && rt.CanvasMouseOver && PointInRect32(mouse, detachRect);
 
         // Invariant #181A19 15px micro-bezel header strip for sub-pane (drag handle to undock!)
-        Renderer::FillRect({pr.Left, pr.Top + 1, pr.Right, pr.Top + headerH + 1}, Endfield::Tokens::ObsidianBezel);
+        Renderer::FillRect({pr.Left, pr.Top + 1, pr.Right, pr.Top + headerH + 1}, Obsidian::Tokens::ObsidianBezel);
 
         const bool splitterDragging =
             (spState.DragIdx >= 0 && (u32)spState.DragIdx < spState.Count && spState.Kinds[spState.DragIdx] == pane.Kind);
@@ -461,13 +461,13 @@ namespace Trade::Charts::Internal
              (rt.CanvasMouseOver && mouse.X >= pr.Left && mouse.X < pr.Right - btnExcludeW && abs(mouse.Y - pr.Top) <= 3));
         if (splitterDragging)
         {
-            Renderer::FillRect({pr.Left, pr.Top, pr.Right, pr.Top + 2}, Endfield::Tokens::Yellow);
+            Renderer::FillRect({pr.Left, pr.Top, pr.Right, pr.Top + 2}, Obsidian::Tokens::Yellow);
         }
         else if (splitterHovered)
         {
-            Renderer::FillRect({pr.Left, pr.Top, pr.Right, pr.Top + 1}, Endfield::Tokens::Yellow.WithOpacity(0.85f));
+            Renderer::FillRect({pr.Left, pr.Top, pr.Right, pr.Top + 1}, Obsidian::Tokens::Yellow.WithOpacity(0.85f));
             const i32 midX = (pr.Left + pr.Right) / 2;
-            Renderer::FillRect({MaxI32(pr.Left, midX - 18), pr.Top, MinI32(pr.Right, midX + 18), pr.Top + 2}, Endfield::Tokens::Yellow);
+            Renderer::FillRect({MaxI32(pr.Left, midX - 18), pr.Top, MinI32(pr.Right, midX + 18), pr.Top + 2}, Obsidian::Tokens::Yellow);
         }
         else
         {
@@ -509,10 +509,10 @@ namespace Trade::Charts::Internal
         if (showDetachBtn)
         {
             // Optional [↗] Pop-out to independent native OS indicator window (hidden by default; drag header directly)
-            Renderer::FillRect(detachRect, detachHot ? Endfield::Tokens::Yellow : Endfield::Tokens::ChartWellDark);
-            Renderer::DrawRect(detachRect, detachHot ? Endfield::Tokens::NearBlack : Color(0x303633), 1);
-            Renderer::DrawString(FrameText(S("↗")), detachRect, detachHot ? Endfield::Tokens::NearBlack : Endfield::Tokens::Yellow,
-                                 TabularFont(Endfield::UiFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+            Renderer::FillRect(detachRect, detachHot ? Obsidian::Tokens::Yellow : Obsidian::Tokens::ChartWellDark);
+            Renderer::DrawRect(detachRect, detachHot ? Obsidian::Tokens::NearBlack : Color(0x303633), 1);
+            Renderer::DrawString(FrameText(S("↗")), detachRect, detachHot ? Obsidian::Tokens::NearBlack : Obsidian::Tokens::Yellow,
+                                 TabularFont(Obsidian::UiFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                  Renderer::TextOverflow::Hidden);
             RegisterInlineHitAction(InlineBtnAction::DetachSubPane, (u64)pane.Kind, detachRect);
         }
@@ -520,10 +520,10 @@ namespace Trade::Charts::Internal
         if (showCloseBtn)
         {
             // [×] Close sub-pane
-            Renderer::FillRect(closeRect, closeHot ? Endfield::Tokens::Red : Endfield::Tokens::ChartWellDark);
-            Renderer::DrawRect(closeRect, closeHot ? Endfield::Tokens::NearBlack : Color(0x303633), 1);
-            Renderer::DrawString(FrameText(S("×")), closeRect, closeHot ? Color(0xFFFFFF) : Endfield::Tokens::MicroTagText,
-                                 TabularFont(Endfield::UiFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+            Renderer::FillRect(closeRect, closeHot ? Obsidian::Tokens::Red : Obsidian::Tokens::ChartWellDark);
+            Renderer::DrawRect(closeRect, closeHot ? Obsidian::Tokens::NearBlack : Color(0x303633), 1);
+            Renderer::DrawString(FrameText(S("×")), closeRect, closeHot ? Color(0xFFFFFF) : Obsidian::Tokens::MicroTagText,
+                                 TabularFont(Obsidian::UiFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                  Renderer::TextOverflow::Hidden);
             RegisterInlineHitAction(InlineBtnAction::CloseSubPane, (u64)pane.Kind, closeRect);
         }
@@ -537,7 +537,7 @@ namespace Trade::Charts::Internal
         if (!hoverInPane || abs(hy - topLblY) >= 14)
         {
             Renderer::DrawString(FrameText(hiLbl), {pr.Right + 8, topLblY - 7, f.Box.Right - 3, topLblY + 7}, f.AxisTextCol,
-                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 TabularFont(Obsidian::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Hidden);
         }
 
@@ -550,8 +550,8 @@ namespace Trade::Charts::Internal
 
             const i32 badgeY = ClampI32(hy, pr.Top + 9, pr.Bottom - 9);
             const Rect32 bRect = {pr.Right + 2, badgeY - 8, f.Box.Right - 3, badgeY + 8};
-            Endfield::DrawClosedChamferTag(bRect, 4.0f, 1, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Cyan);
-            Renderer::DrawString(FrameText(hStr), bRect, Endfield::Tokens::Cyan, TabularFont(Endfield::MonoFontFamily(), 9),
+            Obsidian::DrawClosedChamferTag(bRect, 4.0f, 1, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Cyan);
+            Renderer::DrawString(FrameText(hStr), bRect, Obsidian::Tokens::Cyan, TabularFont(Obsidian::MonoFontFamily(), 9),
                                  Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
         }
     }

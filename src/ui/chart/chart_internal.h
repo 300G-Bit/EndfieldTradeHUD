@@ -2,7 +2,7 @@
 #include "loopui/loopui.h"
 #include "core/i18n.h"
 #include "ui/chart/chart_canvas.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include <cmath>
 #include <cstdlib>
 
@@ -594,27 +594,27 @@ namespace Trade::Charts::Internal
 
     inline Color WellAccentText(bool darkWell)
     {
-        return darkWell ? Endfield::Tokens::Yellow : Endfield::Tokens::AmberInkLight;
+        return darkWell ? Obsidian::Tokens::Yellow : Obsidian::Tokens::AmberInkLight;
     }
     inline Color WellCyanText(bool darkWell)
     {
-        return darkWell ? Endfield::Tokens::Cyan : Endfield::Tokens::CyanInkLight;
+        return darkWell ? Obsidian::Tokens::Cyan : Obsidian::Tokens::CyanInkLight;
     }
     inline Color WellMintText(bool darkWell)
     {
-        return darkWell ? Endfield::Tokens::TriMint : Endfield::Tokens::MintInkLight;
+        return darkWell ? Obsidian::Tokens::TriMint : Obsidian::Tokens::MintInkLight;
     }
     inline Color WellPositiveText(bool darkWell)
     {
-        return darkWell ? Endfield::Tokens::Green : Endfield::Tokens::PositiveTextLight;
+        return darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::PositiveTextLight;
     }
     inline Color WellNegativeText(bool darkWell)
     {
-        return darkWell ? Endfield::Tokens::RedTextDark : Endfield::Tokens::NegativeTextLight;
+        return darkWell ? Obsidian::Tokens::RedTextDark : Obsidian::Tokens::NegativeTextLight;
     }
     inline Color WellWarningText(bool darkWell)
     {
-        return darkWell ? Endfield::Tokens::Orange : Endfield::Tokens::WarningTextLight;
+        return darkWell ? Obsidian::Tokens::Orange : Obsidian::Tokens::WarningTextLight;
     }
 
     inline void DrawColoredSpans(const ColoredTextBuf& buf, Rect32 rect, Color defaultCol, const Renderer::FontSpec& font,

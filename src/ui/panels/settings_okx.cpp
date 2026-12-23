@@ -1,7 +1,7 @@
 #include "ui/panels/settings_internal.h"
 #include "core/i18n.h"
 #include "services/okx/okx_bridge.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 
 namespace Trade::Panels::SettingsDetail
 {
@@ -64,9 +64,9 @@ namespace Trade::Panels::SettingsDetail
                                                       .Padding(UI::Padding(12, 16))
                                                       .Column()
                                                       .Gap(8)
-                                                      .BackgroundColor(Endfield::WellBg())
+                                                      .BackgroundColor(Obsidian::WellBg())
                                                       .Border(UI::Border(1, 1, 1, 3))
-                                                      .BorderColor(live.Synced ? Endfield::PositiveBorder() : Endfield::CyanBorder()));
+                                                      .BorderColor(live.Synced ? Obsidian::PositiveBorder() : Obsidian::CyanBorder()));
         {
             UI::BeginContainer(S("st_top"), UI::ElementOptions{}
                                                 .Width(UI::SizeFill())
@@ -82,8 +82,8 @@ namespace Trade::Panels::SettingsDetail
                                  .Width(UI::SizeFill())
                                  .FontSize(12)
                                  .Bold()
-                                 .FontFamily(Endfield::FontForText(live.StatusNote, true))
-                                 .FontColor(live.Synced ? Endfield::PositiveText() : Endfield::TitleText())
+                                 .FontFamily(Obsidian::FontForText(live.StatusNote, true))
+                                 .FontColor(live.Synced ? Obsidian::PositiveText() : Obsidian::TitleText())
                                  .TextWrap(UI::TextWrap::Wrap));
 
                     SChar vals[128];
@@ -97,8 +97,8 @@ namespace Trade::Panels::SettingsDetail
                              UI::TextOptions{}
                                  .Width(UI::SizeFill())
                                  .FontSize(11)
-                                 .FontFamily(Endfield::FontForText(vals, true))
-                                 .FontColor(Endfield::SteelText())
+                                 .FontFamily(Obsidian::FontForText(vals, true))
+                                 .FontColor(Obsidian::SteelText())
                                  .TextWrap(UI::TextWrap::Wrap));
                 }
                 UI::EndContainer();
@@ -197,17 +197,17 @@ namespace Trade::Panels::SettingsDetail
                                                                .AlignItems(UI::AlignItems::Center)
                                                                .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                                .Gap(8)
-                                                               .BackgroundColor(Endfield::WellBg())
+                                                               .BackgroundColor(Obsidian::WellBg())
                                                                .Border(UI::Border(1))
-                                                               .BorderColor(Endfield::SubtleRingColor()));
+                                                               .BorderColor(Obsidian::SubtleRingColor()));
                     {
                         UI::Text(S("hint"), FrameText(savedInfo),
                                  UI::TextOptions{}
                                      .FlexShrink(1)
                                      .MinWidth(UI::SizePixels(0))
                                      .FontSize(11)
-                                     .FontFamily(Endfield::FontForText(savedInfo, true))
-                                     .FontColor(Endfield::PositiveText())
+                                     .FontFamily(Obsidian::FontForText(savedInfo, true))
+                                     .FontColor(Obsidian::PositiveText())
                                      .TextWrap(UI::TextWrap::Wrap));
 
                         if (UI::Button::Build(S("btn_api_clear"), FrameText(Trade::Tr(lang, S("清除本地凭证"), S("Clear Saved Key"))),
@@ -276,15 +276,15 @@ namespace Trade::Panels::SettingsDetail
                                                                   .AlignItems(UI::AlignItems::Center)
                                                                   .KeyboardFocusable(false)
                                                                   .SuppressInteractionOverlays()
-                                                                  .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
+                                                                  .RenderBackground(Obsidian::RenderPrimaryYellowBtnBg));
                     {
                         const SChar* saveTxt = Trade::Tr(lang, S("加密保存并连接测试"), S("Save Encrypted & Connect"));
                         UI::Text(S("lbl"), FrameText(saveTxt),
                                  UI::TextOptions{}
                                      .FontSize(12)
                                      .Bold()
-                                     .FontFamily(Endfield::FontForText(saveTxt, false))
-                                     .FontColor(Endfield::Tokens::NearBlack));
+                                     .FontFamily(Obsidian::FontForText(saveTxt, false))
+                                     .FontColor(Obsidian::Tokens::NearBlack));
                     }
                     if (UI::Button::End().Activated() || apiSubmitRequested)
                     {
@@ -335,7 +335,7 @@ namespace Trade::Panels::SettingsDetail
                                                                 .KeyboardFocusable(false)
                                                                 .Disabled(oauthBusy)
                                                                 .SuppressInteractionOverlays()
-                                                                .RenderBackground(Endfield::RenderPrimaryYellowBtnBg));
+                                                                .RenderBackground(Obsidian::RenderPrimaryYellowBtnBg));
                     {
                         const SChar* loginTxt = oauthBusy ? Trade::Tr(lang, S("正在请求设备码..."), S("Requesting Code..."))
                                                           : Trade::Tr(lang, S("发起浏览器一键登录"), S("Start Browser Login"));
@@ -343,8 +343,8 @@ namespace Trade::Panels::SettingsDetail
                                  UI::TextOptions{}
                                      .FontSize(12)
                                      .Bold()
-                                     .FontFamily(Endfield::FontForText(loginTxt, false))
-                                     .FontColor(Endfield::Tokens::NearBlack));
+                                     .FontFamily(Obsidian::FontForText(loginTxt, false))
+                                     .FontColor(Obsidian::Tokens::NearBlack));
                     }
                     if (UI::Button::End().Activated())
                     {
@@ -375,9 +375,9 @@ namespace Trade::Panels::SettingsDetail
                                                                 .AlignItems(UI::AlignItems::Center)
                                                                 .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                                 .Gap(10)
-                                                                .BackgroundColor(Endfield::WellBg())
+                                                                .BackgroundColor(Obsidian::WellBg())
                                                                 .Border(UI::Border(1, 1, 1, 3))
-                                                                .BorderColor(Endfield::AccentBorder()));
+                                                                .BorderColor(Obsidian::AccentBorder()));
                     {
                         UI::BeginContainer(S("lhs"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(2));
                         {
@@ -400,14 +400,14 @@ namespace Trade::Panels::SettingsDetail
                                      UI::TextOptions{}
                                          .FontSize(14)
                                          .Bold()
-                                         .FontFamily(Endfield::FontForText(codeLine, true))
-                                         .FontColor(Endfield::AccentText()));
+                                         .FontFamily(Obsidian::FontForText(codeLine, true))
+                                         .FontColor(Obsidian::AccentText()));
                             UI::Text(S("url"), FrameText(live.OAuthUrl),
                                      UI::TextOptions{}
                                          .Width(UI::SizeFill())
                                          .FontSize(10)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::SteelText())
+                                         .FontFamily(Obsidian::MonoFontFamily())
+                                         .FontColor(Obsidian::SteelText())
                                          .TextWrap(UI::TextWrap::NoWrap)
                                          .TextOverflow(Renderer::TextOverflow::Ellipsis));
                         }
@@ -451,19 +451,19 @@ namespace Trade::Panels::SettingsDetail
                                                      .Row()
                                                      .AlignItems(UI::AlignItems::Center)
                                                      .Gap(10)
-                                                     .BackgroundColor(Endfield::WellBg())
+                                                     .BackgroundColor(Obsidian::WellBg())
                                                      .Border(UI::Border(1))
-                                                     .BorderColor(Endfield::SubtleRingColor()));
+                                                     .BorderColor(Obsidian::SubtleRingColor()));
         {
-            UI::Icon(S("ico"), Icons::Id::Info, UI::IconOptions{}.FlexShrink(0).FontSize(14).FontColor(Endfield::CyanText()));
+            UI::Icon(S("ico"), Icons::Id::Info, UI::IconOptions{}.FlexShrink(0).FontSize(14).FontColor(Obsidian::CyanText()));
             const SChar* notice = I18n::SettingsLiveNotice(lang);
             UI::Text(S("n"), FrameText(notice),
                      UI::TextOptions{}
                          .FlexShrink(1)
                          .MinWidth(UI::SizePixels(0))
                          .FontSize(11)
-                         .FontFamily(Endfield::FontForText(notice, false))
-                         .FontColor(Endfield::SteelText())
+                         .FontFamily(Obsidian::FontForText(notice, false))
+                         .FontColor(Obsidian::SteelText())
                          .TextWrap(UI::TextWrap::Wrap));
         }
         UI::EndContainer();

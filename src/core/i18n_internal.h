@@ -102,7 +102,7 @@ namespace Trade::I18nDetail
         const SChar* TicketSlLabel;
         const SChar* TicketConfirmBandChk;
 
-        // 8. Endfield ConfirmBand Overlay
+        // 8. Obsidian ConfirmBand Overlay
         const SChar* ConfirmCancelBtn;
         const SChar* ConfirmAcceptBtn;
 

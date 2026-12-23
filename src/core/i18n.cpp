@@ -390,7 +390,7 @@ namespace Trade::I18n
         return ActiveTable(lang).TicketConfirmBandChk;
     }
 
-    // 8. Endfield ConfirmBand Overlay
+    // 8. Obsidian ConfirmBand Overlay
     const SChar* ConfirmCancelBtn(UiLang lang) noexcept
     {
         return ActiveTable(lang).ConfirmCancelBtn;

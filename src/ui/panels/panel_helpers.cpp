@@ -1,6 +1,6 @@
 #include "ui/panels/ui_state.h"
 #include "services/okx/okx_bridge.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include <cmath>
 
 namespace Trade::Panels
@@ -724,15 +724,15 @@ namespace Trade::Panels
         ResetNumberFieldState(state->QtyField);
     }
 
-    // Tactile Endfield chamfered pill button (Anodized Mineral Plate for active mode/tab, Cyan for active overlay)
+    // Tactile Obsidian chamfered pill button (Anodized Mineral Plate for active mode/tab, Cyan for active overlay)
     bool BuildToolbarPill(const SChar* id, const SChar* label, bool active, bool overlayAccent, u16 heightPx, u16 padX, u8 fontSize)
     {
-        UI::ElementRenderFn bgFn = Endfield::RenderToolbarPillBg;
-        Color textCol = Endfield::SecondaryText();
+        UI::ElementRenderFn bgFn = Obsidian::RenderToolbarPillBg;
+        Color textCol = Obsidian::SecondaryText();
         if (active)
         {
-            bgFn = overlayAccent ? Endfield::RenderActiveOverlayBtnBg : Endfield::RenderActiveModeBtnBg;
-            textCol = overlayAccent ? Endfield::CyanText() : Endfield::ActivePlateText();
+            bgFn = overlayAccent ? Obsidian::RenderActiveOverlayBtnBg : Obsidian::RenderActiveModeBtnBg;
+            textCol = overlayAccent ? Obsidian::CyanText() : Obsidian::ActivePlateText();
         }
 
         UI::Button::Begin(id, UI::Button::Options{}
@@ -748,7 +748,7 @@ namespace Trade::Panels
                                   .RenderBackground(bgFn));
         {
             UI::TextOptions txtOpts{};
-            txtOpts.FontSize(fontSize).FontFamily(Endfield::FontForText(label, false)).FontColor(textCol).TextWrap(UI::TextWrap::NoWrap);
+            txtOpts.FontSize(fontSize).FontFamily(Obsidian::FontForText(label, false)).FontColor(textCol).TextWrap(UI::TextWrap::NoWrap);
             if (active) txtOpts.Bold();
             UI::Text(S("lbl"), Trade::FrameText(label), txtOpts);
         }

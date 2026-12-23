@@ -1,7 +1,7 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
 #include "services/okx/okx_bridge.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 
 namespace Trade::Panels
 {
@@ -38,12 +38,12 @@ namespace Trade::Panels
         const i32 availW = UI::GetWindowSize().Width - (state->Engine.Prefs.ShowRightOrderRail ? 268 : 0);
         const u16 watchW = (u16)(availW >= 1360 ? 286 : (availW >= 1160 ? 264 : 256));
 
-        UI::ElementOptions panelOpts = UI::ElementOptions{}.Height(UI::SizeFill()).Column().Gap(0).BackgroundColor(Endfield::PanelBg());
+        UI::ElementOptions panelOpts = UI::ElementOptions{}.Height(UI::SizeFill()).Column().Gap(0).BackgroundColor(Obsidian::PanelBg());
         if (fillWidth)
             panelOpts.Width(UI::SizeFill()).FlexGrow(1).MinWidth(UI::SizePixels(0));
         else
             panelOpts.FlexShrink(0).Width(UI::SizePixels(watchW));
-        if (!omitRightBorder) panelOpts.Border(UI::Border(0, 1, 0, 0)).BorderColor(Endfield::CadLineColor());
+        if (!omitRightBorder) panelOpts.Border(UI::Border(0, 1, 0, 0)).BorderColor(Obsidian::CadLineColor());
 
         UI::BeginContainer(S("watchlist_panel"), panelOpts);
         {
@@ -63,7 +63,7 @@ namespace Trade::Panels
                                                     .Column()
                                                     .Gap(4));
             {
-                Endfield::BuildSteppedUnitGroove(S("unit_01"), S("UNIT // #01"));
+                Obsidian::BuildSteppedUnitGroove(S("unit_01"), S("UNIT // #01"));
 
                 // Filter tabs: wf_all | wf_fav | wf_stock | wf_swap | wf_spot + btn_watch_add (fits on 1 line in both ZH and EN)
                 const u16 wfPad = isZh ? 5 : 4;
@@ -110,9 +110,9 @@ namespace Trade::Panels
                                                                   .Padding(UI::Padding(6))
                                                                   .Column()
                                                                   .Gap(5)
-                                                                  .BackgroundColor(Endfield::WellBg())
+                                                                  .BackgroundColor(Obsidian::WellBg())
                                                                   .Border(UI::Border(1, 1, 1, 2))
-                                                                  .BorderColor(Endfield::CyanBorder()));
+                                                                  .BorderColor(Obsidian::CyanBorder()));
                     {
                         const UI::TextInput::Result sRes = UI::TextInput::Build(S("watch_search_input"), state->WatchSearchInput,
                                                                                 UI::TextInput::Options{}
@@ -168,8 +168,8 @@ namespace Trade::Panels
                                      UI::TextOptions{}
                                          .FlexShrink(0)
                                          .FontSize(9)
-                                         .FontFamily(Endfield::FontForText(catStat, true))
-                                         .FontColor(Endfield::SteelText())
+                                         .FontFamily(Obsidian::FontForText(catStat, true))
+                                         .FontColor(Obsidian::SteelText())
                                          .TextWrap(UI::TextWrap::NoWrap));
                         }
                         UI::EndContainer();
@@ -218,8 +218,8 @@ namespace Trade::Panels
                                      UI::TextOptions{}
                                          .Width(UI::SizeFill())
                                          .FontSize(10)
-                                         .FontFamily(Endfield::FontForText(noMatch, false))
-                                         .FontColor(Endfield::SteelText())
+                                         .FontFamily(Obsidian::FontForText(noMatch, false))
+                                         .FontColor(Obsidian::SteelText())
                                          .TextWrap(UI::TextWrap::Wrap));
                         }
                         else
@@ -275,9 +275,9 @@ namespace Trade::Panels
                                                                                          .AlignItems(UI::AlignItems::Center)
                                                                                          .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                                                          .Gap(4)
-                                                                                         .BackgroundColor(Endfield::PanelBg())
+                                                                                         .BackgroundColor(Obsidian::PanelBg())
                                                                                          .Border(UI::Border(1))
-                                                                                         .BorderColor(Endfield::SubtleRingColor()));
+                                                                                         .BorderColor(Obsidian::SubtleRingColor()));
                                         {
                                             UI::BeginContainer(
                                                 S("lhs"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Column().Gap(1));
@@ -287,18 +287,18 @@ namespace Trade::Panels
                                                              .Width(UI::SizeFill())
                                                              .FontSize(10)
                                                              .Bold()
-                                                             .FontFamily(Endfield::DisplayFontFamily())
-                                                             .FontColor(Endfield::TitleText())
+                                                             .FontFamily(Obsidian::DisplayFontFamily())
+                                                             .FontColor(Obsidian::TitleText())
                                                              .TextWrap(UI::TextWrap::NoWrap)
                                                              .TextOverflow(Renderer::TextOverflow::Ellipsis));
                                                 UI::Text(S("px"), FrameText(metaStr),
                                                          UI::TextOptions{}
                                                              .Width(UI::SizeFill())
                                                              .FontSize(9)
-                                                             .FontFamily(Endfield::FontForText(metaStr, true))
+                                                             .FontFamily(Obsidian::FontForText(metaStr, true))
                                                              .FontColor(cat.Category == Trade::InstCategory::UsStock
-                                                                            ? Endfield::CyanText()
-                                                                            : Endfield::SteelText())
+                                                                            ? Obsidian::CyanText()
+                                                                            : Obsidian::SteelText())
                                                              .TextWrap(UI::TextWrap::NoWrap)
                                                              .TextOverflow(Renderer::TextOverflow::Ellipsis));
                                             }
@@ -311,8 +311,8 @@ namespace Trade::Panels
                                                          UI::TextOptions{}
                                                              .FlexShrink(0)
                                                              .FontSize(9)
-                                                             .FontFamily(Endfield::FontForText(addedTxt, true))
-                                                             .FontColor(Endfield::PositiveText()));
+                                                             .FontFamily(Obsidian::FontForText(addedTxt, true))
+                                                             .FontColor(Obsidian::PositiveText()));
                                             }
                                             else if (BuildToolbarPill(UI::CopyFrameText(btnId), I18n::WatchAddActionBtn(lang), false, true,
                                                                       20, 6, 9))
@@ -434,8 +434,8 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .FlexShrink(0)
                                  .FontSize(9)
-                                 .FontFamily(Endfield::FontForText(sortTag, true))
-                                 .FontColor(Endfield::SteelText())
+                                 .FontFamily(Obsidian::FontForText(sortTag, true))
+                                 .FontColor(Obsidian::SteelText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
                 UI::EndContainer();
@@ -555,8 +555,8 @@ namespace Trade::Panels
                                                                           .Hoverable()
                                                                           .Clickable()
                                                                           .SuppressInteractionOverlays()
-                                                                          .RenderBackground(active ? Endfield::RenderWatchlistActiveRowBg
-                                                                                                   : Endfield::RenderWatchlistRowBg));
+                                                                          .RenderBackground(active ? Obsidian::RenderWatchlistActiveRowBg
+                                                                                                   : Obsidian::RenderWatchlistRowBg));
                         {
                             UI::BeginContainer(S("r1"), UI::ElementOptions{}
                                                             .Width(UI::SizeFill())
@@ -585,10 +585,10 @@ namespace Trade::Panels
                                     {
                                         const SChar* starGlyph = I18n::WatchStarGlyph(s.IsFavorite);
                                         const Color starCol = s.IsFavorite
-                                                                  ? (active ? Endfield::ActivePlateAccentText() : Endfield::AccentText())
-                                                                  : (active ? Endfield::ActivePlateSubText() : Endfield::SteelText());
+                                                                  ? (active ? Obsidian::ActivePlateAccentText() : Obsidian::AccentText())
+                                                                  : (active ? Obsidian::ActivePlateSubText() : Obsidian::SteelText());
                                         UI::Text(S("s"), FrameText(starGlyph),
-                                                 UI::TextOptions{}.FontSize(11).FontFamily(Endfield::CjkFontFamily()).FontColor(starCol));
+                                                 UI::TextOptions{}.FontSize(11).FontFamily(Obsidian::CjkFontFamily()).FontColor(starCol));
                                     }
                                     if (UI::Button::End().Activated()) starClicked = true;
 
@@ -598,8 +598,8 @@ namespace Trade::Panels
                                                  .MinWidth(UI::SizePixels(0))
                                                  .FontSize(11)
                                                  .Bold()
-                                                 .FontFamily(Endfield::DisplayFontFamily())
-                                                 .FontColor(active ? Endfield::ActivePlateText() : Endfield::BodyText())
+                                                 .FontFamily(Obsidian::DisplayFontFamily())
+                                                 .FontColor(active ? Obsidian::ActivePlateText() : Obsidian::BodyText())
                                                  .TextWrap(UI::TextWrap::NoWrap)
                                                  .TextOverflow(Renderer::TextOverflow::Ellipsis));
                                 }
@@ -609,13 +609,13 @@ namespace Trade::Panels
                                                    UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(4));
                                 {
                                     const Color chgCol = s.Change24hPct >= 0.0
-                                                             ? (active ? Endfield::ActivePlatePositiveText() : Endfield::PositiveText())
-                                                             : (active ? Endfield::ActivePlateNegativeText() : Endfield::NegativeText());
+                                                             ? (active ? Obsidian::ActivePlatePositiveText() : Obsidian::PositiveText())
+                                                             : (active ? Obsidian::ActivePlateNegativeText() : Obsidian::NegativeText());
                                     UI::Text(S("chg"), FrameText(chgTxt),
                                              UI::TextOptions{}
                                                  .FontSize(10)
                                                  .TabularNums(true)
-                                                 .FontFamily(Endfield::MonoFontFamily())
+                                                 .FontFamily(Obsidian::MonoFontFamily())
                                                  .FontColor(chgCol));
 
                                     if (activeWatchCount > 1)
@@ -635,8 +635,8 @@ namespace Trade::Panels
                                             UI::Text(S("x"), FrameText(S("×")),
                                                      UI::TextOptions{}
                                                          .FontSize(11)
-                                                         .FontFamily(Endfield::DisplayFontFamily())
-                                                         .FontColor(active ? Endfield::ActivePlateSubText() : Endfield::SteelText())
+                                                         .FontFamily(Obsidian::DisplayFontFamily())
+                                                         .FontColor(active ? Obsidian::ActivePlateSubText() : Obsidian::SteelText())
                                                          .TextWrap(UI::TextWrap::NoWrap));
                                         }
                                         if (UI::Button::End().Activated()) rmClicked = true;
@@ -660,14 +660,14 @@ namespace Trade::Panels
                                 else
                                     SStr_Copy(tpBuf, I18n::InstPerpOrSpot(lang, s.Type));
                                 const Color tpCol = (s.Category == Trade::InstCategory::UsStock)
-                                                        ? (active ? Endfield::ActivePlateCyanText() : Endfield::CyanText())
-                                                        : (active ? Endfield::ActivePlateSubText() : Endfield::SteelText());
+                                                        ? (active ? Obsidian::ActivePlateCyanText() : Obsidian::CyanText())
+                                                        : (active ? Obsidian::ActivePlateSubText() : Obsidian::SteelText());
                                 UI::Text(S("tp"), FrameText(tpBuf),
                                          UI::TextOptions{}
                                              .FlexShrink(1)
                                              .MinWidth(UI::SizePixels(0))
                                              .FontSize(10)
-                                             .FontFamily(Endfield::FontForText(tpBuf, true))
+                                             .FontFamily(Obsidian::FontForText(tpBuf, true))
                                              .FontColor(tpCol)
                                              .TextWrap(UI::TextWrap::NoWrap)
                                              .TextOverflow(Renderer::TextOverflow::Ellipsis));
@@ -677,8 +677,8 @@ namespace Trade::Panels
                                              .FontSize(11)
                                              .Bold()
                                              .TabularNums(true)
-                                             .FontFamily(Endfield::MonoFontFamily())
-                                             .FontColor(active ? Endfield::ActivePlateText() : Endfield::BodyText())
+                                             .FontFamily(Obsidian::MonoFontFamily())
+                                             .FontColor(active ? Obsidian::ActivePlateText() : Obsidian::BodyText())
                                              .TextWrap(UI::TextWrap::NoWrap));
                             }
                             UI::EndContainer();
@@ -717,7 +717,7 @@ namespace Trade::Panels
                                                  S("[ WATCHLIST EMPTY // CLICK `+ ADD` TO SEARCH INSTRUMENTS ]"));
                         }
 
-                        Endfield::BuildHatchedWireframeEmpty(S("empty_fav"), emptyTxt, 68);
+                        Obsidian::BuildHatchedWireframeEmpty(S("empty_fav"), emptyTxt, 68);
                     }
 
                     if (pendingStarInst >= 0)

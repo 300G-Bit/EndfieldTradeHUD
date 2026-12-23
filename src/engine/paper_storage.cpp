@@ -100,13 +100,9 @@ namespace Trade
         const Json::Value* LookupPrefOrRootNumber(const Json::Value* prefs, const Json::Value* root, const SChar* key)
         {
             if (Json::IsObject(prefs))
-            {
                 if (const Json::Value* v = Json::Get(prefs, key); Json::IsNumber(v)) return v;
-            }
             if (Json::IsObject(root))
-            {
                 if (const Json::Value* v = Json::Get(root, key); Json::IsNumber(v)) return v;
-            }
             return nullptr;
         }
 
@@ -267,13 +263,9 @@ namespace Trade
                                      : EngineDetail::Min64(100.0, EngineDetail::Max64(1.0, levNum));
                     const f64 defaultMargin = (tp == InstType::Spot) ? (qty * entry) : ((qty * entry) / p.Leverage);
                     if (const Json::Value* jMargin = Json::Get(jp, S("marginUsed")); Json::IsNumber(jMargin))
-                    {
                         p.MarginUsed = SanitizeFinite(Json::AsNumber(jMargin, defaultMargin), defaultMargin, 0.0);
-                    }
                     else
-                    {
                         p.MarginUsed = defaultMargin;
-                    }
                     p.TpPrice = SanitizeFinite(Json::AsNumber(Json::Get(jp, S("tp")), 0.0), 0.0, 0.0);
                     p.SlPrice = SanitizeFinite(Json::AsNumber(Json::Get(jp, S("sl")), 0.0), 0.0, 0.0);
                     p.UnamortizedOpenFee = SanitizeFinite(Json::AsNumber(Json::Get(jp, S("openFee")), 0.0), 0.0, 0.0);
@@ -328,16 +320,11 @@ namespace Trade
                     o.CreatedSec = (std::isfinite(createdNum) && createdNum >= 0.0) ? (u64)createdNum : 0ull;
 
                     if (const Json::Value* jLock = Json::Get(jo, S("lockedCash")); Json::IsNumber(jLock))
-                    {
                         o.LockedCash = SanitizeFinite(Json::AsNumber(jLock, 0.0), 0.0, 0.0);
-                    }
                     else
-                    {
-                        // Backward compatibility with state files saved prior to explicit lockedCash field
                         o.LockedCash = o.ReduceOnly ? 0.0
                                                     : (o.Type == InstType::Spot ? (o.Side == OrderSide::Buy ? (o.Price * o.Quantity) : 0.0)
                                                                                 : ((o.Price * o.Quantity) / o.Leverage));
-                    }
                 }
             }
 
@@ -395,13 +382,10 @@ namespace Trade
                 for (u32 i = 0; i < pl.FillCount; i++)
                 {
                     const PaperOrder& f = pl.FillHistory[i];
-                    if (f.Source == OrderSource::Funding) continue;
-                    EngineDetail::AccumulateGrossTradePnl(&pl, f.RealizedPnl);
+                    if (f.Source != OrderSource::Funding) EngineDetail::AccumulateGrossTradePnl(&pl, f.RealizedPnl);
                 }
                 if (pl.FillCount == 0 && pl.GrossProfitUsdt == 0.0 && pl.GrossLossUsdt == 0.0)
-                {
                     EngineDetail::AccumulateGrossTradePnl(&pl, pl.RealizedPnlUsdt);
-                }
             }
 
             EngineDetail::RefreshLedgerValuation(eng, &pl);
@@ -411,6 +395,46 @@ namespace Trade
             pl.TableRevision++;
         }
     } // namespace
+
+    void MigrateLegacyAppData(const SChar* appDataDir)
+    {
+        if (!appDataDir || !appDataDir[0]) return;
+        u32 end = SStr_Length(appDataDir);
+        while (end > 1 && !(end == 3 && appDataDir[1] == u':') && (appDataDir[end - 1] == u'/' || appDataDir[end - 1] == u'\\'))
+            end--;
+        u32 sep = end;
+        while (sep > 0 && appDataDir[sep - 1] != u'/' && appDataDir[sep - 1] != u'\\')
+            sep--;
+        if (sep == 0 || sep >= FileSystem::MaxPathLength) return;
+
+        SChar parentDir[FileSystem::MaxPathLength] = {}, legacyDir[FileSystem::MaxPathLength] = {};
+        const u32 parentLen = (sep == 1 || (sep == 3 && appDataDir[1] == u':')) ? sep : (sep - 1);
+        for (u32 i = 0; i < parentLen; i++)
+            parentDir[i] = appDataDir[i];
+        parentDir[parentLen] = u'\0';
+        if (!FileSystem::JoinPath(parentDir, S("EndfieldTradeHUD"), legacyDir, FileSystem::MaxPathLength) || !FileSystem::Exists(legacyDir))
+            return;
+
+        SArenaTemp scratch = SArena_BeginScratch();
+        auto copyIfMissing = [&](const SChar* srcLeaf, const SChar* dstLeaf)
+        {
+            SChar srcPath[FileSystem::MaxPathLength] = {}, dstPath[FileSystem::MaxPathLength] = {};
+            if (!FileSystem::JoinPath(legacyDir, srcLeaf, srcPath, FileSystem::MaxPathLength) ||
+                !FileSystem::JoinPath(appDataDir, dstLeaf, dstPath, FileSystem::MaxPathLength) || FileSystem::Exists(dstPath) ||
+                !FileSystem::Exists(srcPath))
+                return;
+            u8* bytes = nullptr;
+            u64 size = 0;
+            if (FileSystem::ReadEntireFile(srcPath, scratch.Arena, &bytes, &size, 8ull * 1024ull * 1024ull) && bytes && size > 0)
+            {
+                FileSystem::MakeDirectory(appDataDir);
+                FileSystem::WriteEntireFileAtomic(dstPath, bytes, size);
+            }
+        };
+        copyIfMissing(S("endfield_paper_state.json"), S("obsidian_paper_state.json"));
+        copyIfMissing(S("okx_api_cred.bin"), S("okx_api_cred.bin"));
+        SArena_EndScratch(scratch);
+    }
 
     void SaveEngineState(const EngineState* eng)
     {
@@ -434,10 +458,7 @@ namespace Trade
 
         u32 effSubMask = eng->Prefs.SubIndicatorActiveMask & AllSubIndicatorsMask;
         const u32 legLow5 = eng->Prefs.LegacyLow5SubMask();
-        if ((effSubMask & 0x1Fu) != legLow5 && effSubMask == DefaultSubIndicatorMask)
-        {
-            effSubMask = (effSubMask & ~0x1Fu) | legLow5;
-        }
+        if ((effSubMask & 0x1Fu) != legLow5 && effSubMask == DefaultSubIndicatorMask) effSubMask = (effSubMask & ~0x1Fu) | legLow5;
         const u32 effDetachedMask = eng->Prefs.DetachedIndicatorMask & effSubMask;
         const u32 effDeckMask = (u32)(eng->Prefs.DetachedDeckMask & AllDeckModulesMask);
 
@@ -463,9 +484,7 @@ namespace Trade
         Json::ObjectSet(a, &prefs, S("detachedIndicatorMask"), Json::MakeNumber((f64)effDetachedMask));
         Json::Value weightsArr = Json::MakeArray(a, MaxSubIndicators);
         for (u32 i = 0; i < MaxSubIndicators; i++)
-        {
             Json::ArrayPush(a, &weightsArr, Json::MakeNumber((f64)ClampF32(eng->Prefs.SubPaneWeights[i], 0.35f, 3.0f, 1.0f)));
-        }
         Json::ObjectSet(a, &prefs, S("subPaneWeights"), weightsArr);
         Json::ObjectSet(a, &prefs, S("chartDeckRatio"), Json::MakeNumber((f64)ClampF32(eng->Prefs.ChartDeckRatio, 0.42f, 0.80f, 0.60f)));
         Json::ObjectSet(a, &prefs, S("lightChartPaperWell"), Json::MakeBool(eng->Prefs.LightChartPaperWell));
@@ -699,18 +718,14 @@ namespace Trade
 
             u32 inWatchCount = 0;
             for (u32 i = 0; i < eng->InstrumentCount; i++)
-            {
                 if (eng->Instruments[i].InWatchlist) inWatchCount++;
-            }
             if (inWatchCount == 0 && eng->InstrumentCount > 0) eng->Instruments[0].InWatchlist = true;
         }
 
         if (eng->SelectedBarIndex != 2)
         {
             for (u32 i = 0; i < eng->InstrumentCount; i++)
-            {
                 if (!reseededInst[i]) EngineDetail::SeedCandlesForInstrument(eng, i, eng->Instruments[i].LastPrice);
-            }
         }
 
         // Resolve active instrument by InstId first (immune to tombstone compaction index shifts), then legacy index fallback

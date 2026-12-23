@@ -1,11 +1,17 @@
 # Changelog
 
-All notable changes to **EndfieldTradeHUD** will be documented in this file.
+All notable changes to **ObsidianDraft** (**黑曜石图纸**) will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+- **Project Rebrand to `ObsidianDraft` (`黑曜石图纸`) & Third-Party Game IP Decoupling (`CMakeLists.txt`, `loopui.json`, `src/`, `scripts/`, `LICENSE`, `README*`, `AGENTS.md`)**: Rebranded the application, build targets (`ObsidianDraft`, `ObsidianEngineTests`), Win32 `VS_VERSION_INFO` metadata, AppBar titles (`OBSIDIAN // DRAFT` / `黑曜石 // 图纸`), satellite IPC/window identifiers, WinHTTP User-Agent (`ObsidianDraft/3.0`), DPAPI label (`ObsidianDraft_OKX_RO`), and theme system (`src/ui/theme/obsidian_theme.h`, `namespace Obsidian`, `Obsidian Draft CAD` / `Obsidian Mineral Blueprint`). Removed external font-directory fallbacks and third-party game tribute references across build scripts, licensing, and documentation while staging open-licensed font licenses (`assets/fonts/HarmonyOS-Sans-LICENSE.txt`, `assets/fonts/NotoSansSC-OFL.txt`) in-repo.
+
+### Added
+- **One-Time Non-Destructive `%LOCALAPPDATA%` Auto-Migration (`src/engine/paper_storage.cpp`, `src/engine/paper_engine.cpp`, `tests/engine_tests.cpp`)**: Added `Trade::MigrateLegacyAppData` to automatically copy existing `<parent>/EndfieldTradeHUD/endfield_paper_state.json` and `okx_api_cred.bin` into `%LOCALAPPDATA%\ObsidianDraft\obsidian_paper_state.json` and `okx_api_cred.bin` on first launch when destination files are absent, preserving saved paper ledgers, multi-window placements, and DPAPI-encrypted read-only OKX credentials without clobbering newer `ObsidianDraft` state.
 
 ## [0.2.0] - 2026-12-24
 

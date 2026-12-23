@@ -110,7 +110,7 @@ namespace Trade::Charts::Internal
 
             const Color dotCol = (vs->ActiveMode == ChartMode::SmoothArea) ? WellAccentText(f.Dark) : (dotBull ? f.BullCol : f.BearCol);
 
-            Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 3.8f, 3.8f, Endfield::Tokens::NearBlack);
+            Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 3.8f, 3.8f, Obsidian::Tokens::NearBlack);
             Renderer::DrawEllipse(vs->AnimDotX, vs->AnimDotY, 3.9f, 3.9f, dotCol, 1.6f);
         }
         Renderer::PopClipRect();
@@ -123,9 +123,9 @@ namespace Trade::Charts::Internal
             SChar hTxt[32];
             FormatPrice(hTxt, 32, hoverPx, spec.TickSize);
             const Rect32 hRect = {f.PricePlot.Right + 2, hy - 8, f.Box.Right - 3, hy + 8};
-            Endfield::DrawClosedChamferTag(hRect, 4.5f, 1, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Cyan);
-            Renderer::DrawString(FrameText(hTxt), hRect, Endfield::Tokens::Cyan,
-                                 TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+            Obsidian::DrawClosedChamferTag(hRect, 4.5f, 1, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Cyan);
+            Renderer::DrawString(FrameText(hTxt), hRect, Obsidian::Tokens::Cyan,
+                                 TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                  Renderer::TextOverflow::Hidden);
         }
 
@@ -142,15 +142,15 @@ namespace Trade::Charts::Internal
             const Color cTop = f.Dark ? Color(0x181B1A) : Color(0xF3F4F3);
             const Color cBot = f.Dark ? Color(0x121514) : Color(0xE8EAEA);
             const Color cBorder = f.Dark ? Color(0x363C39) : Color(0xAEB4B2);
-            Endfield::DrawChamferPlate(cardR, cTop, cBot, cBorder, 8.0f, true);
+            Obsidian::DrawChamferPlate(cardR, cTop, cBot, cBorder, 8.0f, true);
 
             const bool hBull = cardC >= cardO;
             const Color dirCol = hBull ? f.BullCol : f.BearCol;
             const Color dirTextCol = hBull ? WellPositiveText(f.Dark) : WellNegativeText(f.Dark);
-            const Color bodyTextCol = f.Dark ? Endfield::Tokens::DarkText : Endfield::Tokens::LightText;
+            const Color bodyTextCol = f.Dark ? Obsidian::Tokens::DarkText : Obsidian::Tokens::LightText;
             Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, dirCol);
 
-            const Font::Family hudFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+            const Font::Family hudFont = vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
             const f64 chgPct = cardO > 1e-12 ? ((cardC - cardO) / cardO) * 100.0 : 0.0;
             f64 e9Val = 0.0, e21Val = 0.0, bUpVal = 0.0, bLoVal = 0.0;
             SampleInspectEma9And21(f, &e9Val, &e21Val);
@@ -172,9 +172,9 @@ namespace Trade::Charts::Internal
             FormatPrice(bLoS, 24, bLoVal, spec.TickSize);
 
             Renderer::DrawString(FrameText(tsStr), {cardR.Left + 8, cardR.Top + 4, cardR.Right - 64, cardR.Top + 18}, f.AxisTextCol,
-                                 TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft);
+                                 TabularFont(Obsidian::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft);
             Renderer::DrawString(FrameText(chgStr), {cardR.Right - 72, cardR.Top + 4, cardR.Right - 8, cardR.Top + 18}, dirTextCol,
-                                 TabularFont(Endfield::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::MiddleRight,
+                                 TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::MiddleRight,
                                  Renderer::TextOverflow::Hidden);
 
             SChar rowOh[80], rowLc[80], rowVr[80], rowEm[88], rowBl[88];
@@ -202,7 +202,7 @@ namespace Trade::Charts::Internal
             Renderer::DrawString(FrameText(rowVr), {cardR.Left + 8, cardR.Top + 47, cardR.Right - 6, cardR.Top + 61}, f.AxisTextCol,
                                  TabularFont(hudFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
             Renderer::DrawString(FrameText(rowEm), {cardR.Left + 8, cardR.Top + 61, cardR.Right - 6, cardR.Top + 74},
-                                 WellAccentText(f.Dark), TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 WellAccentText(f.Dark), TabularFont(Obsidian::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Ellipsis);
             Renderer::DrawString(FrameText(rowBl), {cardR.Left + 8, cardR.Top + 74, cardR.Right - 6, cardR.Top + 88}, WellCyanText(f.Dark),
                                  TabularFont(hudFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
@@ -243,8 +243,8 @@ namespace Trade::Charts::Internal
             }
         }
 
-        const Renderer::FontSpec lblFont = TabularFont(Endfield::MonoFontFamily(), 10, Renderer::FontStyle_Bold);
-        const Color inkCol = f.Dark ? Endfield::Tokens::DarkTitle : Endfield::Tokens::LightTitle;
+        const Renderer::FontSpec lblFont = TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold);
+        const Color inkCol = f.Dark ? Obsidian::Tokens::DarkTitle : Obsidian::Tokens::LightTitle;
         const Color leaderCol = f.Dark ? Color(240, 242, 240, 175) : Color(18, 20, 18, 175);
         const Color pillBg = f.BgCol.WithOpacity(0.88f);
 
@@ -341,7 +341,7 @@ namespace Trade::Charts::Internal
         const f64 iChgPct = dispO > 1e-12 ? ((dispC - dispO) / dispO) * 100.0 : 0.0;
 
         // Single-line 18px recessed #0D0F0E micro-readout strip along top of chart well (+overlay & momentum telemetry)
-        Renderer::FillRect({f.Box.Left + 1, f.Box.Top + 1, f.Box.Right - 1, f.Box.Top + f.TopInfoH}, Endfield::Tokens::TapeWellDark);
+        Renderer::FillRect({f.Box.Left + 1, f.Box.Top + 1, f.Box.Right - 1, f.Box.Top + f.TopInfoH}, Obsidian::Tokens::TapeWellDark);
         Renderer::FillRect({f.Box.Left + 1, f.Box.Top + f.TopInfoH - 1, f.Box.Right - 1, f.Box.Top + f.TopInfoH}, Color(0x222725));
 
         SChar oStr[24], hStr[24], lStr[24], cStr[24], vBarStr[24];
@@ -367,9 +367,9 @@ namespace Trade::Charts::Internal
                 SStr_Format(winBadge, S("%u/%uB // LIVE"), vs->VisibleBars, f.TotalBars);
         }
 
-        const Font::Family stripFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+        const Font::Family stripFont = vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
         const Renderer::FontSpec stripSpec = TabularFont(stripFont, 9);
-        const Renderer::FontSpec ovSpec = TabularFont(Endfield::MonoFontFamily(), 9);
+        const Renderer::FontSpec ovSpec = TabularFont(Obsidian::MonoFontFamily(), 9);
         const Renderer::FontSpec badgeSpec = TabularFont(stripFont, 9);
 
         const SString sBadge = FrameText(winBadge);
@@ -401,9 +401,9 @@ namespace Trade::Charts::Internal
             rt.TopStripMomBull = false;
 
         const SChar* shortMode = ChartModeShortName(vs->ActiveMode, vs->UseChinese);
-        const Color barDirCol = dispC >= dispO ? Endfield::Tokens::Green : Endfield::Tokens::RedTextDark;
+        const Color barDirCol = dispC >= dispO ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark;
         const bool hasMom = rt.TopStripHasMom;
-        const Color momCol = rt.TopStripMomBull ? Endfield::Tokens::Green : Endfield::Tokens::Red;
+        const Color momCol = rt.TopStripMomBull ? Obsidian::Tokens::Green : Obsidian::Tokens::Red;
         const bool useCompactStrip = (totalAvailW < (ovBuf.Len > 0 ? 640 : 440));
 
         ColoredTextBuf leftBuf = {};
@@ -480,7 +480,7 @@ namespace Trade::Charts::Internal
 
         const Rect32 badgeRect = {badgeLeft, rowTop, badgeRight, rowBot};
         Renderer::PushClipRect(badgeRect);
-        Renderer::DrawString(sBadge, badgeRect, Endfield::Tokens::Yellow, badgeSpec, Renderer::TextAlign::MiddleRight,
+        Renderer::DrawString(sBadge, badgeRect, Obsidian::Tokens::Yellow, badgeSpec, Renderer::TextAlign::MiddleRight,
                              Renderer::TextOverflow::Hidden);
         Renderer::PopClipRect();
     }

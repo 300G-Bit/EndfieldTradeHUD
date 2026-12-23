@@ -25,31 +25,30 @@ ADDITIONAL NOTICES & DISCLAIMERS / 附加声明与免责条款
 ================================================================================
 
 1. Simulation-Only & Non-Financial-Advice (`SIM-ONLY // ZERO LIVE WRITE`)
-   - English: EndfieldTradeHUD is strictly a local paper-trading simulator and
+   - English: ObsidianDraft is strictly a local paper-trading simulator and
      read-only market visualization tool. It contains NO live order placement,
      order cancellation, leverage modification, or fund transfer functionality.
      Nothing in this software or its documentation constitutes financial,
      investment, legal, or trading advice. Simulated paper-trading results do
      not reflect real-world liquidity impact or guarantee future live trading
      performance.
-   - 简体中文：EndfieldTradeHUD 严格作为本地模拟交易（Paper Trading）与只读行情可视化
-     终端使用，不包含任何实盘下单、撤单、改杠杆或资金划转功能。本软件及随附文档中的任何
-     内容均不构成任何投资、理财、交易或法律建议；本地模拟盘撮合结果不代表真实市场流动性
-     冲击，亦不代表未来任何真实交易表现。
+   - 简体中文：ObsidianDraft（黑曜石图纸）严格作为本地模拟交易（Paper Trading）与只读行情
+     可视化终端使用，不包含任何实盘下单、撤单、改杠杆或资金划转功能。本软件及随附文档中的
+     任何内容均不构成任何投资、理财、交易或法律建议；本地模拟盘撮合结果不代表真实市场流动
+     性冲击，亦不代表未来任何真实交易表现。
 
-2. Unofficial Visual Tribute, Non-Affiliation & Bundled Font Licenses
-   - English: The industrial HUD visual language of this project is an
-     independent fan/engineering tribute inspired by Arknights: Endfield. This
-     project is NOT affiliated with, sponsored by, or endorsed by Hypergryph,
-     Gryphline, OKX, or any of their subsidiaries. All third-party trademarks
-     belong to their respective owners.
-     Fonts bundled inside portable binary release archives (`assets/fonts/`) —
-     including HarmonyOS Sans and Noto Sans SC — remain governed by their own
-     open font licenses (`HarmonyOS-Sans-LICENSE.txt` and `NotoSansSC-OFL.txt`)
-     included alongside the font files.
-   - 简体中文：本项目的工业终端视觉设计系受《明日方舟：终末地》（Arknights: Endfield）
-     启发的独立非官方工程致敬作品，与鹰角网络（Hypergryph）、Gryphline、OKX 及其关联
-     机构无任何隶属、合作、赞助或官方背书关系，相关商标归各自权利人所有。
-     便携版发行压缩包（`assets/fonts/`）中随附的开源/开放授权字体（`HarmonyOS Sans`
-     与 `Noto Sans SC`）分别适用随包附带的字体许可证（`HarmonyOS-Sans-LICENSE.txt`
+2. Independent Project Non-Affiliation & Embedded Open Font Licenses
+   - English: ObsidianDraft is an independent open-source software project and
+     is NOT affiliated with, sponsored by, or endorsed by OKX or any of its
+     subsidiaries. All third-party exchange names and trademarks belong to
+     their respective owners.
+     Open-licensed fonts embedded inside release binaries or bundled under
+     `assets/fonts/` — including HarmonyOS Sans and Noto Sans SC — remain
+     governed by their respective font licenses (`HarmonyOS-Sans-LICENSE.txt`
+     and `NotoSansSC-OFL.txt`) distributed with this repository and release
+     archives.
+   - 简体中文：ObsidianDraft（黑曜石图纸）为独立开源软件项目，与 OKX 及其关联机构无任何
+     隶属、合作、赞助或官方背书关系，相关第三方名称与商标归各自权利人所有。
+     发行可执行文件内嵌或 `assets/fonts/` 中随附的开放授权字体（`HarmonyOS Sans` 与
+     `Noto Sans SC`）分别适用本仓库及发行包附带的字体许可证（`HarmonyOS-Sans-LICENSE.txt`
      与 `NotoSansSC-OFL.txt`）。

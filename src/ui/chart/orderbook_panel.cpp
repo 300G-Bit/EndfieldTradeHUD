@@ -69,8 +69,8 @@ namespace Trade::Charts
 
         bool BuildOrderBookModeTab(const SChar* id, const SChar* label, bool active, u16 heightPx)
         {
-            const UI::ElementRenderFn bgFn = active ? Endfield::RenderActiveModeBtnBg : Endfield::RenderToolbarPillBg;
-            const Color textCol = active ? Endfield::ActivePlateText() : Endfield::SecondaryText();
+            const UI::ElementRenderFn bgFn = active ? Obsidian::RenderActiveModeBtnBg : Obsidian::RenderToolbarPillBg;
+            const Color textCol = active ? Obsidian::ActivePlateText() : Obsidian::SecondaryText();
 
             UI::Button::Begin(id, UI::Button::Options{}
                                       .FlexGrow(1)
@@ -86,7 +86,7 @@ namespace Trade::Charts
                                       .RenderBackground(bgFn));
             {
                 UI::TextOptions txtOpts{};
-                txtOpts.FontSize(9).FontFamily(Endfield::FontForText(label, false)).FontColor(textCol).TextWrap(UI::TextWrap::NoWrap);
+                txtOpts.FontSize(9).FontFamily(Obsidian::FontForText(label, false)).FontColor(textCol).TextWrap(UI::TextWrap::NoWrap);
                 if (active) txtOpts.Bold();
                 UI::Text(S("lbl"), FrameText(label), txtOpts);
             }
@@ -104,7 +104,7 @@ namespace Trade::Charts
             const f32 hotT = el->State.SampleHotT();
             if (hotT > 0.005f)
             {
-                const Color hoverBg = Endfield::IsDark() ? Color(255, 255, 255, (u8)(18.0f * hotT)) : Color(16, 18, 16, (u8)(14.0f * hotT));
+                const Color hoverBg = Obsidian::IsDark() ? Color(255, 255, 255, (u8)(18.0f * hotT)) : Color(16, 18, 16, (u8)(14.0f * hotT));
                 Renderer::FillRect(box, hoverBg);
             }
 
@@ -128,7 +128,7 @@ namespace Trade::Charts
                     break;
                 }
             }
-            RenderOrderBookRowDepth(el, frac, Endfield::NegativeInk());
+            RenderOrderBookRowDepth(el, frac, Obsidian::NegativeInk());
         }
 
         void RenderBidDepthRowBg(UI::Element* el)
@@ -142,7 +142,7 @@ namespace Trade::Charts
                     break;
                 }
             }
-            RenderOrderBookRowDepth(el, frac, Endfield::PositiveInk());
+            RenderOrderBookRowDepth(el, frac, Obsidian::PositiveInk());
         }
 
         void RenderRecessedTermWellFg(UI::Element* el)
@@ -150,7 +150,7 @@ namespace Trade::Charts
             const Rect32 r = el->Geometry.BorderRect;
             if (r.Right - r.Left > 20 && r.Bottom - r.Top > 20)
             {
-                Endfield::DrawLCorner({r.Left + 2, r.Top + 2, r.Right - 2, r.Bottom - 2}, Color(0x5A625E), 7, true);
+                Obsidian::DrawLCorner({r.Left + 2, r.Top + 2, r.Right - 2, r.Bottom - 2}, Color(0x5A625E), 7, true);
             }
         }
 
@@ -173,7 +173,7 @@ namespace Trade::Charts
 
             if (isTopRow && g_obAnim.TopTradePulseT > 0.01f)
             {
-                const Color pulseCol = isBuy ? Endfield::Tokens::Green : Endfield::Tokens::Red;
+                const Color pulseCol = isBuy ? Obsidian::Tokens::Green : Obsidian::Tokens::Red;
                 Renderer::FillRect(box, pulseCol.WithOpacity(0.14f * g_obAnim.TopTradePulseT));
             }
 
@@ -183,7 +183,7 @@ namespace Trade::Charts
                 Renderer::FillRect(box, Color(255, 255, 255, (u8)(18.0f * hotT)));
             }
 
-            const Color sideCol = isBuy ? Endfield::Tokens::Green : Endfield::Tokens::Red;
+            const Color sideCol = isBuy ? Obsidian::Tokens::Green : Obsidian::Tokens::Red;
             Renderer::FillRect({box.Left, box.Top + 2, box.Left + 2, box.Bottom - 2}, sideCol.WithOpacity(0.68f + 0.32f * hotT));
         }
 
@@ -207,7 +207,7 @@ namespace Trade::Charts
                 const i32 c1 = (c + 1 == kCells) ? box.Right : (box.Left + (usableW * (c + 1)) / kCells + c * kGap);
                 if (c1 <= c0) continue;
                 const Color cellCol =
-                    !g_obAnim.HasAnyDepth ? Color(0x252927) : (c < bidCells ? Endfield::PositiveInk() : Endfield::NegativeInk());
+                    !g_obAnim.HasAnyDepth ? Color(0x252927) : (c < bidCells ? Obsidian::PositiveInk() : Obsidian::NegativeInk());
                 Renderer::FillRect({c0, box.Top, c1, box.Bottom}, cellCol);
             }
         }
@@ -327,7 +327,7 @@ namespace Trade::Charts
 
         if (g_obAnim.PanelMode == 0 && obMoving) UI::RequestNextFrame(UI::FrameReason::Animation);
 
-        const Font::Family labelFont = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+        const Font::Family labelFont = useChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
 
         UI::Element& panelEl = UI::BeginContainer(id, UI::ElementOptions{}
                                                           .Width(UI::SizeFill())
@@ -337,9 +337,9 @@ namespace Trade::Charts
                                                           .Column()
                                                           .Gap(gapV)
                                                           .Padding(UI::Padding(padV, 8))
-                                                          .BackgroundColor(Endfield::PanelBg())
+                                                          .BackgroundColor(Obsidian::PanelBg())
                                                           .Border(UI::Border(1))
-                                                          .BorderColor(Endfield::CadLineColor()));
+                                                          .BorderColor(Obsidian::CadLineColor()));
         {
             // Tri-Mode Switch: [盘口 | 深度 | 逐笔] / [BOOK | DEPTH | TRADES]
             UI::BeginContainer(S("ob_mode_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(3));
@@ -369,13 +369,13 @@ namespace Trade::Charts
                              UI::TextOptions{}
                                  .FontSize(9)
                                  .FontFamily(labelFont)
-                                 .FontColor(Endfield::SteelText())
+                                 .FontColor(Obsidian::SteelText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                     UI::Text(S("h_sz"), FrameText(useChinese ? S("数量 / 深度") : S("SIZE / DEPTH")),
                              UI::TextOptions{}
                                  .FontSize(9)
                                  .FontFamily(labelFont)
-                                 .FontColor(Endfield::SteelText())
+                                 .FontColor(Obsidian::SteelText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
                 UI::EndContainer();
@@ -407,15 +407,15 @@ namespace Trade::Charts
                                      UI::TextOptions{}
                                          .FontSize(ultraTight ? 10 : 11)
                                          .Bold()
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::NegativeText())
+                                         .FontFamily(Obsidian::MonoFontFamily())
+                                         .FontColor(Obsidian::NegativeText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                             UI::Text(S("sz"), FrameText(szTxt),
                                      UI::TextOptions{}
                                          .FontSize(10)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::BodyText())
+                                         .FontFamily(Obsidian::MonoFontFamily())
+                                         .FontColor(Obsidian::BodyText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                         }
@@ -436,15 +436,15 @@ namespace Trade::Charts
                             UI::Text(S("px"), FrameText(S("--")),
                                      UI::TextOptions{}
                                          .FontSize(ultraTight ? 10 : 11)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::SteelText())
+                                         .FontFamily(Obsidian::MonoFontFamily())
+                                         .FontColor(Obsidian::SteelText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                             UI::Text(S("sz"), FrameText(S("--")),
                                      UI::TextOptions{}
                                          .FontSize(10)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::SteelText())
+                                         .FontFamily(Obsidian::MonoFontFamily())
+                                         .FontColor(Obsidian::SteelText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                         }
@@ -459,9 +459,9 @@ namespace Trade::Charts
                                                     .Row()
                                                     .AlignItems(UI::AlignItems::Center)
                                                     .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                    .BackgroundColor(Endfield::Tokens::ObsidianBezel)
+                                                    .BackgroundColor(Obsidian::Tokens::ObsidianBezel)
                                                     .Border(UI::Border(1))
-                                                    .BorderColor(Endfield::Tokens::DarkRing));
+                                                    .BorderColor(Obsidian::Tokens::DarkRing));
                 {
                     SChar midPx[32], sprTxt[40];
                     if (!awaitingLiveBook && spec.LastPrice > 0.0)
@@ -484,15 +484,15 @@ namespace Trade::Charts
                              UI::TextOptions{}
                                  .FontSize(compact ? 12 : 13)
                                  .Bold()
-                                 .FontFamily(Endfield::MonoFontFamily())
-                                 .FontColor(Endfield::Tokens::Yellow)
+                                 .FontFamily(Obsidian::MonoFontFamily())
+                                 .FontColor(Obsidian::Tokens::Yellow)
                                  .TabularNums(true)
                                  .TextWrap(UI::TextWrap::NoWrap));
                     UI::Text(S("spr"), FrameText(sprTxt),
                              UI::TextOptions{}
                                  .FontSize(9)
                                  .FontFamily(labelFont)
-                                 .FontColor(Endfield::Tokens::DarkSteel)
+                                 .FontColor(Obsidian::Tokens::DarkSteel)
                                  .TabularNums(true)
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
@@ -525,15 +525,15 @@ namespace Trade::Charts
                                      UI::TextOptions{}
                                          .FontSize(ultraTight ? 10 : 11)
                                          .Bold()
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::PositiveText())
+                                         .FontFamily(Obsidian::MonoFontFamily())
+                                         .FontColor(Obsidian::PositiveText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                             UI::Text(S("sz"), FrameText(szTxt),
                                      UI::TextOptions{}
                                          .FontSize(10)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::BodyText())
+                                         .FontFamily(Obsidian::MonoFontFamily())
+                                         .FontColor(Obsidian::BodyText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                         }
@@ -554,15 +554,15 @@ namespace Trade::Charts
                             UI::Text(S("px"), FrameText(S("--")),
                                      UI::TextOptions{}
                                          .FontSize(ultraTight ? 10 : 11)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::SteelText())
+                                         .FontFamily(Obsidian::MonoFontFamily())
+                                         .FontColor(Obsidian::SteelText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                             UI::Text(S("sz"), FrameText(S("--")),
                                      UI::TextOptions{}
                                          .FontSize(10)
-                                         .FontFamily(Endfield::MonoFontFamily())
-                                         .FontColor(Endfield::SteelText())
+                                         .FontFamily(Obsidian::MonoFontFamily())
+                                         .FontColor(Obsidian::SteelText())
                                          .TabularNums(true)
                                          .TextWrap(UI::TextWrap::NoWrap));
                         }
@@ -592,7 +592,7 @@ namespace Trade::Charts
                                  UI::TextOptions{}
                                      .FontSize(9)
                                      .FontFamily(labelFont)
-                                     .FontColor(Endfield::SteelText())
+                                     .FontColor(Obsidian::SteelText())
                                      .TabularNums(true)
                                      .TextWrap(UI::TextWrap::NoWrap));
                         UI::MakeElement(S("track"), UI::ElementOptions{}
@@ -637,7 +637,7 @@ namespace Trade::Charts
                                                        .Padding(UI::Padding(5, 6))
                                                        .Column()
                                                        .Gap(2)
-                                                       .BackgroundColor(Endfield::Tokens::TapeWellDark)
+                                                       .BackgroundColor(Obsidian::Tokens::TapeWellDark)
                                                        .Border(UI::Border(1))
                                                        .BorderColor(Color(0x262A28))
                                                        .RenderForeground(RenderRecessedTermWellFg));
@@ -709,9 +709,9 @@ namespace Trade::Charts
                             FormatQty(szTxt, 28, tr.Size);
                             FormatTradeTimeHms(tmTxt, 16, tr.TimestampMs);
 
-                            const Color pxCol = (tr.Side == OrderSide::Buy) ? Endfield::Tokens::Green : Endfield::Tokens::RedTextDark;
+                            const Color pxCol = (tr.Side == OrderSide::Buy) ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark;
                             const Color szCol = (i == 0 && pulsingTop)
-                                                    ? Color::Lerp(Color(0xECEFEA), Endfield::Tokens::Yellow, g_obAnim.TopTradePulseT)
+                                                    ? Color::Lerp(Color(0xECEFEA), Obsidian::Tokens::Yellow, g_obAnim.TopTradePulseT)
                                                     : Color(0xECEFEA);
 
                             UI::Element& rowEl = UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
@@ -732,7 +732,7 @@ namespace Trade::Charts
                                              .MinWidth(UI::SizePixels(0))
                                              .FontSize(compact ? 10 : 11)
                                              .Bold()
-                                             .FontFamily(Endfield::MonoFontFamily())
+                                             .FontFamily(Obsidian::MonoFontFamily())
                                              .FontColor(pxCol)
                                              .TabularNums(true)
                                              .TextWrap(UI::TextWrap::NoWrap)
@@ -741,7 +741,7 @@ namespace Trade::Charts
                                          UI::TextOptions{}
                                              .Width(UI::SizePixels(62))
                                              .FontSize(10)
-                                             .FontFamily(Endfield::MonoFontFamily())
+                                             .FontFamily(Obsidian::MonoFontFamily())
                                              .FontColor(szCol)
                                              .TextAlign(Renderer::TextAlign::MiddleRight)
                                              .TabularNums(true)
@@ -751,7 +751,7 @@ namespace Trade::Charts
                                          UI::TextOptions{}
                                              .Width(UI::SizePixels(54))
                                              .FontSize(9)
-                                             .FontFamily(Endfield::MonoFontFamily())
+                                             .FontFamily(Obsidian::MonoFontFamily())
                                              .FontColor(Color(0x747C78))
                                              .TextAlign(Renderer::TextAlign::MiddleRight)
                                              .TabularNums(true)

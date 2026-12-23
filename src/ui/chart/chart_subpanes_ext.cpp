@@ -16,10 +16,10 @@ namespace Trade::Charts::Internal
         const u32 dCount = drawEnd > drawStart ? (drawEnd - drawStart) : 0u;
         if (dCount == 0) return;
 
-        const Font::Family hdrFont = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
-        const Color ghostCol = Endfield::GhostTrackColor(darkWell);
-        const Color capBull = darkWell ? Endfield::Tokens::PeakBullDark : Endfield::Tokens::PeakBullLight;
-        const Color capBear = darkWell ? Endfield::Tokens::PeakBearDark : Endfield::Tokens::PeakBearLight;
+        const Font::Family hdrFont = useChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
+        const Color ghostCol = Obsidian::GhostTrackColor(darkWell);
+        const Color capBull = darkWell ? Obsidian::Tokens::PeakBullDark : Obsidian::Tokens::PeakBullLight;
+        const Color capBear = darkWell ? Obsidian::Tokens::PeakBearDark : Obsidian::Tokens::PeakBearLight;
 
         f64 paneMin = 0.0;
         f64 paneMax = 1.0;
@@ -311,18 +311,18 @@ namespace Trade::Charts
             const CandleBar* bars = g_detRt.Bars;
             const u32 totalBars = g_detRt.CandleCount;
 
-            const bool darkWell = Endfield::IsChartWellDark();
-            const Color bg = darkWell ? Endfield::Tokens::ChartWellDark : Endfield::Tokens::ChartWellPaper;
+            const bool darkWell = Obsidian::IsChartWellDark();
+            const Color bg = darkWell ? Obsidian::Tokens::ChartWellDark : Obsidian::Tokens::ChartWellPaper;
             const Color gridCol = darkWell ? Color(155, 164, 160, 29) : Color(72, 78, 76, 42);
             const Color minorGridCol = darkWell ? Color(155, 164, 160, 14) : Color(72, 78, 76, 20);
             const Color sepCol = darkWell ? Color(0x262B29) : Color(0xAEB4B2);
             const Color axisTextCol = darkWell ? Color(0x8E9591) : Color(0x484D4A);
-            const Color bullCol = darkWell ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight;
-            const Color bearCol = darkWell ? Endfield::Tokens::Red : Endfield::Tokens::RedInkLight;
+            const Color bullCol = darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight;
+            const Color bearCol = darkWell ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight;
 
             Renderer::FillRect(box, bg);
             Renderer::DrawRect(box, sepCol, 1);
-            Endfield::DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, Color(0x5A625E), 7, true);
+            Obsidian::DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, Color(0x5A625E), 7, true);
 
             const i32 axisRightW = 72;
             const i32 headerH = 18;
@@ -338,8 +338,8 @@ namespace Trade::Charts
             vs->LastKnownPlotWidth = plotW;
             vs->LastKnownPriceH = plotH;
 
-            Renderer::FillRect({box.Left + 1, box.Top + 1, box.Right - 1, box.Top + headerH}, Endfield::Tokens::ObsidianBezel);
-            Renderer::FillRect({box.Left + 1, box.Top + headerH, box.Right - 1, box.Top + headerH + 1}, Endfield::Tokens::NearBlack);
+            Renderer::FillRect({box.Left + 1, box.Top + 1, box.Right - 1, box.Top + headerH}, Obsidian::Tokens::ObsidianBezel);
+            Renderer::FillRect({box.Left + 1, box.Top + headerH, box.Right - 1, box.Top + headerH + 1}, Obsidian::Tokens::NearBlack);
 
             if (!bars || totalBars < 2)
             {
@@ -493,7 +493,7 @@ namespace Trade::Charts
                 FormatSubPaneAxisValue(vLbl, 24, kind, lvlVal, spec.TickSize, false);
                 const i32 ly = ClampI32(gy, fullPlot.Top + 8, fullPlot.Bottom - 8);
                 Renderer::DrawString(FrameText(vLbl), {fullPlot.Right + 8, ly - 7, box.Right - 3, ly + 7}, axisTextCol,
-                                     TabularFont(Endfield::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                     TabularFont(Obsidian::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
                                      Renderer::TextOverflow::Hidden);
             }
 
@@ -514,8 +514,8 @@ namespace Trade::Charts
                     FormatSubPaneAxisValue(hStr, 24, kind, hVal, spec.TickSize, false);
                     const i32 by = ClampI32(mouse.Y, fullPlot.Top + 9, fullPlot.Bottom - 9);
                     const Rect32 bRect = {fullPlot.Right + 2, by - 8, box.Right - 3, by + 8};
-                    Endfield::DrawClosedChamferTag(bRect, 4.0f, 1, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Cyan);
-                    Renderer::DrawString(FrameText(hStr), bRect, Endfield::Tokens::Cyan, TabularFont(Endfield::MonoFontFamily(), 9),
+                    Obsidian::DrawClosedChamferTag(bRect, 4.0f, 1, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Cyan);
+                    Renderer::DrawString(FrameText(hStr), bRect, Obsidian::Tokens::Cyan, TabularFont(Obsidian::MonoFontFamily(), 9),
                                          Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
                 }
 

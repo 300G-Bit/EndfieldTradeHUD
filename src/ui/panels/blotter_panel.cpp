@@ -1,7 +1,7 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
 #include "services/okx/okx_bridge.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include <cmath>
 
 namespace Trade::Panels
@@ -56,8 +56,8 @@ namespace Trade::Panels
                                            .Height(UI::SizeFill())
                                            .Column()
                                            .Gap(0)
-                                           .BackgroundColor(Endfield::PanelBg());
-        if (!omitRightBorder) panelOpts.Border(UI::Border(0, 1, 0, 0)).BorderColor(Endfield::CadLineColor());
+                                           .BackgroundColor(Obsidian::PanelBg());
+        if (!omitRightBorder) panelOpts.Border(UI::Border(0, 1, 0, 0)).BorderColor(Obsidian::CadLineColor());
 
         UI::BeginContainer(S("blotter_panel"), panelOpts);
         {
@@ -122,8 +122,8 @@ namespace Trade::Panels
                                      .MinWidth(UI::SizePixels(0))
                                      .FontSize(10)
                                      .TabularNums(true)
-                                     .FontFamily(Endfield::FontForText(tabNote, true))
-                                     .FontColor(Endfield::SteelText())
+                                     .FontFamily(Obsidian::FontForText(tabNote, true))
+                                     .FontColor(Obsidian::SteelText())
                                      .TextWrap(UI::TextWrap::NoWrap)
                                      .TextOverflow(Renderer::TextOverflow::Ellipsis));
 
@@ -198,9 +198,9 @@ namespace Trade::Panels
                                                           .Column()
                                                           .Gap(4)
                                                           .Padding(UI::Padding(5))
-                                                          .BackgroundColor(Endfield::WellBg())
+                                                          .BackgroundColor(Obsidian::WellBg())
                                                           .Border(UI::Border(1))
-                                                          .BorderColor(Endfield::RingColor())
+                                                          .BorderColor(Obsidian::RingColor())
                                                           .Overflow(UI::Overflow::Auto));
                 {
                     if (isLive)
@@ -218,7 +218,7 @@ namespace Trade::Panels
 
                         if (ledger.PositionCount == 0)
                         {
-                            Endfield::BuildHatchedWireframeEmpty(S("empty_pos"), I18n::EmptyPositions(lang), 72);
+                            Obsidian::BuildHatchedWireframeEmpty(S("empty_pos"), I18n::EmptyPositions(lang), 72);
                         }
                         u64 pendingClosePosId = 0;
                         u64 pendingHalfClosePosId = 0;
@@ -276,9 +276,9 @@ namespace Trade::Panels
                                                    .AlignItems(UI::AlignItems::Center)
                                                    .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                    .Gap(8)
-                                                   .BackgroundColor(Endfield::PanelBg())
+                                                   .BackgroundColor(Obsidian::PanelBg())
                                                    .Border(UI::Border(1, 1, 1, 3))
-                                                   .BorderColor(isLong ? Endfield::PositiveBorder() : Endfield::NegativeBorder()));
+                                                   .BorderColor(isLong ? Obsidian::PositiveBorder() : Obsidian::NegativeBorder()));
                             {
                                 UI::Text(S("info"), FrameText(infoLine),
                                          UI::TextOptions{}
@@ -286,8 +286,8 @@ namespace Trade::Panels
                                              .MinWidth(UI::SizePixels(0))
                                              .FontSize(11)
                                              .TabularNums(true)
-                                             .FontFamily(Endfield::FontForText(infoLine, true))
-                                             .FontColor(Endfield::BodyText())
+                                             .FontFamily(Obsidian::FontForText(infoLine, true))
+                                             .FontColor(Obsidian::BodyText())
                                              .TextWrap(UI::TextWrap::Wrap));
 
                                 UI::BeginContainer(S("rhs"),
@@ -299,8 +299,8 @@ namespace Trade::Panels
                                                  .FontSize(11)
                                                  .Bold()
                                                  .TabularNums(true)
-                                                 .FontFamily(Endfield::MonoFontFamily())
-                                                 .FontColor(p.UnrealizedPnl >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText())
+                                                 .FontFamily(Obsidian::MonoFontFamily())
+                                                 .FontColor(p.UnrealizedPnl >= 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText())
                                                  .TextAlign(Renderer::TextAlign::MiddleRight)
                                                  .TextWrap(UI::TextWrap::NoWrap));
 
@@ -367,17 +367,17 @@ namespace Trade::Panels
                                                                              .FlexWrap(true)
                                                                              .AlignItems(UI::AlignItems::Center)
                                                                              .Gap(6, 4)
-                                                                             .BackgroundColor(Endfield::PanelBg())
+                                                                             .BackgroundColor(Obsidian::PanelBg())
                                                                              .Border(UI::Border(1, 1, 1, 2))
-                                                                             .BorderColor(Endfield::CyanBorder()));
+                                                                             .BorderColor(Obsidian::CyanBorder()));
                                 {
                                     const SChar* tpLbl = I18n::ChartOrderTp(lang);
                                     UI::Text(S("tp_l"), FrameText(tpLbl),
                                              UI::TextOptions{}
                                                  .FontSize(10)
                                                  .Bold()
-                                                 .FontFamily(Endfield::FontForText(tpLbl, true))
-                                                 .FontColor(Endfield::PositiveText()));
+                                                 .FontFamily(Obsidian::FontForText(tpLbl, true))
+                                                 .FontColor(Obsidian::PositiveText()));
                                     const UI::NumberField::Result tr =
                                         UI::NumberField::Build(S("blotter_tp_field"), state->BlotterTpField, state->BlotterTpDraft,
                                                                UI::NumberField::Options{}
@@ -402,8 +402,8 @@ namespace Trade::Panels
                                              UI::TextOptions{}
                                                  .FontSize(10)
                                                  .Bold()
-                                                 .FontFamily(Endfield::FontForText(slLbl, true))
-                                                 .FontColor(Endfield::NegativeText()));
+                                                 .FontFamily(Obsidian::FontForText(slLbl, true))
+                                                 .FontColor(Obsidian::NegativeText()));
                                     const UI::NumberField::Result sr =
                                         UI::NumberField::Build(S("blotter_sl_field"), state->BlotterSlField, state->BlotterSlDraft,
                                                                UI::NumberField::Options{}
@@ -546,7 +546,7 @@ namespace Trade::Panels
 
                         if (ledger.OpenOrderCount == 0)
                         {
-                            Endfield::BuildHatchedWireframeEmpty(S("empty_ord"), I18n::EmptyOrders(lang), 72);
+                            Obsidian::BuildHatchedWireframeEmpty(S("empty_ord"), I18n::EmptyOrders(lang), 72);
                         }
                         u64 pendingCancelOrdId = 0;
                         i32 pendingAmendOrdIdx = -1;
@@ -573,9 +573,9 @@ namespace Trade::Panels
                                                                              .AlignItems(UI::AlignItems::Center)
                                                                              .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                                              .Gap(8)
-                                                                             .BackgroundColor(Endfield::PanelBg())
+                                                                             .BackgroundColor(Obsidian::PanelBg())
                                                                              .Border(UI::Border(1, 1, 1, 3))
-                                                                             .BorderColor(Endfield::AccentBorder()));
+                                                                             .BorderColor(Obsidian::AccentBorder()));
                             {
                                 UI::Text(S("txt"), FrameText(line),
                                          UI::TextOptions{}
@@ -583,8 +583,8 @@ namespace Trade::Panels
                                              .MinWidth(UI::SizePixels(0))
                                              .FontSize(11)
                                              .TabularNums(true)
-                                             .FontFamily(Endfield::FontForText(line, true))
-                                             .FontColor(Endfield::BodyText())
+                                             .FontFamily(Obsidian::FontForText(line, true))
+                                             .FontColor(Obsidian::BodyText())
                                              .TextWrap(UI::TextWrap::Wrap));
 
                                 UI::BeginContainer(S("rhs"),
@@ -639,16 +639,16 @@ namespace Trade::Panels
                                                                               .FlexWrap(true)
                                                                               .AlignItems(UI::AlignItems::Center)
                                                                               .Gap(6, 4)
-                                                                              .BackgroundColor(Endfield::PanelBg())
+                                                                              .BackgroundColor(Obsidian::PanelBg())
                                                                               .Border(UI::Border(1, 1, 1, 2))
-                                                                              .BorderColor(Endfield::CyanBorder()));
+                                                                              .BorderColor(Obsidian::CyanBorder()));
                                 {
                                     const SChar* lbl = Trade::Tr(lang, S("新限价"), S("NEW LIMIT PX"));
                                     UI::Text(S("l"), FrameText(lbl),
                                              UI::TextOptions{}
                                                  .FontSize(10)
-                                                 .FontFamily(Endfield::FontForText(lbl, true))
-                                                 .FontColor(Endfield::CyanText()));
+                                                 .FontFamily(Obsidian::FontForText(lbl, true))
+                                                 .FontColor(Obsidian::CyanText()));
 
                                     const UI::NumberField::Result pr = UI::NumberField::Build(
                                         S("blotter_amend_px_field"), state->BlotterAmendPxField, state->BlotterAmendPxDraft,

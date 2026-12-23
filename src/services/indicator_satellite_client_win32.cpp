@@ -268,14 +268,14 @@ namespace Trade::Satellite
         ParseSatelliteCommandLineOnce();
         if (!g_isSatellite) return false;
         if (g_satKind == SatelliteKind::DeckModule)
-            SStr_Format(g_satLogName, 48, S("EndfieldTradeHUD_Deck%u"), (u32)g_satelliteDeckMod);
+            SStr_Format(g_satLogName, 48, S("ObsidianDraft_Deck%u"), (u32)g_satelliteDeckMod);
         else
-            SStr_Format(g_satLogName, 48, S("EndfieldTradeHUD_Sat%u"), (u32)g_satelliteIndIdx);
+            SStr_Format(g_satLogName, 48, S("ObsidianDraft_Sat%u"), (u32)g_satelliteIndIdx);
         config.LogName = g_satLogName;
         config.Automation = Host::AutomationMode::Off;
 
         wchar_t baseDir[FileSystem::MaxPathLength] = {};
-        const DWORD expLen = ::ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\EndfieldTradeHUD", baseDir, FileSystem::MaxPathLength);
+        const DWORD expLen = ::ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\ObsidianDraft", baseDir, FileSystem::MaxPathLength);
         if (expLen > 0 && expLen + 20u < FileSystem::MaxPathLength)
         {
             (void)::CreateDirectoryW(baseDir, nullptr);
@@ -395,7 +395,7 @@ namespace Trade::Satellite
             const SChar* code = (g_satKind == SatelliteKind::DeckModule) ? I18n::DeckModuleCode((u32)g_satelliteDeckMod)
                                                                          : I18n::SubIndicatorCode((u32)g_satelliteIndIdx);
             SChar initTitle[96] = {};
-            SStr_Format(initTitle, 96, S("EndfieldTradeHUD // %s"), code);
+            SStr_Format(initTitle, 96, S("ObsidianDraft // %s"), code);
             ::SetWindowTextW(hwnd, (const wchar_t*)initTitle);
             EnsureSatelliteSnapSubclassed(rawHwnd);
         }
@@ -442,7 +442,7 @@ namespace Trade::Satellite
             {
                 SStr_Copy(g_client->LastTitleInstId, 32, g_client->CachedSnap.Spec.InstId);
                 SChar wndTitle[128] = {};
-                SStr_Format(wndTitle, 128, S("EndfieldTradeHUD // %s · %s"), I18n::SubIndicatorCode((u32)g_satelliteIndIdx),
+                SStr_Format(wndTitle, 128, S("ObsidianDraft // %s · %s"), I18n::SubIndicatorCode((u32)g_satelliteIndIdx),
                             g_client->LastTitleInstId);
                 ::SetWindowTextW((HWND)rawHwnd, (const wchar_t*)wndTitle);
             }

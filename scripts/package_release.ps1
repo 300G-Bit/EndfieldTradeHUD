@@ -53,17 +53,15 @@ $readObjExe  = Join-Path $env:LOOPUI_LLVM_ROOT 'bin\llvm-readobj.exe'
 
 # 2. Resolve bundled typography source directory
 if (-not $FontsSourceDir) {
-    if ($env:ENDFIELD_FONTS_DIR -and (Test-Path $env:ENDFIELD_FONTS_DIR)) {
-        $FontsSourceDir = $env:ENDFIELD_FONTS_DIR
+    if ($env:OBSIDIAN_FONTS_DIR -and (Test-Path $env:OBSIDIAN_FONTS_DIR)) {
+        $FontsSourceDir = $env:OBSIDIAN_FONTS_DIR
     } elseif (Test-Path (Join-Path $repoRoot 'assets\fonts\NotoSansSC.ttf')) {
         $FontsSourceDir = Join-Path $repoRoot 'assets\fonts'
-    } elseif (Test-Path 'D:\github\EndfieldHUD\Resources\Fonts') {
-        $FontsSourceDir = 'D:\github\EndfieldHUD\Resources\Fonts'
     } else {
-        throw "Bundled font directory not found. Set -FontsSourceDir or `$env:ENDFIELD_FONTS_DIR to a folder containing HarmonyOS_Sans_*.ttf and NotoSansSC.ttf."
+        throw "Bundled font directory not found. Set -FontsSourceDir or `$env:OBSIDIAN_FONTS_DIR to a folder containing HarmonyOS_Sans_*.ttf and NotoSansSC.ttf."
     }
 }
-$env:ENDFIELD_FONTS_DIR = $FontsSourceDir
+$env:OBSIDIAN_FONTS_DIR = $FontsSourceDir
 
 $requiredFontFiles = @(
     'HarmonyOS_Sans_Light.ttf',
@@ -86,14 +84,14 @@ $ErrorActionPreference = 'Continue'
 & $loopuiExe stop 2>&1 | Out-Null
 $ErrorActionPreference = 'Stop'
 
-# Force CMake reconfigure if EndfieldTradeHUD.loopui.rc does not yet embed RCDATA fonts
-$genRc = Get-ChildItem -Path (Join-Path $repoRoot 'build') -Recurse -Filter 'EndfieldTradeHUD.loopui.rc' -ErrorAction SilentlyContinue | Select-Object -First 1
+# Force CMake reconfigure if ObsidianDraft.loopui.rc does not yet embed RCDATA fonts
+$genRc = Get-ChildItem -Path (Join-Path $repoRoot 'build') -Recurse -Filter 'ObsidianDraft.loopui.rc' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($genRc) {
     $rcTxt = Get-Content $genRc.FullName -Raw
     if ($rcTxt -notmatch 'NotoSansSC\.ttf') {
         $cmakeCache = Join-Path $genRc.DirectoryName 'CMakeCache.txt'
         if (Test-Path $cmakeCache) {
-            & $env:LOOPUI_CMAKE -S $repoRoot -B $genRc.DirectoryName "-DENDFIELD_FONTS_DIR=$FontsSourceDir"
+            & $env:LOOPUI_CMAKE -S $repoRoot -B $genRc.DirectoryName "-DOBSIDIAN_FONTS_DIR=$FontsSourceDir"
             if ($LASTEXITCODE -ne 0) { throw "CMake reconfigure for embedded fonts failed!" }
         }
     }
@@ -115,18 +113,18 @@ if (-not $relNinja) {
 if ($null -eq (Select-String -Path $relNinja.FullName -Pattern 'NDEBUG' -SimpleMatch)) {
     throw "Security/Packaging violation: NDEBUG not enabled in $($relNinja.FullName)!"
 }
-if ($null -eq (Select-String -Path $relNinja.FullName -Pattern 'ENDFIELD_EMBEDDED_FONTS=1' -SimpleMatch)) {
-    throw "Packaging violation: ENDFIELD_EMBEDDED_FONTS=1 not active in Release build!"
+if ($null -eq (Select-String -Path $relNinja.FullName -Pattern 'OBSIDIAN_EMBEDDED_FONTS=1' -SimpleMatch)) {
+    throw "Packaging violation: OBSIDIAN_EMBEDDED_FONTS=1 not active in Release build!"
 }
 
-$exeItem = Get-ChildItem -Path (Join-Path $repoRoot 'build') -Recurse -Filter 'EndfieldTradeHUD.exe' |
+$exeItem = Get-ChildItem -Path (Join-Path $repoRoot 'build') -Recurse -Filter 'ObsidianDraft.exe' |
     Where-Object { $_.FullName -match '[\\/]Release[\\/]' } |
     Select-Object -First 1
 if (-not $exeItem) {
-    throw "Release EndfieldTradeHUD.exe not found under build/"
+    throw "Release ObsidianDraft.exe not found under build/"
 }
 if ($exeItem.Length -lt 15MB) {
-    throw "Packaging violation: EndfieldTradeHUD.exe is $($exeItem.Length) bytes (< 15 MB) — embedded .ttf resources missing!"
+    throw "Packaging violation: ObsidianDraft.exe is $($exeItem.Length) bytes (< 15 MB) — embedded .ttf resources missing!"
 }
 
 $prodVer = $exeItem.VersionInfo.ProductVersion
@@ -139,7 +137,7 @@ if ($prodVer -ne $Version) {
 $distDir = Join-Path $repoRoot 'dist'
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
-$pkgBase        = "EndfieldTradeHUD-v$Version-windows-x64"
+$pkgBase        = "ObsidianDraft-v$Version-windows-x64"
 $nativeExePath  = Join-Path $distDir "$pkgBase.exe"
 $standalonePath = Join-Path $distDir "$pkgBase-standalone.exe"
 $zipPath        = Join-Path $distDir "$pkgBase.zip"
@@ -213,13 +211,13 @@ while ($queue.Count -gt 0) {
     }
 }
 if ($selectedCrtDlls.Count -eq 0) {
-    throw "Expected dynamic VC CRT imports on EndfieldTradeHUD.exe, found 0!"
+    throw "Expected dynamic VC CRT imports on ObsidianDraft.exe, found 0!"
 }
 Write-Host ("  Bundling {0} MSVC x64 CRT DLLs from {1}: {2}" -f $selectedCrtDlls.Count, $crtDir, (($selectedCrtDlls.Values | ForEach-Object { Split-Path -Leaf $_ }) -join ', '))
 
 # Build uncompressed archive stream in memory: [u32 FileCount] + entries of [u32 NameLen][utf8 Name][u64 DataLen][u8 Data]
 $bundleEntries = [System.Collections.Generic.List[object]]::new()
-$bundleEntries.Add([PSCustomObject]@{ Name = 'EndfieldTradeHUD.exe'; Path = $nativeExePath })
+$bundleEntries.Add([PSCustomObject]@{ Name = 'ObsidianDraft.exe'; Path = $nativeExePath })
 foreach ($kv in ($selectedCrtDlls.GetEnumerator() | Sort-Object Key)) {
     $leaf = Split-Path -Leaf $kv.Value
     $bundleEntries.Add([PSCustomObject]@{ Name = $leaf; Path = $kv.Value })
@@ -303,7 +301,7 @@ try {
     $payloadPath = Join-Path $tmpBuildDir 'payload.bin'
     $fsPay = [System.IO.File]::Open($payloadPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write)
     $bwPay = [System.IO.BinaryWriter]::new($fsPay)
-    $bwPay.Write([System.Text.Encoding]::ASCII.GetBytes('EFHUDLZ1'))
+    $bwPay.Write([System.Text.Encoding]::ASCII.GetBytes('OBDRFLZ1'))
     $bwPay.Write([System.Text.Encoding]::ASCII.GetBytes($bundleHash16))
     $bwPay.Write([uint64]$uncompressedBytes.LongLength)
     $bwPay.Write($compressedBytes)
@@ -379,10 +377,10 @@ foreach ($imp in $standaloneImports) {
     }
 }
 
-Write-Host "[5/6] Compressing portable .zip archive (single-file EndfieldTradeHUD.exe + docs & licenses) -> $zipPath ..."
+Write-Host "[5/6] Compressing portable .zip archive (single-file ObsidianDraft.exe + docs & licenses) -> $zipPath ..."
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 try {
-    Copy-Item -Path $nativeExePath -Destination (Join-Path $stageDir 'EndfieldTradeHUD.exe') -Force
+    Copy-Item -Path $nativeExePath -Destination (Join-Path $stageDir 'ObsidianDraft.exe') -Force
     foreach ($doc in @('README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'LICENSE')) {
         $docSrc = Join-Path $repoRoot $doc
         if (-not (Test-Path $docSrc)) { throw "Missing required root doc: $docSrc" }

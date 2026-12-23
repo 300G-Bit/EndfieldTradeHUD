@@ -21,8 +21,8 @@ namespace Trade::Charts::Internal
         bool needAnim = false;
 
         // Prototype v3 Oscilloscope Well (#0B0D0C recessed dark default, optional #E2E1E2 mineral drafting paper, zero CRT scanlines)
-        const bool darkWell = Endfield::IsChartWellDark();
-        const Color bg = Endfield::ChartBg();
+        const bool darkWell = Obsidian::IsChartWellDark();
+        const Color bg = Obsidian::ChartBg();
         const Color gridCol = darkWell ? Color(155, 164, 160, 29) : Color(72, 78, 76, 42);
         const Color minorGridCol = darkWell ? Color(155, 164, 160, 14) : Color(72, 78, 76, 20);
         const Color sepCol = darkWell ? Color(0x262B29) : Color(0xAEB4B2);
@@ -30,7 +30,7 @@ namespace Trade::Charts::Internal
 
         Renderer::FillRect(box, bg);
         Renderer::DrawRect(box, sepCol, 1);
-        Endfield::DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, Color(0x5A625E), 7, true);
+        Obsidian::DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, Color(0x5A625E), 7, true);
 
         const u32 instIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
         rt.PlacedAxisPillCount = 0;
@@ -422,8 +422,8 @@ namespace Trade::Charts::Internal
             .MinorGridCol = minorGridCol,
             .SepCol = sepCol,
             .AxisTextCol = axisTextCol,
-            .BullCol = darkWell ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight,
-            .BearCol = darkWell ? Endfield::Tokens::Red : Endfield::Tokens::RedInkLight,
+            .BullCol = darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight,
+            .BearCol = darkWell ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight,
             .Dark = darkWell,
             .SubpixelHoriz = rt.HorizMoving,
             .HoverVisible = hoverVisible,
@@ -488,7 +488,7 @@ namespace Trade::Charts::Internal
             else
                 SStr_Format(undockLbl, S(" ↗ RELEASE TO UNDOCK %s WINDOW "), indCode);
 
-            const Font::Family uFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+            const Font::Family uFont = vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
             const Renderer::FontSpec uSpec = TabularFont(uFont, 10, Renderer::FontStyle_Bold);
             const SString sUndock = FrameText(undockLbl);
             const i32 bw = (i32)Renderer::MeasureString(sUndock, uSpec).Width + 16;
@@ -496,9 +496,9 @@ namespace Trade::Charts::Internal
             const i32 bx = ClampI32(rt.DetachDrag.CurrentPos.X - bw / 2, box.Left + 6, MaxI32(box.Left + 6, box.Right - bw - 6));
             const i32 by = ClampI32(rt.DetachDrag.CurrentPos.Y - 26, box.Top + 6, MaxI32(box.Top + 6, box.Bottom - bh - 6));
             const Rect32 bRect = {bx, by, bx + bw, by + bh};
-            Endfield::DrawClosedChamferTag(bRect, 5.0f, 0, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Yellow);
-            Renderer::FillRect({bRect.Left, bRect.Top, bRect.Left + 3, bRect.Bottom}, Endfield::Tokens::Yellow);
-            Renderer::DrawString(sUndock, {bRect.Left + 4, bRect.Top, bRect.Right - 4, bRect.Bottom}, Endfield::Tokens::Yellow, uSpec,
+            Obsidian::DrawClosedChamferTag(bRect, 5.0f, 0, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Yellow);
+            Renderer::FillRect({bRect.Left, bRect.Top, bRect.Left + 3, bRect.Bottom}, Obsidian::Tokens::Yellow);
+            Renderer::DrawString(sUndock, {bRect.Left + 4, bRect.Top, bRect.Right - 4, bRect.Bottom}, Obsidian::Tokens::Yellow, uSpec,
                                  Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
         }
 

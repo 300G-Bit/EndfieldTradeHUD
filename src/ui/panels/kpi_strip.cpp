@@ -1,6 +1,6 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include <cmath>
 #include <time.h>
 
@@ -30,9 +30,9 @@ namespace Trade::Panels
             const i32 h = r.Bottom - r.Top;
             if (w < 32 || h < 12) return;
 
-            const bool dark = Endfield::IsDark();
-            Renderer::FillRect(r, dark ? Endfield::Tokens::ChartWellDark : Endfield::Tokens::LightField);
-            Renderer::DrawRect(r, Endfield::RingColor(), 1);
+            const bool dark = Obsidian::IsDark();
+            Renderer::FillRect(r, dark ? Obsidian::Tokens::ChartWellDark : Obsidian::Tokens::LightField);
+            Renderer::DrawRect(r, Obsidian::RingColor(), 1);
 
             if (!g_ribbonSpark.Valid || g_ribbonSpark.Count < 2 || !g_ribbonSpark.Equity) return;
             const u32 n = g_ribbonSpark.Count;
@@ -73,7 +73,7 @@ namespace Trade::Panels
                     else
                         basePb.LineTo(px, py);
                 }
-                Renderer::DrawPath(basePb.View(), Renderer::PathStyle{}.Stroke(Endfield::CyanInk().WithOpacity(0.50f), 1.0f));
+                Renderer::DrawPath(basePb.View(), Renderer::PathStyle{}.Stroke(Obsidian::CyanInk().WithOpacity(0.50f), 1.0f));
             }
 
             Renderer::PathBuilder eqPb(UI::GetArena(), n + 2);
@@ -87,7 +87,7 @@ namespace Trade::Panels
                     eqPb.LineTo(px, py);
             }
             const bool up = g_ribbonSpark.CurrentEq >= g_ribbonSpark.InitialEq - 0.01;
-            const Color traceCol = up ? (dark ? Endfield::Tokens::Yellow : Endfield::Tokens::LightPlateInk) : Endfield::NegativeInk();
+            const Color traceCol = up ? (dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::LightPlateInk) : Obsidian::NegativeInk();
             Renderer::DrawPath(eqPb.View(), Renderer::PathStyle{}.Stroke(traceCol, 1.45f).Join(Renderer::PathStrokeJoin::Round));
             Renderer::FillEllipse(mapX(n - 1), mapY(g_ribbonSpark.Equity[n - 1]), 2.0f, 2.0f, traceCol);
         }
@@ -95,10 +95,10 @@ namespace Trade::Panels
         void RenderYellowLeadSpine(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            Renderer::FillRect(r, Endfield::Tokens::Yellow);
-            if (!Endfield::IsDark())
+            Renderer::FillRect(r, Obsidian::Tokens::Yellow);
+            if (!Obsidian::IsDark())
             {
-                Renderer::DrawRect({r.Left - 1, r.Top - 1, r.Right + 1, r.Bottom + 1}, Endfield::Tokens::NearBlack, 1);
+                Renderer::DrawRect({r.Left - 1, r.Top - 1, r.Right + 1, r.Bottom + 1}, Obsidian::Tokens::NearBlack, 1);
             }
         }
 
@@ -109,7 +109,7 @@ namespace Trade::Panels
                                     .Width(UI::SizePixels(1))
                                     .Height(UI::SizePixels(12))
                                     .Margin(UI::Margin(0, 6))
-                                    .BackgroundColor(Endfield::CadLineColor()));
+                                    .BackgroundColor(Obsidian::CadLineColor()));
         }
 
         void BuildRibbonCell(const SChar* id, const SChar* label, const SChar* valueText, Color valueColor, const SChar* extraTag = nullptr,
@@ -131,8 +131,8 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(9)
-                             .FontFamily(Endfield::FontForText(label, true))
-                             .FontColor(Endfield::SteelText())
+                             .FontFamily(Obsidian::FontForText(label, true))
+                             .FontColor(Obsidian::SteelText())
                              .TextWrap(UI::TextWrap::NoWrap));
 
                 UI::Text(S("val"), FrameText(valueText),
@@ -141,7 +141,7 @@ namespace Trade::Panels
                              .FontSize(11)
                              .Bold()
                              .TabularNums(true)
-                             .FontFamily(Endfield::FontForText(valueText, true))
+                             .FontFamily(Obsidian::FontForText(valueText, true))
                              .FontColor(valueColor)
                              .TextWrap(UI::TextWrap::NoWrap));
 
@@ -153,7 +153,7 @@ namespace Trade::Panels
                                  .MinWidth(UI::SizePixels(0))
                                  .FontSize(9)
                                  .TabularNums(true)
-                                 .FontFamily(Endfield::FontForText(extraTag, true))
+                                 .FontFamily(Obsidian::FontForText(extraTag, true))
                                  .FontColor(extraColor)
                                  .TextWrap(UI::TextWrap::NoWrap)
                                  .TextOverflow(Renderer::TextOverflow::Ellipsis));
@@ -187,9 +187,9 @@ namespace Trade::Panels
                                                .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                .Padding(UI::Padding(0, 8))
                                                .Gap(6)
-                                               .BackgroundColor(Endfield::WellBg())
+                                               .BackgroundColor(Obsidian::WellBg())
                                                .Border(UI::Border(0, 0, 1, 0))
-                                               .BorderColor(Endfield::CadLineColor()));
+                                               .BorderColor(Obsidian::CadLineColor()));
         {
             UI::BeginContainer(S("kpi_lhs"),
                                UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Row().AlignItems(UI::AlignItems::Center));
@@ -204,18 +204,18 @@ namespace Trade::Panels
                         SStr_Format(netTag, S("(%u 资产)"), live.BalanceCount);
                     else
                         SStr_Format(netTag, S("(%u ASSETS)"), live.BalanceCount);
-                    BuildRibbonCell(S("stat_equity"), I18n::KpiLiveNetTitle(lang), netVal, Endfield::AccentText(),
-                                    showSubMeta ? netTag : nullptr, live.Synced ? Endfield::PositiveText() : Endfield::SteelText(), true);
+                    BuildRibbonCell(S("stat_equity"), I18n::KpiLiveNetTitle(lang), netVal, Obsidian::AccentText(),
+                                    showSubMeta ? netTag : nullptr, live.Synced ? Obsidian::PositiveText() : Obsidian::SteelText(), true);
 
                     BuildRibbonDivider(S("ksep_1"));
 
                     SStr_Format(trdVal, S("%.2f USDT"), live.TradingEquityUsdt);
-                    BuildRibbonCell(S("stat_cash"), I18n::KpiLiveTradeTitle(lang), trdVal, Endfield::TitleText());
+                    BuildRibbonCell(S("stat_cash"), I18n::KpiLiveTradeTitle(lang), trdVal, Obsidian::TitleText());
 
                     BuildRibbonDivider(S("ksep_2"));
 
                     SStr_Format(fndVal, S("%.2f USDT"), live.FundingTotalUsdt);
-                    BuildRibbonCell(S("stat_upnl"), I18n::KpiLiveFundTitle(lang), fndVal, Endfield::CyanText());
+                    BuildRibbonCell(S("stat_upnl"), I18n::KpiLiveFundTitle(lang), fndVal, Obsidian::CyanText());
 
                     BuildRibbonDivider(S("ksep_3"));
 
@@ -235,8 +235,8 @@ namespace Trade::Panels
                             SStr_Format(ageBuf, Trade::IsZh(lang) ? S("(%llum前)") : S("(%llum)"), (unsigned long long)(ageSec / 60));
                     }
                     BuildRibbonCell(S("stat_rpnl"), I18n::KpiLivePosTitle(lang), posVal,
-                                    live.Synced ? Endfield::PositiveText() : Endfield::SteelText(), showSubMeta ? ageBuf : nullptr,
-                                    Endfield::SteelText());
+                                    live.Synced ? Obsidian::PositiveText() : Obsidian::SteelText(), showSubMeta ? ageBuf : nullptr,
+                                    Obsidian::SteelText());
                 }
                 else
                 {
@@ -248,8 +248,8 @@ namespace Trade::Panels
                     const f64 deltaEq = ledger.TotalEquityUsdt - ledger.InitialEquityUsdt;
                     const f64 deltaPct = ledger.InitialEquityUsdt > 0.0 ? (deltaEq / ledger.InitialEquityUsdt) * 100.0 : 0.0;
                     SStr_Format(eqPct, S("(%s%.2f%%)"), deltaPct >= 0.0 ? S("+") : S(""), deltaPct);
-                    BuildRibbonCell(S("stat_equity"), I18n::KpiEquityTitle(lang), eqVal, Endfield::AccentText(),
-                                    showSubMeta ? eqPct : nullptr, deltaEq >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText(),
+                    BuildRibbonCell(S("stat_equity"), I18n::KpiEquityTitle(lang), eqVal, Obsidian::AccentText(),
+                                    showSubMeta ? eqPct : nullptr, deltaEq >= 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText(),
                                     true);
 
                     BuildRibbonDivider(S("ksep_1"));
@@ -261,8 +261,8 @@ namespace Trade::Panels
                                             ? ((ledger.TotalMarginUsed + ledger.TotalSpotValue) / ledger.TotalEquityUsdt) * 100.0
                                             : 0.0;
                     SStr_Format(utilTag, Trade::IsZh(lang) ? S("(占%.1f%%)") : S("(%.1f%%)"), utilPct);
-                    BuildRibbonCell(S("stat_cash"), I18n::KpiCashTitle(lang), cashVal, Endfield::TitleText(),
-                                    showSubMeta ? utilTag : nullptr, Endfield::SteelText());
+                    BuildRibbonCell(S("stat_cash"), I18n::KpiCashTitle(lang), cashVal, Obsidian::TitleText(),
+                                    showSubMeta ? utilTag : nullptr, Obsidian::SteelText());
 
                     BuildRibbonDivider(S("ksep_2"));
 
@@ -271,7 +271,7 @@ namespace Trade::Panels
                     Trade::FormatSignedUsdt(upnlVal, 40, ledger.TotalUnrealizedPnl);
                     SStr_Append(upnlVal, S(" USDT"));
                     BuildRibbonCell(S("stat_upnl"), I18n::KpiUpnlTitle(lang), upnlVal,
-                                    ledger.TotalUnrealizedPnl >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText());
+                                    ledger.TotalUnrealizedPnl >= 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText());
 
                     BuildRibbonDivider(S("ksep_3"));
 
@@ -282,8 +282,8 @@ namespace Trade::Panels
                     const f64 winRate = ledger.ClosedTrades > 0 ? ((f64)ledger.WinningTrades / (f64)ledger.ClosedTrades) * 100.0 : 0.0;
                     SStr_Format(wrTag, Trade::IsZh(lang) ? S("(胜%.0f%%)") : S("(W%.0f%%)"), winRate);
                     BuildRibbonCell(S("stat_rpnl"), I18n::KpiRpnlTitle(lang), rpnlVal,
-                                    ledger.RealizedPnlUsdt >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText(),
-                                    showSubMeta ? wrTag : nullptr, Endfield::SteelText());
+                                    ledger.RealizedPnlUsdt >= 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText(),
+                                    showSubMeta ? wrTag : nullptr, Obsidian::SteelText());
                 }
             }
             UI::EndContainer();
@@ -398,19 +398,19 @@ namespace Trade::Panels
             const i32 h = r.Bottom - r.Top;
             if (w <= 6 || h <= 2) return;
 
-            const bool dark = Endfield::IsDark();
-            Renderer::FillRect({r.Left, r.Top + h / 2 - 1, r.Right, r.Top + h / 2 + 2}, Endfield::RingColor());
+            const bool dark = Obsidian::IsDark();
+            Renderer::FillRect({r.Left, r.Top + h / 2 - 1, r.Right, r.Top + h / 2 + 2}, Obsidian::RingColor());
 
             const f32 rawFrac = el->DataAs<RangeBarElement>().Frac;
             const f32 t = rawFrac < 0.0f ? 0.0f : (rawFrac > 1.0f ? 1.0f : rawFrac);
             const i32 fillW = (i32)roundf((f32)w * t);
             if (fillW > 0)
             {
-                const Color fillCol = t >= 0.5f ? Endfield::PositiveBorder() : Endfield::CyanBorder();
+                const Color fillCol = t >= 0.5f ? Obsidian::PositiveBorder() : Obsidian::CyanBorder();
                 Renderer::FillRect({r.Left, r.Top + h / 2 - 1, r.Left + fillW, r.Top + h / 2 + 2}, fillCol);
             }
             const i32 pipX = r.Left + (fillW < 2 ? 2 : (fillW > w - 3 ? w - 3 : fillW));
-            Renderer::FillRect({pipX - 1, r.Top, pipX + 2, r.Bottom}, dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack);
+            Renderer::FillRect({pipX - 1, r.Top, pipX + 2, r.Bottom}, dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::NearBlack);
         }
 
         void BuildCompactTelePair(const SChar* id, const SChar* label, const SChar* value, Color valCol, bool alignEnd = false)
@@ -427,8 +427,8 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(9)
-                             .FontFamily(Endfield::FontForText(label, true))
-                             .FontColor(Endfield::SteelText())
+                             .FontFamily(Obsidian::FontForText(label, true))
+                             .FontColor(Obsidian::SteelText())
                              .TextWrap(UI::TextWrap::NoWrap));
                 UI::Text(S("v"), FrameText(value),
                          UI::TextOptions{}
@@ -437,7 +437,7 @@ namespace Trade::Panels
                              .FontSize(10)
                              .Bold()
                              .TabularNums(true)
-                             .FontFamily(Endfield::MonoFontFamily())
+                             .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(valCol)
                              .TextWrap(UI::TextWrap::NoWrap)
                              .TextOverflow(Renderer::TextOverflow::Ellipsis));
@@ -459,9 +459,9 @@ namespace Trade::Panels
                                                         .Padding(UI::Padding(4, 7))
                                                         .Column()
                                                         .Gap(2)
-                                                        .BackgroundColor(Endfield::WellBg())
+                                                        .BackgroundColor(Obsidian::WellBg())
                                                         .Border(UI::Border(1, 0, 0, 0))
-                                                        .BorderColor(Endfield::CadLineColor()));
+                                                        .BorderColor(Obsidian::CadLineColor()));
         {
             SChar hiStr[28], loStr[28];
             Trade::FormatPrice(hiStr, 28, spec.High24h, spec.TickSize);
@@ -474,8 +474,8 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(9)
-                             .FontFamily(Endfield::MonoFontFamily())
-                             .FontColor(Endfield::SteelText())
+                             .FontFamily(Obsidian::MonoFontFamily())
+                             .FontColor(Obsidian::SteelText())
                              .TextWrap(UI::TextWrap::NoWrap));
                 UI::Text(S("lo_v"), FrameText(loStr),
                          UI::TextOptions{}
@@ -483,8 +483,8 @@ namespace Trade::Panels
                              .FontSize(10)
                              .Bold()
                              .TabularNums(true)
-                             .FontFamily(Endfield::MonoFontFamily())
-                             .FontColor(Endfield::NegativeText())
+                             .FontFamily(Obsidian::MonoFontFamily())
+                             .FontColor(Obsidian::NegativeText())
                              .TextWrap(UI::TextWrap::NoWrap));
 
                 UI::Element& rbEl = UI::MakeElement<RangeBarElement>(S("range_bar"), UI::ElementOptions{}
@@ -500,8 +500,8 @@ namespace Trade::Panels
                              .FontSize(10)
                              .Bold()
                              .TabularNums(true)
-                             .FontFamily(Endfield::MonoFontFamily())
-                             .FontColor(Endfield::PositiveText())
+                             .FontFamily(Obsidian::MonoFontFamily())
+                             .FontColor(Obsidian::PositiveText())
                              .TextWrap(UI::TextWrap::NoWrap));
             }
             UI::EndContainer();
@@ -516,8 +516,8 @@ namespace Trade::Panels
                                                .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                .Gap(8));
             {
-                BuildCompactTelePair(S("tm_vol"), Trade::Tr(lang, S("成交额"), S("VOL")), vuStr, Endfield::TitleText(), false);
-                BuildCompactTelePair(S("tm_mark"), Trade::Tr(lang, S("标记"), S("MARK")), mkStr, Endfield::BodyText(), true);
+                BuildCompactTelePair(S("tm_vol"), Trade::Tr(lang, S("成交额"), S("VOL")), vuStr, Obsidian::TitleText(), false);
+                BuildCompactTelePair(S("tm_mark"), Trade::Tr(lang, S("标记"), S("MARK")), mkStr, Obsidian::BodyText(), true);
             }
             UI::EndContainer();
 
@@ -527,7 +527,7 @@ namespace Trade::Panels
                 SChar fundStr[48], oiStr[28];
                 I18n::FormatFundingRateAndCountdown(fundStr, 48, spec.FundingRate, spec.NextFundingTimeMs, fundingNowMs);
                 I18n::FormatCompactUsd(oiStr, 28, spec.OpenInterestUsd);
-                const Color fundCol = (spec.FundingRate > -0.0000005) ? Endfield::AccentText() : Endfield::CyanText();
+                const Color fundCol = (spec.FundingRate > -0.0000005) ? Obsidian::AccentText() : Obsidian::CyanText();
 
                 UI::BeginContainer(S("tm_fo"), UI::ElementOptions{}
                                                    .Width(UI::SizeFill())
@@ -537,7 +537,7 @@ namespace Trade::Panels
                                                    .Gap(8));
                 {
                     BuildCompactTelePair(S("tm_funding"), Trade::Tr(lang, S("费率"), S("FUND")), fundStr, fundCol, false);
-                    BuildCompactTelePair(S("tm_oi"), Trade::Tr(lang, S("持仓"), S("OI")), oiStr, Endfield::TitleText(), true);
+                    BuildCompactTelePair(S("tm_oi"), Trade::Tr(lang, S("持仓"), S("OI")), oiStr, Obsidian::TitleText(), true);
                 }
                 UI::EndContainer();
 

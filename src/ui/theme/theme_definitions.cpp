@@ -1,7 +1,7 @@
 #include "loopui/loopui.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 
-namespace Endfield
+namespace Obsidian
 {
     namespace
     {
@@ -315,7 +315,7 @@ namespace Endfield
         static const UI::Theme::Definition def = []()
         {
             UI::Theme::Definition d = {};
-            SStr_Copy(d.Name, S("Endfield Obsidian CAD"));
+            SStr_Copy(d.Name, S("Obsidian Draft CAD"));
             d.Appearance = UI::Theme::Appearance::Dark;
             d.FontSize = 13;
             d.FontFamily = Font::SystemUI;
@@ -378,7 +378,7 @@ namespace Endfield
         static const UI::Theme::Definition def = []()
         {
             UI::Theme::Definition d = {};
-            SStr_Copy(d.Name, S("Endfield Mineral Blueprint"));
+            SStr_Copy(d.Name, S("Obsidian Mineral Blueprint"));
             d.Appearance = UI::Theme::Appearance::Light;
             d.FontSize = 13;
             d.FontFamily = Font::SystemUI;
@@ -595,4 +595,4 @@ namespace Endfield
         if (outAnimating) *outAnimating = true;
         return true;
     }
-} // namespace Endfield
+} // namespace Obsidian

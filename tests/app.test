@@ -1,4 +1,4 @@
-test "Endfield Trade HUD Modular Industrial v3: 1280x800 Top-Chart/Bottom-3-Deck, 10 Sub-Indicators, Detach/Dock, Command Palette & Blotter"
+test "ObsidianDraft Modular Industrial v3: 1280x800 Top-Chart/Bottom-3-Deck, 10 Sub-Indicators, Detach/Dock, Command Palette & Blotter"
 # 1. Verify default 1280x800 Chinese boot, Top Full-Width Chart / Bottom 3-Deck CAD geometry, AppBar order-rail toggle, and 24h telemetry
 wait kline_canvas
 wait upper_chart_stage
@@ -16,7 +16,7 @@ assert orderbook_panel.geometry.border.y > 480
 assert watchlist_panel.geometry.border.x == 0
 assert blotter_panel.geometry.border.x >= 240
 assert orderbook_panel.geometry.border.x > 900
-assert --id brand .text == "终末地 // 交易终端"
+assert --id brand .text == "黑曜石 // 图纸"
 assert --id lbl --in stat_equity .text == "01 // 账户净值"
 assert --id val --in stat_equity .text == "100000.00 USDT"
 assert --id lbl --in stream_mode_pill .text == "模拟流"
@@ -528,10 +528,10 @@ wait set_sub_roc
 click btn_set_tab_general --wait
 click chk_show_right_rail --wait
 click btn_set_lang_en --wait
-assert --id brand .text == "ENDFIELD // TRADE HUD"
+assert --id brand .text == "OBSIDIAN // DRAFT"
 assert --id settings_ver_tag .text == "VER v0.2.0 · SIM-ONLY"
 click btn_set_lang_zh --wait
-assert --id brand .text == "终末地 // 交易终端"
+assert --id brand .text == "黑曜石 // 图纸"
 assert --id settings_ver_tag .text == "版本 v0.2.0 · 本地模拟只读"
 click btn_set_theme_light --wait
 click btn_set_theme_dark --wait

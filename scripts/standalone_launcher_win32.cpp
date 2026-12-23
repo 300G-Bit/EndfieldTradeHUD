@@ -13,7 +13,7 @@
 namespace
 {
     constexpr uint16_t kPayloadResourceId = 2000;
-    constexpr char kMagic[8] = {'E', 'F', 'H', 'U', 'D', 'L', 'Z', '1'};
+    constexpr char kMagic[8] = {'O', 'B', 'D', 'R', 'F', 'L', 'Z', '1'};
     constexpr uint64_t kMaxUncompressedBytes = 256ull * 1024ull * 1024ull;
     constexpr uint32_t kMaxBundleFiles = 64u;
 
@@ -112,7 +112,7 @@ namespace
         wchar_t readyPath[MAX_PATH * 2] = {};
         wchar_t exePath[MAX_PATH * 2] = {};
         if (::wsprintfW(readyPath, L"%s\\.ready", cacheDir) <= 0) return false;
-        if (::wsprintfW(exePath, L"%s\\EndfieldTradeHUD.exe", cacheDir) <= 0) return false;
+        if (::wsprintfW(exePath, L"%s\\ObsidianDraft.exe", cacheDir) <= 0) return false;
 
         HANDLE hReady = ::CreateFileW(readyPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                                       FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -214,7 +214,7 @@ namespace
                 extractedAll = false;
                 break;
             }
-            if (::lstrcmpiW(wideName, L"EndfieldTradeHUD.exe") == 0) mainExeSize = dataLen;
+            if (::lstrcmpiW(wideName, L"ObsidianDraft.exe") == 0) mainExeSize = dataLen;
         }
 
         ::VirtualFree(rawBuf, 0, MEM_RELEASE);
@@ -256,7 +256,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
     HRSRC hResInfo = ::FindResourceW(hInstance, MAKEINTRESOURCEW(kPayloadResourceId), RT_RCDATA);
     if (!hResInfo)
     {
-        ::MessageBoxW(nullptr, L"Standalone runtime payload resource (2000) is missing.", L"EndfieldTradeHUD", MB_ICONERROR | MB_OK);
+        ::MessageBoxW(nullptr, L"Standalone runtime payload resource (2000) is missing.", L"ObsidianDraft", MB_ICONERROR | MB_OK);
         return 1;
     }
     const DWORD resSize = ::SizeofResource(hInstance, hResInfo);
@@ -264,7 +264,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
     const auto* resBytes = static_cast<const uint8_t*>(hResData ? ::LockResource(hResData) : nullptr);
     if (!resBytes || resSize <= sizeof(BundleHeader))
     {
-        ::MessageBoxW(nullptr, L"Standalone runtime payload is corrupted.", L"EndfieldTradeHUD", MB_ICONERROR | MB_OK);
+        ::MessageBoxW(nullptr, L"Standalone runtime payload is corrupted.", L"ObsidianDraft", MB_ICONERROR | MB_OK);
         return 1;
     }
 
@@ -272,7 +272,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
     std::memcpy(&hdr, resBytes, sizeof(BundleHeader));
     if (std::memcmp(hdr.Magic, kMagic, 8) != 0)
     {
-        ::MessageBoxW(nullptr, L"Invalid standalone bundle magic.", L"EndfieldTradeHUD", MB_ICONERROR | MB_OK);
+        ::MessageBoxW(nullptr, L"Invalid standalone bundle magic.", L"ObsidianDraft", MB_ICONERROR | MB_OK);
         return 1;
     }
     wchar_t hashWide[17] = {};
@@ -298,7 +298,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
     wchar_t appDir[MAX_PATH * 2] = {};
     wchar_t rtDir[MAX_PATH * 2] = {};
     wchar_t cacheDir[MAX_PATH * 2] = {};
-    ::wsprintfW(appDir, L"%s\\EndfieldTradeHUD", baseLocal);
+    ::wsprintfW(appDir, L"%s\\ObsidianDraft", baseLocal);
     ::wsprintfW(rtDir, L"%s\\runtime", appDir);
     ::wsprintfW(cacheDir, L"%s\\%s", rtDir, hashWide);
     ::CreateDirectoryW(appDir, nullptr);
@@ -311,14 +311,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
         const SIZE_T compLen = static_cast<SIZE_T>(resSize - sizeof(BundleHeader));
         if (!ExtractBundleToCache(cacheDir, hdr, compPtr, compLen))
         {
-            ::MessageBoxW(nullptr, L"Failed to unpack EndfieldTradeHUD standalone runtime cache.", L"EndfieldTradeHUD",
-                          MB_ICONERROR | MB_OK);
+            ::MessageBoxW(nullptr, L"Failed to unpack ObsidianDraft standalone runtime cache.", L"ObsidianDraft", MB_ICONERROR | MB_OK);
             return 1;
         }
     }
 
     wchar_t targetExe[MAX_PATH * 2] = {};
-    ::wsprintfW(targetExe, L"%s\\EndfieldTradeHUD.exe", cacheDir);
+    ::wsprintfW(targetExe, L"%s\\ObsidianDraft.exe", cacheDir);
 
     const wchar_t* tail = ExtractCommandTail(::GetCommandLineW());
     const int cmdChars = ::lstrlenW(targetExe) + ::lstrlenW(tail) + 16;
@@ -337,7 +336,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
     ::VirtualFree(cmdBuf, 0, MEM_RELEASE);
     if (!launched)
     {
-        ::MessageBoxW(nullptr, L"Failed to launch unpacked EndfieldTradeHUD.exe.", L"EndfieldTradeHUD", MB_ICONERROR | MB_OK);
+        ::MessageBoxW(nullptr, L"Failed to launch unpacked ObsidianDraft.exe.", L"ObsidianDraft", MB_ICONERROR | MB_OK);
         return 1;
     }
 

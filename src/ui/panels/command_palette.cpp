@@ -1,7 +1,7 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
 #include "services/okx/okx_bridge.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 
 namespace Trade::Panels
 {
@@ -297,14 +297,14 @@ namespace Trade::Panels
             switch (action)
             {
             case CmdActionId::ToggleTheme:
-                UI::Settings::SetTheme(Endfield::IsDark() ? UI::Theme::Light : UI::Theme::Dark);
+                UI::Settings::SetTheme(Obsidian::IsDark() ? UI::Theme::Light : UI::Theme::Dark);
                 break;
             case CmdActionId::ToggleLang:
             {
                 const bool nextZh = !Trade::IsZh(state->Engine.Language);
                 Trade::SetLanguage(&state->Engine, nextZh ? Trade::UiLang::ZhCN : Trade::UiLang::EnUS);
                 state->ChartView.UseChinese = nextZh;
-                Endfield::SetLanguageTypography(nextZh);
+                Obsidian::SetLanguageTypography(nextZh);
                 break;
             }
             case CmdActionId::SwitchSim:
@@ -420,23 +420,23 @@ namespace Trade::Panels
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
                              .Bold(isHighlighted)
-                             .FontFamily(Endfield::FontForText(actTitle, false))
-                             .FontColor(isHighlighted ? Endfield::TitleText() : Endfield::BodyText())
+                             .FontFamily(Obsidian::FontForText(actTitle, false))
+                             .FontColor(isHighlighted ? Obsidian::TitleText() : Obsidian::BodyText())
                              .TextWrap(UI::TextWrap::NoWrap)
                              .TextOverflow(Renderer::TextOverflow::Ellipsis));
 
                 UI::BeginContainer(act.SemanticId, UI::ElementOptions{}
                                                        .FlexShrink(0)
                                                        .Padding(UI::Padding(2, 6))
-                                                       .BackgroundColor(Endfield::WellBg())
+                                                       .BackgroundColor(Obsidian::WellBg())
                                                        .Border(UI::Border(1))
-                                                       .BorderColor(Endfield::CyanBorder()));
+                                                       .BorderColor(Obsidian::CyanBorder()));
                 {
                     UI::Text(S("tag"), FrameText(actTag),
                              UI::TextOptions{}
                                  .FontSize(9)
-                                 .FontFamily(Endfield::FontForText(actTag, true))
-                                 .FontColor(Endfield::CyanText())
+                                 .FontFamily(Obsidian::FontForText(actTag, true))
+                                 .FontColor(Obsidian::CyanText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
                 UI::EndContainer();
@@ -468,8 +468,8 @@ namespace Trade::Panels
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
                              .Bold()
-                             .FontFamily(Endfield::DisplayFontFamily())
-                             .FontColor(Endfield::TitleText())
+                             .FontFamily(Obsidian::DisplayFontFamily())
+                             .FontColor(Obsidian::TitleText())
                              .TextWrap(UI::TextWrap::NoWrap)
                              .TextOverflow(Renderer::TextOverflow::Ellipsis));
                 if (fromWatch)
@@ -479,8 +479,8 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .FlexShrink(0)
                                  .FontSize(9)
-                                 .FontFamily(Endfield::FontForText(wTag, true))
-                                 .FontColor(Endfield::AccentText())
+                                 .FontFamily(Obsidian::FontForText(wTag, true))
+                                 .FontColor(Obsidian::AccentText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
             }
@@ -491,8 +491,8 @@ namespace Trade::Panels
                          .FlexShrink(0)
                          .FontSize(10)
                          .TabularNums(true)
-                         .FontFamily(Endfield::FontForText(rhsMeta, true))
-                         .FontColor(iCat == Trade::InstCategory::UsStock ? Endfield::CyanText() : Endfield::SteelText())
+                         .FontFamily(Obsidian::FontForText(rhsMeta, true))
+                         .FontColor(iCat == Trade::InstCategory::UsStock ? Obsidian::CyanText() : Obsidian::SteelText())
                          .TextWrap(UI::TextWrap::NoWrap));
         }
     } // namespace
@@ -545,7 +545,7 @@ namespace Trade::Panels
                                                        .Hoverable()
                                                        .Clickable()
                                                        .SuppressInteractionOverlays()
-                                                       .BackgroundColor(Endfield::ModalScrim()));
+                                                       .BackgroundColor(Obsidian::ModalScrim()));
         {
             UI::Element& boxEl = UI::BeginContainer(S("cmd_palette_box"), UI::ElementOptions{}
                                                                               .Width(UI::SizePixels(boxW))
@@ -556,7 +556,7 @@ namespace Trade::Panels
                                                                               .Clickable()
                                                                               .FocusScope(true)
                                                                               .SuppressInteractionOverlays()
-                                                                              .RenderBackground(Endfield::RenderDarkChamferPanel));
+                                                                              .RenderBackground(Obsidian::RenderDarkChamferPanel));
             state->CmdPaletteScopeId = boxEl.ID;
             UI::PushFocusScope(boxEl.ID, {.HoldsCancel = true});
             {
@@ -576,8 +576,8 @@ namespace Trade::Panels
                                  .MinWidth(UI::SizePixels(0))
                                  .FontSize(10)
                                  .Bold()
-                                 .FontFamily(Endfield::FontForText(hdrTxt, true))
-                                 .FontColor(Endfield::AccentText())
+                                 .FontFamily(Obsidian::FontForText(hdrTxt, true))
+                                 .FontColor(Obsidian::AccentText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                     if (BuildToolbarPill(S("btn_close_cmd_palette"), S("ESC"), false, false, 19, 6, 9)) closeRequested = true;
                 }
@@ -621,8 +621,8 @@ namespace Trade::Panels
                                  .Width(UI::SizeFill())
                                  .Padding(UI::Padding(6, 4))
                                  .FontSize(11)
-                                 .FontFamily(Endfield::FontForText(emptyMsg, false))
-                                 .FontColor(Endfield::SteelText())
+                                 .FontFamily(Obsidian::FontForText(emptyMsg, false))
+                                 .FontColor(Obsidian::SteelText())
                                  .TextWrap(UI::TextWrap::Wrap));
                 }
                 else
@@ -684,9 +684,9 @@ namespace Trade::Panels
                                         .AlignItems(UI::AlignItems::Center)
                                         .JustifyContent(UI::JustifyContent::SpaceBetween)
                                         .Gap(8)
-                                        .BackgroundColor(isHighlighted ? Endfield::WellBg() : Endfield::PanelBg())
+                                        .BackgroundColor(isHighlighted ? Obsidian::WellBg() : Obsidian::PanelBg())
                                         .Border(UI::Border(1, 1, 1, isHighlighted ? 3 : 1))
-                                        .BorderColor(isHighlighted ? Endfield::AccentBorder() : Endfield::SubtleRingColor()));
+                                        .BorderColor(isHighlighted ? Obsidian::AccentBorder() : Obsidian::SubtleRingColor()));
                                 {
                                     RenderPaletteRowContent(state, entries[(u32)ri], isHighlighted, lang, isZh);
                                 }

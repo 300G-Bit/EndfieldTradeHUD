@@ -52,7 +52,7 @@ if ($DebugView) {
     exit $LASTEXITCODE
 }
 
-$relExe = Get-ChildItem -Path (Join-Path $PSScriptRoot 'build') -Filter 'EndfieldTradeHUD.exe' -Recurse -ErrorAction SilentlyContinue |
+$relExe = Get-ChildItem -Path (Join-Path $PSScriptRoot 'build') -Filter 'ObsidianDraft.exe' -Recurse -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -match '[\\/]Release[\\/]' } |
     Select-Object -First 1
 
@@ -60,20 +60,18 @@ if (-not $relExe) {
     Write-Host "[Build] Building Release executable..."
     & $loopuiExe build --config Release
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    $relExe = Get-ChildItem -Path (Join-Path $PSScriptRoot 'build') -Filter 'EndfieldTradeHUD.exe' -Recurse |
+    $relExe = Get-ChildItem -Path (Join-Path $PSScriptRoot 'build') -Filter 'ObsidianDraft.exe' -Recurse |
         Where-Object { $_.FullName -match '[\\/]Release[\\/]' } |
         Select-Object -First 1
 }
 
-# Ensure authored typography is staged beside Release EndfieldTradeHUD.exe when local font sources are available
+# Ensure authored typography is staged beside Release ObsidianDraft.exe when local font sources are available
 $relFontsDir = Join-Path $relExe.DirectoryName 'assets\fonts'
 if (-not (Test-Path (Join-Path $relFontsDir 'NotoSansSC.ttf'))) {
-    $fontSrcDir = if ($env:ENDFIELD_FONTS_DIR -and (Test-Path $env:ENDFIELD_FONTS_DIR)) {
-        $env:ENDFIELD_FONTS_DIR
+    $fontSrcDir = if ($env:OBSIDIAN_FONTS_DIR -and (Test-Path $env:OBSIDIAN_FONTS_DIR)) {
+        $env:OBSIDIAN_FONTS_DIR
     } elseif (Test-Path (Join-Path $PSScriptRoot 'assets\fonts\NotoSansSC.ttf')) {
         Join-Path $PSScriptRoot 'assets\fonts'
-    } elseif (Test-Path 'D:\github\EndfieldHUD\Resources\Fonts') {
-        'D:\github\EndfieldHUD\Resources\Fonts'
     } else {
         $null
     }

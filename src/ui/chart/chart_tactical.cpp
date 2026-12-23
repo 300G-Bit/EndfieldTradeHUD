@@ -163,15 +163,15 @@ namespace Trade::Charts::Internal
 
             ScratchScope scratch(UI::GetArena());
 
-            const bool darkWell = Endfield::IsChartWellDark();
-            const Color bg = darkWell ? Endfield::Tokens::ChartWellDark : Endfield::Tokens::ChartWellPaper;
+            const bool darkWell = Obsidian::IsChartWellDark();
+            const Color bg = darkWell ? Obsidian::Tokens::ChartWellDark : Obsidian::Tokens::ChartWellPaper;
             const Color gridCol = darkWell ? Color(155, 164, 160, 29) : Color(72, 78, 76, 42);
             const Color sepCol = darkWell ? Color(0x262B29) : Color(0xAEB4B2);
             const Color axisCol = darkWell ? Color(0x8E9591) : Color(0x484D4A);
 
             Renderer::FillRect(box, bg);
             Renderer::DrawRect(box, sepCol, 1);
-            Endfield::DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, Color(0x5A625E), 6, true);
+            Obsidian::DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, Color(0x5A625E), 6, true);
 
             const i32 axisH = 14;
             const Rect32 plot = {box.Left + 2, box.Top + 4, box.Right - 2, box.Bottom - axisH};
@@ -198,7 +198,7 @@ namespace Trade::Charts::Internal
                 g_depthSmooth.Initialized = false;
                 const SChar* msg = g_depthFrame.AwaitingLive ? (g_depthFrame.UseChinese ? S("正在同步深度...") : S("SYNCING DEPTH..."))
                                                              : (g_depthFrame.UseChinese ? S("暂无盘口深度") : S("NO DEPTH DATA"));
-                const Font::Family fnt = g_depthFrame.UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+                const Font::Family fnt = g_depthFrame.UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
                 Renderer::DrawString(FrameText(msg), plot, axisCol, TabularFont(fnt, 9), Renderer::TextAlign::Center);
                 return;
             }
@@ -270,8 +270,8 @@ namespace Trade::Charts::Internal
 
             const f32 floorY = (f32)plot.Bottom;
             const f32 usableH = (f32)(ph - 4);
-            const Color bidCol = darkWell ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight;
-            const Color askCol = darkWell ? Endfield::Tokens::Red : Endfield::Tokens::RedInkLight;
+            const Color bidCol = darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight;
+            const Color askCol = darkWell ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight;
 
             f32* bidXs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
             f32* bidYs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
@@ -328,7 +328,7 @@ namespace Trade::Charts::Internal
             SChar peakStr[24];
             FormatCompactVolume(peakStr, 24, animMaxCum / 1.08);
             Renderer::DrawString(FrameText(peakStr), {plot.Left + 4, plot.Top + 1, plot.Left + 76, plot.Top + 13}, axisCol,
-                                 TabularFont(Endfield::MonoFontFamily(), 8), Renderer::TextAlign::MiddleLeft);
+                                 TabularFont(Obsidian::MonoFontFamily(), 8), Renderer::TextAlign::MiddleLeft);
 
             if (g_depthFrame.Hovered && PointInRect32(g_depthFrame.Mouse, box))
             {
@@ -347,7 +347,7 @@ namespace Trade::Charts::Internal
                 const Color sideCol = onBidSide ? bidCol : askCol;
                 DrawDashedVertRule(hx, plot.Top, plot.Bottom, sepCol, 3, 2);
                 DrawDashedHorizRule(plot.Left, plot.Right, (i32)roundf(dotY), sepCol.WithOpacity(0.75f), 3, 2);
-                Endfield::DrawDiamondFiducial((f32)hx, dotY, 3.4f, Endfield::Tokens::ObsidianBezel, sideCol);
+                Obsidian::DrawDiamondFiducial((f32)hx, dotY, 3.4f, Obsidian::Tokens::ObsidianBezel, sideCol);
 
                 SChar pS[24], cS[24], tip[80];
                 FormatPrice(pS, 24, hPx, g_depthFrame.TickSize);
@@ -359,14 +359,14 @@ namespace Trade::Charts::Internal
                     SStr_Format(tip, S(" %s %s · %s%.2f%% · Σ %s "), onBidSide ? S("BID") : S("ASK"), pS, deltaPct >= 0.0 ? S("+") : S(""),
                                 deltaPct, cS);
 
-                const Font::Family tipFont = g_depthFrame.UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+                const Font::Family tipFont = g_depthFrame.UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
                 const Renderer::FontSpec tipSpec = TabularFont(tipFont, 8, Renderer::FontStyle_Bold);
                 const SString sTip = FrameText(tip);
                 const i32 tw = MinI32(pw - 6, (i32)Renderer::MeasureString(sTip, tipSpec).Width + 10);
                 const i32 tl = ClampI32(hx - tw / 2, plot.Left + 3, MaxI32(plot.Left + 3, plot.Right - tw - 3));
                 const Rect32 tRect = {tl, plot.Top + 3, tl + tw, plot.Top + 17};
-                Endfield::DrawClosedChamferTag(tRect, 4.0f, 0, Endfield::Tokens::ObsidianBezel, sideCol);
-                Renderer::DrawString(sTip, tRect, onBidSide ? Endfield::Tokens::Green : Endfield::Tokens::RedTextDark, tipSpec,
+                Obsidian::DrawClosedChamferTag(tRect, 4.0f, 0, Obsidian::Tokens::ObsidianBezel, sideCol);
+                Renderer::DrawString(sTip, tRect, onBidSide ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark, tipSpec,
                                      Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
             }
 
@@ -377,7 +377,7 @@ namespace Trade::Charts::Internal
             FormatPrice(lLbl, 24, leftPx, g_depthFrame.TickSize);
             FormatPrice(mLbl, 24, animMid, g_depthFrame.TickSize);
             FormatPrice(rLbl, 24, rightPx, g_depthFrame.TickSize);
-            const Renderer::FontSpec axSpec = TabularFont(Endfield::MonoFontFamily(), 8);
+            const Renderer::FontSpec axSpec = TabularFont(Obsidian::MonoFontFamily(), 8);
             const i32 ay0 = plot.Bottom + 1;
             const i32 ay1 = box.Bottom - 1;
             Renderer::DrawString(FrameText(lLbl), {box.Left + 4, ay0, midX - 24, ay1}, WellPositiveText(darkWell), axSpec,
@@ -414,13 +414,13 @@ namespace Trade::Charts::Internal
         const i32 cy = (box.Top + box.Bottom) / 2;
         const Rect32 cardR = {cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2};
 
-        Endfield::DrawClosedChamferTag(cardR, 7.0f, 0, Endfield::Tokens::ObsidianBezel,
-                                       dark ? Endfield::Tokens::Yellow : Endfield::Tokens::NearBlack);
-        Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, Endfield::Tokens::Yellow);
+        Obsidian::DrawClosedChamferTag(cardR, 7.0f, 0, Obsidian::Tokens::ObsidianBezel,
+                                       dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::NearBlack);
+        Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, Obsidian::Tokens::Yellow);
 
         const SChar* txt = useChinese ? S("正在同步 OKX 实时 K 线...") : S("SYNCING OKX LIVE K-LINE...");
-        const Font::Family fnt = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
-        Renderer::DrawString(FrameText(txt), {cardR.Left + 10, cardR.Top, cardR.Right - 8, cardR.Bottom}, Endfield::Tokens::MicroTagText,
+        const Font::Family fnt = useChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
+        Renderer::DrawString(FrameText(txt), {cardR.Left + 10, cardR.Top, cardR.Right - 8, cardR.Bottom}, Obsidian::Tokens::MicroTagText,
                              TabularFont(fnt, 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center, Renderer::TextOverflow::Ellipsis);
     }
 
@@ -441,7 +441,7 @@ namespace Trade::Charts::Internal
             }
         }
 
-        const Renderer::FontSpec tsSpec = TabularFont(Endfield::MonoFontFamily(), 9);
+        const Renderer::FontSpec tsSpec = TabularFont(Obsidian::MonoFontFamily(), 9);
         const u32 barIntervalIdx = f.BarIntervalIdx;
         const u32 firstTickBar = (f.DrawStart / stride) * stride;
         const u32 halfStride = stride >= 2u ? (stride / 2u) : 0u;
@@ -491,14 +491,14 @@ namespace Trade::Charts::Internal
         SChar tsTxt[28];
         FormatAxisTimestamp(tsTxt, 28, f.Bars[f.InspectIdx].TimestampMs, f.BarIntervalIdx, true);
         const SString sTxt = FrameText(tsTxt);
-        const Renderer::FontSpec spec = TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
+        const Renderer::FontSpec spec = TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
         const i32 pillW = MinI32(f.PlotW - 4, (i32)Renderer::MeasureString(sTxt, spec).Width + 14);
         const i32 cx = (i32)roundf(f.Vs->AnimCrossX);
         const i32 left = ClampI32(cx - pillW / 2, f.TimeGutter.Left + 1, MaxI32(f.TimeGutter.Left + 1, f.TimeGutter.Right - pillW - 1));
         const Rect32 pillR = {left, f.TimeGutter.Top + 1, left + pillW, f.TimeGutter.Bottom};
 
-        Endfield::DrawClosedChamferTag(pillR, 4.0f, 2, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Yellow);
-        Renderer::DrawString(sTxt, pillR, Endfield::Tokens::Yellow, spec, Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
+        Obsidian::DrawClosedChamferTag(pillR, 4.0f, 2, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Yellow);
+        Renderer::DrawString(sTxt, pillR, Obsidian::Tokens::Yellow, spec, Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
     }
 
     void DrawLiveCandleCountdownBadge(const ChartPlotFrame& f)
@@ -578,9 +578,9 @@ namespace Trade::Charts::Internal
         if (cdTop >= f.PricePlot.Top)
         {
             const Rect32 cdR = {f.PricePlot.Right + 2, cdTop, f.Box.Right - 3, cdTop + 13};
-            Renderer::FillRect(cdR, Endfield::Tokens::ObsidianBezel);
+            Renderer::FillRect(cdR, Obsidian::Tokens::ObsidianBezel);
             Renderer::DrawRect(cdR, Color(0x2C312F), 1);
-            Renderer::DrawString(FrameText(cdTxt), cdR, Endfield::Tokens::Cyan, TabularFont(Endfield::MonoFontFamily(), 8),
+            Renderer::DrawString(FrameText(cdTxt), cdR, Obsidian::Tokens::Cyan, TabularFont(Obsidian::MonoFontFamily(), 8),
                                  Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
         }
 
@@ -592,7 +592,7 @@ namespace Trade::Charts::Internal
     f64 BuildOrderBookDepthView(const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook, bool useChinese)
     {
         f64 clickedPrice = 0.0;
-        const Font::Family labelFont = useChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+        const Font::Family labelFont = useChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
 
         const u32 askCount =
             (!awaitingLiveBook && book.AskCount <= MaxBookLevels) ? book.AskCount : (!awaitingLiveBook ? MaxBookLevels : 0u);
@@ -608,9 +608,9 @@ namespace Trade::Charts::Internal
                                                   .Row()
                                                   .AlignItems(UI::AlignItems::Center)
                                                   .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                  .BackgroundColor(Endfield::Tokens::ObsidianBezel)
+                                                  .BackgroundColor(Obsidian::Tokens::ObsidianBezel)
                                                   .Border(UI::Border(1))
-                                                  .BorderColor(Endfield::Tokens::DarkRing));
+                                                  .BorderColor(Obsidian::Tokens::DarkRing));
         {
             SChar midTxt[32], sprTxt[40];
             if (!awaitingLiveBook && spec.LastPrice > 0.0)
@@ -634,15 +634,15 @@ namespace Trade::Charts::Internal
                      UI::TextOptions{}
                          .FontSize(12)
                          .Bold()
-                         .FontFamily(Endfield::MonoFontFamily())
-                         .FontColor(Endfield::Tokens::Yellow)
+                         .FontFamily(Obsidian::MonoFontFamily())
+                         .FontColor(Obsidian::Tokens::Yellow)
                          .TabularNums(true)
                          .TextWrap(UI::TextWrap::NoWrap));
             UI::Text(S("spr"), FrameText(sprTxt),
                      UI::TextOptions{}
                          .FontSize(9)
                          .FontFamily(labelFont)
-                         .FontColor(Endfield::Tokens::DarkSteel)
+                         .FontColor(Obsidian::Tokens::DarkSteel)
                          .TabularNums(true)
                          .TextWrap(UI::TextWrap::NoWrap));
         }

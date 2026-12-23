@@ -1,9 +1,9 @@
 #include "loopui/loopui.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include "ui/theme/theme_internal.h"
 #include <cmath>
 
-namespace Endfield
+namespace Obsidian
 {
     namespace Detail
     {
@@ -369,4 +369,4 @@ namespace Endfield
             Renderer::FillRect({r.Left + 6, r.Top, r.Left + 70, r.Top + 2}, Tokens::Yellow);
         }
     }
-} // namespace Endfield
+} // namespace Obsidian

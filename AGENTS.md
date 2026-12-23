@@ -1,6 +1,6 @@
-# EndfieldTradeHUD — Engineering & Agent Guidelines
+# ObsidianDraft — Engineering & Agent Guidelines
 
-EndfieldTradeHUD is a native C++20 (`Direct3D 11` + `DirectWrite`) OKX paper trading terminal built on **LoopUI**.
+ObsidianDraft (`黑曜石图纸`) is a native C++20 (`Direct3D 11` + `DirectWrite`) OKX paper trading terminal built on **LoopUI**.
 Its local SDK path lives in `loopui.json`. Make application changes under `src/` and `tests/`, not inside the SDK.
 
 ---
@@ -36,12 +36,12 @@ src/
 ├── core/        # Pure POD types, math/formatters, i18n (.h + .cpp); zero UI/network/OS deps
 ├── engine/      # Pure paper-trading ledger, matching, risk, technicals, persistence; zero UI/network deps
 ├── services/    # External I/O & platform backends (okx/, window_placement*, indicator_satellite*); OS headers isolated to *_win32.cpp
-├── ui/          # Modular Industrial v3 theme (theme/), charts/10 sub-indicators/orderbook (chart/), UI panels (panels/)
+├── ui/          # Modular Industrial v3 theme (theme/obsidian_theme.h), charts/10 sub-indicators/orderbook (chart/), UI panels (panels/)
 └── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~220-350 lines)
 tests/
 ├── app.test         # End-to-end LoopUI automation suite (Top-Chart/Bottom-3-Deck, 10 sub-indicators, detach/dock, blotter, settings)
 ├── hardening.test   # Dual-theme (Obsidian/Mineral) regression suite (ConfirmBand FocusScope, SWAP margin/ReduceOnly, indicators)
-└── engine_tests.cpp # Headless C++20 deterministic unit tests (EndfieldEngineTests via CTest)
+└── engine_tests.cpp # Headless C++20 deterministic unit tests (ObsidianEngineTests via CTest)
 ```
 
 ### Layering & Isolation Rules
@@ -53,7 +53,7 @@ tests/
 3. **File-Size Budget & Modular Discipline**:
    - **Target size**: `300-600` lines per `.cpp` file.
    - **Hard cap**: `<= 800` lines for every `.cpp` file (`src/app.cpp <= 400` lines).
-   - **Decomposed 4-layer baseline**: All legacy root monoliths (`chart_canvas.cpp`, `okx_bridge.cpp`, `app.cpp`, `paper_engine.cpp`, `i18n.h`, `endfield_theme.cpp`) have been fully decomposed into `src/core/`, `src/engine/`, `src/services/okx/`, `src/ui/{theme,chart,panels}/`, and thin `src/app.cpp`, using canonical `src/`-rooted `#include` paths. Do not reintroduce monoliths — split new capabilities into focused modules within the owning layer.
+   - **Decomposed 4-layer baseline**: All modules live cleanly under `src/core/`, `src/engine/`, `src/services/okx/`, `src/ui/{theme,chart,panels}/`, and thin `src/app.cpp`, using canonical `src/`-rooted `#include` paths. Do not introduce monoliths — split new capabilities into focused modules within the owning layer.
 
 ---
 
@@ -82,7 +82,7 @@ Aligned with LoopUI's Data-Oriented / Orthodox C++20 style (`loopui/docs/archite
 - **Zero-Wasted-Frames & 0% Idle CPU**:
   - Do **not** call `UI::RequestNextFrame(...)` inside `EventQueue::Call` handlers or `App::Begin()` when those callbacks already woke the current frame (that queues a redundant back-to-back frame).
   - Smooth damped animations must have sensible pixel-scale convergence epsilons so rendering settles cleanly to 0% idle CPU.
-- **Endfield Theme & GPU Discipline**:
+- **Obsidian Theme & GPU Discipline**:
   - Keep `Radii = { 0, 0 }`, opaque `SurfaceControl`, `Elevation::Control = {}`, and `BorderHighlight = Color(0, 0, 0, 0)` so controls avoid unnecessary `LoopUIDrawFlagShadowCutout` passes and extra translucent border batches.
   - Preserve LoopUI's default `PixelSnapping(true)` on UI elements/canvases so `1px` strokes, chamfer rings, and DirectWrite glyphs snap cleanly without subpixel AA shimmer, and use integer `1px` `FillRect` segments for axis-aligned dashed rules.
   - Maintain `Hover` and `Pressed` alpha `< 255` (LoopUI theme contract).
@@ -110,7 +110,8 @@ Always drive and verify UI changes via `loopui` CLI (`%LOCALAPPDATA%\loopui\bin\
 ```powershell
 loopui stop                                # 1. Stop any active session on Windows before linking
 loopui test                                # 2. Build Debug + run all UI tests in tests/*.test
-ctest --test-dir build/cmake/windows-x64 -C Debug -R EndfieldEngineTests --output-on-failure
+cmake --build build/cmake/windows-x64 --config Debug --target ObsidianEngineTests
+ctest --test-dir build/cmake/windows-x64 -C Debug -R ObsidianEngineTests --output-on-failure
 loopui start --no-build --size 1480x920    # 3. Spot-check layout diagnostics in both themes
 loopui query --diagnostics                 #    Must return []
 loopui click btn_open_settings --wait

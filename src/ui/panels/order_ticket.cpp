@@ -1,6 +1,6 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include <cmath>
 
 namespace Trade::Panels
@@ -21,8 +21,8 @@ namespace Trade::Panels
                                       .FlexGrow(1)
                                       .Height(UI::SizePixels(22))
                                       .Border(UI::Border(0, hasRightSep ? 1 : 0, 0, 0))
-                                      .BorderColor(Endfield::RingColor())
-                                      .BackgroundColor(Endfield::SunkenBg())
+                                      .BorderColor(Obsidian::RingColor())
+                                      .BackgroundColor(Obsidian::SunkenBg())
                                       .JustifyContent(UI::JustifyContent::Center)
                                       .AlignItems(UI::AlignItems::Center)
                                       .KeyboardFocusable(false));
@@ -31,8 +31,8 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .FontSize(10)
                              .TabularNums(true)
-                             .FontFamily(Endfield::FontForText(label, true))
-                             .FontColor(Endfield::SecondaryText())
+                             .FontFamily(Obsidian::FontForText(label, true))
+                             .FontColor(Obsidian::SecondaryText())
                              .TextWrap(UI::TextWrap::NoWrap));
             }
             const UI::ElementResult res = UI::Button::End();
@@ -77,9 +77,9 @@ namespace Trade::Panels
 
             UI::BeginContainer(
                 S("ticket_panel"),
-                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(0).BackgroundColor(Endfield::PanelBg()));
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(0).BackgroundColor(Obsidian::PanelBg()));
             {
-                Endfield::BuildMicroBezel(S("hdr_ticket"), S("EXEC // 05 · ORDER_UNIT"), I18n::InstSwapOrSpot(lang, spec.Type));
+                Obsidian::BuildMicroBezel(S("hdr_ticket"), S("EXEC // 05 · ORDER_UNIT"), I18n::InstSwapOrSpot(lang, spec.Type));
 
                 UI::BeginContainer(S("ticket_body"), UI::ElementOptions{}
                                                          .Width(UI::SizeFill())
@@ -90,7 +90,7 @@ namespace Trade::Panels
                                                          .Gap(5)
                                                          .Overflow(UI::Overflow::Auto));
                 {
-                    Endfield::BuildSteppedUnitGroove(S("unit_05"), S("UNIT // #05"));
+                    Obsidian::BuildSteppedUnitGroove(S("unit_05"), S("UNIT // #05"));
 
                     // BUY / SELL direction buttons
                     UI::BeginContainer(S("side_row"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(6));
@@ -191,8 +191,8 @@ namespace Trade::Panels
                             UI::Text(S("lbl"), FrameText(levLbl),
                                      UI::TextOptions{}
                                          .FontSize(10)
-                                         .FontFamily(Endfield::FontForText(levLbl, true))
-                                         .FontColor(Endfield::SteelText()));
+                                         .FontFamily(Obsidian::FontForText(levLbl, true))
+                                         .FontColor(Obsidian::SteelText()));
 
                             UI::BeginContainer(S("pills"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(4));
                             {
@@ -223,14 +223,14 @@ namespace Trade::Panels
                                                             .AlignItems(UI::AlignItems::Center)
                                                             .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                             .Gap(6)
-                                                            .RenderBackground(Endfield::RenderHudFieldFrameBg));
+                                                            .RenderBackground(Obsidian::RenderHudFieldFrameBg));
                         {
                             const SChar* pxLbl = I18n::TicketLimitPxLabel(lang);
                             UI::Text(S("lbl"), FrameText(pxLbl),
                                      UI::TextOptions{}
                                          .FontSize(10)
-                                         .FontFamily(Endfield::FontForText(pxLbl, true))
-                                         .FontColor(Endfield::SteelText()));
+                                         .FontFamily(Obsidian::FontForText(pxLbl, true))
+                                         .FontColor(Obsidian::SteelText()));
                             const UI::NumberField::Result pr = UI::NumberField::Build(
                                 S("ticket_price"), state->PriceField, state->TicketPrice,
                                 UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDecimals).Width(UI::SizePixels(152)));
@@ -257,7 +257,7 @@ namespace Trade::Panels
                                                          .AlignItems(UI::AlignItems::Center)
                                                          .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                          .Gap(4)
-                                                         .RenderBackground(Endfield::RenderHudFieldFrameBg));
+                                                         .RenderBackground(Obsidian::RenderHudFieldFrameBg));
                     {
                         UI::BeginContainer(S("q_lhs"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(3));
                         {
@@ -265,8 +265,8 @@ namespace Trade::Panels
                             UI::Text(S("lbl"), FrameText(qLbl),
                                      UI::TextOptions{}
                                          .FontSize(10)
-                                         .FontFamily(Endfield::FontForText(qLbl, true))
-                                         .FontColor(Endfield::SteelText()));
+                                         .FontFamily(Obsidian::FontForText(qLbl, true))
+                                         .FontColor(Obsidian::SteelText()));
                             const SChar* baseLbl = spec.BaseCcy[0] ? spec.BaseCcy : S("BASE");
                             if (BuildUnitTogglePill(S("btn_unit_base"), baseLbl, !state->TicketQtyInUsdt, 18, 4, 9) &&
                                 state->TicketQtyInUsdt)
@@ -337,15 +337,15 @@ namespace Trade::Panels
                                  UI::TextOptions{}
                                      .Width(UI::SizeFill())
                                      .FontSize(9)
-                                     .FontFamily(Endfield::FontForText(hintBuf, true))
-                                     .FontColor(belowMinQty ? Endfield::NegativeText() : Endfield::CyanText())
+                                     .FontFamily(Obsidian::FontForText(hintBuf, true))
+                                     .FontColor(belowMinQty ? Obsidian::NegativeText() : Obsidian::CyanText())
                                      .TextWrap(UI::TextWrap::Wrap));
                     }
 
                     // Flush 1px-divided Quick % sizing strip
                     UI::BeginContainer(
                         S("pct_row"),
-                        UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(0).Border(UI::Border(1)).BorderColor(Endfield::RingColor()));
+                        UI::ElementOptions{}.Width(UI::SizeFill()).Row().Gap(0).Border(UI::Border(1)).BorderColor(Obsidian::RingColor()));
                     {
                         if (BuildTicketPctBtn(S("qty_25"), S("25%"), true)) ApplyQuickPercentSize(state, 0.25);
                         if (BuildTicketPctBtn(S("qty_50"), S("50%"), true)) ApplyQuickPercentSize(state, 0.50);
@@ -370,14 +370,14 @@ namespace Trade::Panels
                                                               .Padding(UI::Padding(3, 4, 3, 7))
                                                               .Column()
                                                               .Gap(2)
-                                                              .RenderBackground(Endfield::RenderHudFieldFrameBg));
+                                                              .RenderBackground(Obsidian::RenderHudFieldFrameBg));
                             {
                                 const SChar* tpLbl = I18n::TicketTpLabel(lang);
                                 UI::Text(S("l"), FrameText(tpLbl),
                                          UI::TextOptions{}
                                              .FontSize(9)
-                                             .FontFamily(Endfield::FontForText(tpLbl, true))
-                                             .FontColor(Endfield::PositiveText()));
+                                             .FontFamily(Obsidian::FontForText(tpLbl, true))
+                                             .FontColor(Obsidian::PositiveText()));
                                 const UI::NumberField::Result tr =
                                     UI::NumberField::Build(S("ticket_tp"), state->TpField, state->TicketTp,
                                                            UI::NumberField::Options{}
@@ -397,14 +397,14 @@ namespace Trade::Panels
                                                               .Padding(UI::Padding(3, 4, 3, 7))
                                                               .Column()
                                                               .Gap(2)
-                                                              .RenderBackground(Endfield::RenderHudFieldFrameBg));
+                                                              .RenderBackground(Obsidian::RenderHudFieldFrameBg));
                             {
                                 const SChar* slLbl = I18n::TicketSlLabel(lang);
                                 UI::Text(S("l"), FrameText(slLbl),
                                          UI::TextOptions{}
                                              .FontSize(9)
-                                             .FontFamily(Endfield::FontForText(slLbl, true))
-                                             .FontColor(Endfield::NegativeText()));
+                                             .FontFamily(Obsidian::FontForText(slLbl, true))
+                                             .FontColor(Obsidian::NegativeText()));
                                 const UI::NumberField::Result sr =
                                     UI::NumberField::Build(S("ticket_sl"), state->SlField, state->TicketSl,
                                                            UI::NumberField::Options{}
@@ -431,8 +431,8 @@ namespace Trade::Panels
                                      UI::TextOptions{}
                                          .Width(UI::SizeFill())
                                          .FontSize(9)
-                                         .FontFamily(Endfield::FontForText(errMsg, true))
-                                         .FontColor(Endfield::NegativeText())
+                                         .FontFamily(Obsidian::FontForText(errMsg, true))
+                                         .FontColor(Obsidian::NegativeText())
                                          .TextWrap(UI::TextWrap::Wrap));
                         }
                     }
@@ -465,13 +465,13 @@ namespace Trade::Panels
                                      .FlexShrink(1)
                                      .MinWidth(UI::SizePixels(0))
                                      .FontSize(10)
-                                     .FontFamily(Endfield::FontForText(estTxt, true))
-                                     .FontColor(Endfield::AccentText())
+                                     .FontFamily(Obsidian::FontForText(estTxt, true))
+                                     .FontColor(Obsidian::AccentText())
                                      .TextWrap(UI::TextWrap::NoWrap));
                     }
                     UI::EndContainer();
 
-                    // Endfield Signature Chamfered Primary Submit Button (Focal Signal Yellow CTA)
+                    // Obsidian Signature Chamfered Primary Submit Button (Focal Signal Yellow CTA)
                     SChar submitLbl[64];
                     I18n::FormatSubmitOrderBtn(submitLbl, 64, lang, state->TicketSide, state->TicketType, state->Engine.Mode);
 
@@ -479,21 +479,21 @@ namespace Trade::Panels
                                                                  .Width(UI::SizeFill())
                                                                  .Height(UI::SizePixels(34))
                                                                  .Border(UI::Border(isLive ? 1 : 0))
-                                                                 .BorderColor(Endfield::SubtleRingColor())
-                                                                 .BackgroundColor(Endfield::WellBg())
+                                                                 .BorderColor(Obsidian::SubtleRingColor())
+                                                                 .BackgroundColor(Obsidian::WellBg())
                                                                  .JustifyContent(UI::JustifyContent::Center)
                                                                  .AlignItems(UI::AlignItems::Center)
                                                                  .KeyboardFocusable(false)
                                                                  .Disabled(isLive)
                                                                  .SuppressInteractionOverlays()
-                                                                 .RenderBackground(isLive ? nullptr : Endfield::RenderNotchedPrimaryCtaBg));
+                                                                 .RenderBackground(isLive ? nullptr : Obsidian::RenderNotchedPrimaryCtaBg));
                     {
                         UI::Text(S("lbl"), FrameText(submitLbl),
                                  UI::TextOptions{}
                                      .FontSize(12)
                                      .Bold()
-                                     .FontFamily(Endfield::FontForText(submitLbl, false))
-                                     .FontColor(isLive ? Endfield::SteelText() : Endfield::Tokens::NearBlack));
+                                     .FontFamily(Obsidian::FontForText(submitLbl, false))
+                                     .FontColor(isLive ? Obsidian::SteelText() : Obsidian::Tokens::NearBlack));
                     }
                     const UI::ElementResult subRes = UI::Button::End();
                     if (subRes.MousePressed(::Input::PointerButton::Left))
@@ -528,9 +528,9 @@ namespace Trade::Panels
                                                 .Height(UI::SizeFill())
                                                 .Column()
                                                 .Gap(0)
-                                                .BackgroundColor(Endfield::PanelBg())
+                                                .BackgroundColor(Obsidian::PanelBg())
                                                 .Border(UI::Border(0, 0, 0, 1))
-                                                .BorderColor(Endfield::CadLineColor()));
+                                                .BorderColor(Obsidian::CadLineColor()));
         {
             BuildOrderTicketSection(state);
         }

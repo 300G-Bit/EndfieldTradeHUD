@@ -1,6 +1,6 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include "ui/chart/chart_canvas.h"
 #include <cmath>
 
@@ -21,15 +21,15 @@ namespace Trade::Panels
         void RenderFloatingOrderCardBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const bool dark = Endfield::IsDark();
+            const bool dark = Obsidian::IsDark();
             const Color fill = dark ? Color(23, 25, 24, 250) : Color(239, 240, 240, 252);
-            const Color innerRing = dark ? Endfield::Tokens::DarkRingFld : Endfield::Tokens::LightRingFld;
+            const Color innerRing = dark ? Obsidian::Tokens::DarkRingFld : Obsidian::Tokens::LightRingFld;
             Renderer::FillRect(r, fill);
-            Renderer::DrawRect(r, Endfield::Tokens::NearBlack, 1);
+            Renderer::DrawRect(r, Obsidian::Tokens::NearBlack, 1);
             if (r.Right - r.Left > 4 && r.Bottom - r.Top > 4)
             {
                 Renderer::DrawRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Bottom - 1}, innerRing, 1);
-                Renderer::FillRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Top + 3}, Endfield::Tokens::Yellow);
+                Renderer::FillRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Top + 3}, Obsidian::Tokens::Yellow);
             }
         }
 
@@ -44,7 +44,7 @@ namespace Trade::Panels
                                                       .Gap(gap)
                                                       .Overflow(UI::Overflow::Scroll)
                                                       .HideScrollbar()
-                                                      .RenderBackground(Endfield::RenderHudFieldFrameBg));
+                                                      .RenderBackground(Obsidian::RenderHudFieldFrameBg));
             UI::BeginParent(&el);
             return el;
         }
@@ -160,7 +160,7 @@ namespace Trade::Panels
             UI::Element& rowEl = BeginWheelRow(rowId, 4);
             {
                 UI::Text(S("l"), FrameText(label),
-                         UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(label, true)).FontColor(labelCol));
+                         UI::TextOptions{}.FontSize(10).FontFamily(Obsidian::FontForText(label, true)).FontColor(labelCol));
                 const UI::NumberField::Result nr =
                     UI::NumberField::Build(fieldId, fieldState, *ioValue,
                                            UI::NumberField::Options{}
@@ -338,9 +338,9 @@ namespace Trade::Panels
                                                                      .Clickable()
                                                                      .SetCursor(UI::Cursor::SizeAll)
                                                                      .SuppressInteractionOverlays()
-                                                                     .BackgroundColor(Endfield::Tokens::ObsidianBezel)
+                                                                     .BackgroundColor(Obsidian::Tokens::ObsidianBezel)
                                                                      .Border(UI::Border(0, 0, 1, 0))
-                                                                     .BorderColor(Endfield::Tokens::NearBlack));
+                                                                     .BorderColor(Obsidian::Tokens::NearBlack));
             {
                 UI::BeginContainer(
                     S("lhs"),
@@ -350,7 +350,7 @@ namespace Trade::Panels
                                                   .FlexShrink(0)
                                                   .Width(UI::SizePixels(3))
                                                   .Height(UI::SizePixels(8))
-                                                  .BackgroundColor(Endfield::Tokens::Yellow));
+                                                  .BackgroundColor(Obsidian::Tokens::Yellow));
                     const SChar* ttl = I18n::ChartOrderCardTitle(lang);
                     UI::Text(S("ttl"), FrameText(ttl),
                              UI::TextOptions{}
@@ -358,7 +358,7 @@ namespace Trade::Panels
                                  .MinWidth(UI::SizePixels(0))
                                  .FontSize(10)
                                  .Bold()
-                                 .FontFamily(Endfield::FontForText(ttl, true))
+                                 .FontFamily(Obsidian::FontForText(ttl, true))
                                  .FontColor(Color(0xF0F2F0))
                                  .TextWrap(UI::TextWrap::NoWrap)
                                  .TextOverflow(Renderer::TextOverflow::Ellipsis));
@@ -477,8 +477,8 @@ namespace Trade::Panels
                         UI::Text(S("l"), FrameText(levLbl),
                                  UI::TextOptions{}
                                      .FontSize(10)
-                                     .FontFamily(Endfield::FontForText(levLbl, true))
-                                     .FontColor(Endfield::SteelText()));
+                                     .FontFamily(Obsidian::FontForText(levLbl, true))
+                                     .FontColor(Obsidian::SteelText()));
 
                         UI::BeginContainer(S("pills"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(3));
                         {
@@ -508,7 +508,7 @@ namespace Trade::Panels
                     const SChar* pxLbl = I18n::ChartOrderPrice(lang);
                     UI::Text(
                         S("l"), FrameText(pxLbl),
-                        UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(pxLbl, true)).FontColor(Endfield::SteelText()));
+                        UI::TextOptions{}.FontSize(10).FontFamily(Obsidian::FontForText(pxLbl, true)).FontColor(Obsidian::SteelText()));
                     if (draft.Type == Trade::OrderType::Limit)
                     {
                         const UI::NumberField::Result pr = UI::NumberField::Build(
@@ -552,7 +552,7 @@ namespace Trade::Panels
                         const SChar* qLbl = I18n::ChartOrderQty(lang);
                         UI::Text(
                             S("l"), FrameText(qLbl),
-                            UI::TextOptions{}.FontSize(10).FontFamily(Endfield::FontForText(qLbl, true)).FontColor(Endfield::SteelText()));
+                            UI::TextOptions{}.FontSize(10).FontFamily(Obsidian::FontForText(qLbl, true)).FontColor(Obsidian::SteelText()));
                         const SChar* baseLbl = spec.BaseCcy[0] ? spec.BaseCcy : S("BASE");
                         if (BuildToolbarPill(S("chart_unit_base"), baseLbl, !state->ChartQtyInUsdt, true, 18, 4, 9) &&
                             state->ChartQtyInUsdt)
@@ -628,8 +628,8 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .Width(UI::SizeFill())
                                  .FontSize(9)
-                                 .FontFamily(Endfield::FontForText(hintBuf, true))
-                                 .FontColor(belowMinQty ? Endfield::NegativeText() : Endfield::CyanText())
+                                 .FontFamily(Obsidian::FontForText(hintBuf, true))
+                                 .FontColor(belowMinQty ? Obsidian::NegativeText() : Obsidian::CyanText())
                                  .TextWrap(UI::TextWrap::Wrap));
                 }
 
@@ -681,21 +681,21 @@ namespace Trade::Panels
                 {
                     const f64 tickGuard = spec.TickSize > 0.0 ? spec.TickSize : pxStep;
                     BuildChartTpSlRow(state, spec, true, S("co_tp_row"), S("chart_ord_tp"), I18n::ChartOrderTp(lang),
-                                      Endfield::PositiveText(), state->ChartTpField, &draft.TpPrice, curRefPx, tpSlStep, tickGuard, pxDec,
+                                      Obsidian::PositiveText(), state->ChartTpField, &draft.TpPrice, curRefPx, tpSlStep, tickGuard, pxDec,
                                       tpInvalid, isLive);
                     BuildChartTpSlRow(state, spec, false, S("co_sl_row"), S("chart_ord_sl"), I18n::ChartOrderSl(lang),
-                                      Endfield::NegativeText(), state->ChartSlField, &draft.SlPrice, curRefPx, tpSlStep, tickGuard, pxDec,
+                                      Obsidian::NegativeText(), state->ChartSlField, &draft.SlPrice, curRefPx, tpSlStep, tickGuard, pxDec,
                                       slInvalid, isLive);
                 }
 
                 // Live Read-Only notice, TP/SL error feedback, or R:R / Est Margin telemetry line
                 SChar rrLine[120];
-                Color rrColor = Endfield::AccentText();
+                Color rrColor = Obsidian::AccentText();
                 if (isLive)
                 {
                     SStr_Copy(rrLine,
                               Trade::Tr(lang, S("实盘只读模式 — 切换至「模拟盘」可下单"), S("LIVE READ-ONLY — SWITCH TO SIM TO TRADE")));
-                    rrColor = Endfield::CyanText();
+                    rrColor = Obsidian::CyanText();
                 }
                 else if (tpInvalid || slInvalid)
                 {
@@ -703,7 +703,7 @@ namespace Trade::Panels
                                                                                         S("BUY: TP must be > entry, SL < entry"))
                                                                             : Trade::Tr(lang, S("做空止盈需低于委托价，止损需高于委托价"),
                                                                                         S("SHORT: TP must be < entry, SL > entry")));
-                    rrColor = Endfield::NegativeText();
+                    rrColor = Obsidian::NegativeText();
                 }
                 else if (allowTpSl && draft.TpPrice > 0.0 && draft.SlPrice > 0.0 && curRefPx > 0.0)
                 {
@@ -724,7 +724,7 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .Width(UI::SizeFill())
                              .FontSize(9)
-                             .FontFamily(Endfield::FontForText(rrLine, true))
+                             .FontFamily(Obsidian::FontForText(rrLine, true))
                              .FontColor(rrColor)
                              .TextWrap(UI::TextWrap::Wrap));
 
@@ -740,22 +740,22 @@ namespace Trade::Panels
                                                                  .FlexGrow(1)
                                                                  .Height(UI::SizePixels(27))
                                                                  .Border(UI::Border(isLive ? 1 : 0))
-                                                                 .BorderColor(Endfield::SubtleRingColor())
-                                                                 .BackgroundColor(Endfield::WellBg())
+                                                                 .BorderColor(Obsidian::SubtleRingColor())
+                                                                 .BackgroundColor(Obsidian::WellBg())
                                                                  .JustifyContent(UI::JustifyContent::Center)
                                                                  .AlignItems(UI::AlignItems::Center)
                                                                  .KeyboardFocusable(false)
                                                                  .Disabled(isLive)
                                                                  .SuppressInteractionOverlays()
-                                                                 .RenderBackground(isLive ? nullptr : Endfield::RenderNotchedPrimaryCtaBg));
+                                                                 .RenderBackground(isLive ? nullptr : Obsidian::RenderNotchedPrimaryCtaBg));
                     {
                         const SChar* subTxt = isLive ? Trade::Tr(lang, S("实盘只读"), S("READ-ONLY")) : I18n::ChartOrderSubmit(lang);
                         UI::Text(S("lbl"), FrameText(subTxt),
                                  UI::TextOptions{}
                                      .FontSize(11)
                                      .Bold()
-                                     .FontFamily(Endfield::FontForText(subTxt, false))
-                                     .FontColor(isLive ? Endfield::SteelText() : Endfield::Tokens::NearBlack));
+                                     .FontFamily(Obsidian::FontForText(subTxt, false))
+                                     .FontColor(isLive ? Obsidian::SteelText() : Obsidian::Tokens::NearBlack));
                     }
                     const UI::ElementResult subRes = UI::Button::End();
                     if (subRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();

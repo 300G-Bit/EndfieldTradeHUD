@@ -329,7 +329,7 @@ namespace
         CHECK_TRUE(sysTmp != nullptr && sysTmp[0] != 0);
 
         SChar dirName[96];
-        SStr_Format(dirName, S("endfield-engine-test-%llu"), (unsigned long long)SCurrentProcessId());
+        SStr_Format(dirName, S("obsidian-engine-test-%llu"), (unsigned long long)SCurrentProcessId());
         SChar tempDir[FileSystem::MaxPathLength] = {};
         CHECK_TRUE(FileSystem::JoinPath(sysTmp, dirName, tempDir, FileSystem::MaxPathLength));
         if (FileSystem::Exists(tempDir)) Harness::Platform::RemoveTree(tempDir);
@@ -423,6 +423,81 @@ namespace
         SArena_EndScratch(scratch);
     }
 
+    void TestLegacyAppDataAutoMigration()
+    {
+        SArenaTemp scratch = SArena_BeginScratch();
+        const SChar* sysTmp = FileSystem::GetDirectory(scratch.Arena, FileSystem::Directory::Temporary);
+        CHECK_TRUE(sysTmp != nullptr && sysTmp[0] != 0);
+
+        SChar rootName[96] = {};
+        SStr_Format(rootName, S("obsidian-migrate-test-%llu"), (unsigned long long)SCurrentProcessId());
+        SChar parentDir[FileSystem::MaxPathLength] = {};
+        SChar legacyDir[FileSystem::MaxPathLength] = {};
+        SChar obsidianDir[FileSystem::MaxPathLength] = {};
+        CHECK_TRUE(FileSystem::JoinPath(sysTmp, rootName, parentDir, FileSystem::MaxPathLength));
+        if (FileSystem::Exists(parentDir)) Harness::Platform::RemoveTree(parentDir);
+        CHECK_TRUE(FileSystem::MakeDirectory(parentDir));
+        CHECK_TRUE(FileSystem::JoinPath(parentDir, S("EndfieldTradeHUD"), legacyDir, FileSystem::MaxPathLength));
+        CHECK_TRUE(FileSystem::JoinPath(parentDir, S("ObsidianDraft"), obsidianDir, FileSystem::MaxPathLength));
+        CHECK_TRUE(FileSystem::MakeDirectory(legacyDir));
+
+        // 1. Populate legacy EndfieldTradeHUD directory with endfield_paper_state.json + okx_api_cred.bin
+        const u64 t0 = 1735007000ull;
+        Trade::EngineState* legacyEng = MakeFreshEngine(scratch.Arena, nullptr, false);
+        SStr_Copy(legacyEng->AppDataDir, legacyDir);
+        CHECK_TRUE(FileSystem::JoinPath(legacyDir, S("endfield_paper_state.json"), legacyEng->PersistFilePath, FileSystem::MaxPathLength));
+        Trade::ResetSimLedger(legacyEng, 250000.0, t0);
+        PinInstrumentFlatPrice(legacyEng, 0, 100000.0);
+        CHECK_TRUE(Trade::ExecuteOrderNow(legacyEng, 0, Trade::OrderSide::Buy, Trade::OrderType::Market, 100000.0, 0.25, 5.0, 0.0, 0.0,
+                                          false, Trade::OrderSource::Manual, t0 + 1, false));
+        legacyEng->Prefs.ShowMa = true;
+        Trade::SaveEngineState(legacyEng);
+        CHECK_TRUE(FileSystem::Exists(legacyEng->PersistFilePath));
+
+        SChar legacyCredPath[FileSystem::MaxPathLength] = {};
+        CHECK_TRUE(FileSystem::JoinPath(legacyDir, S("okx_api_cred.bin"), legacyCredPath, FileSystem::MaxPathLength));
+        constexpr char kLegacyCred[] = "DPAPI_LEGACY_CRED_BLOB_V1";
+        CHECK_TRUE(FileSystem::WriteEntireFileAtomic(legacyCredPath, kLegacyCred, sizeof(kLegacyCred) - 1));
+
+        // 2. Boot fresh ObsidianDraft engine (non-automated) -> verifies one-time automatic migration
+        Trade::EngineState* migratedEng = MakeFreshEngine(scratch.Arena, obsidianDir, false);
+        CHECK_TRUE(FileSystem::Exists(migratedEng->PersistFilePath));
+        CHECK_NEAR(migratedEng->Prefs.SimInitialUsdt, 250000.0, 1e-4);
+        CHECK_NEAR(migratedEng->SimLedger.InitialEquityUsdt, 250000.0, 1e-4);
+        CHECK_TRUE(migratedEng->SimLedger.PositionCount == 1);
+        CHECK_NEAR(migratedEng->SimLedger.Positions[0].Quantity, 0.25, 1e-8);
+        CHECK_TRUE(migratedEng->Prefs.ShowMa);
+
+        SChar migratedCredPath[FileSystem::MaxPathLength] = {};
+        CHECK_TRUE(FileSystem::JoinPath(obsidianDir, S("okx_api_cred.bin"), migratedCredPath, FileSystem::MaxPathLength));
+        CHECK_TRUE(FileSystem::Exists(migratedCredPath));
+        u8* credBytes = nullptr;
+        u64 credSize = 0;
+        CHECK_TRUE(FileSystem::ReadEntireFile(migratedCredPath, scratch.Arena, &credBytes, &credSize, 4096));
+        CHECK_TRUE(credSize == sizeof(kLegacyCred) - 1 && memcmp(credBytes, kLegacyCred, sizeof(kLegacyCred) - 1) == 0);
+        // Legacy files must remain untouched (non-destructive migration)
+        CHECK_TRUE(FileSystem::Exists(legacyEng->PersistFilePath));
+        CHECK_TRUE(FileSystem::Exists(legacyCredPath));
+
+        // 3. Overwrite guard: once obsidian_paper_state.json / okx_api_cred.bin exist, migration must NEVER clobber them
+        Trade::ResetSimLedger(migratedEng, 77777.0, t0 + 10);
+        Trade::SaveEngineState(migratedEng);
+        constexpr char kNewCred[] = "DPAPI_OBSIDIAN_CRED_BLOB_V2";
+        CHECK_TRUE(FileSystem::WriteEntireFileAtomic(migratedCredPath, kNewCred, sizeof(kNewCred) - 1));
+
+        Trade::MigrateLegacyAppData(obsidianDir);
+        Trade::EngineState* secondBootEng = MakeFreshEngine(scratch.Arena, obsidianDir, false);
+        CHECK_NEAR(secondBootEng->SimLedger.InitialEquityUsdt, 77777.0, 1e-4);
+        CHECK_TRUE(secondBootEng->SimLedger.PositionCount == 0);
+        u8* credBytes2 = nullptr;
+        u64 credSize2 = 0;
+        CHECK_TRUE(FileSystem::ReadEntireFile(migratedCredPath, scratch.Arena, &credBytes2, &credSize2, 4096));
+        CHECK_TRUE(credSize2 == sizeof(kNewCred) - 1 && memcmp(credBytes2, kNewCred, sizeof(kNewCred) - 1) == 0);
+
+        Harness::Platform::RemoveTree(parentDir);
+        SArena_EndScratch(scratch);
+    }
+
     struct TestEntry
     {
         const char* Name;
@@ -437,13 +512,14 @@ namespace
         {"SwapFlip_AssignsNewPositionIdAndClearsTpSl", TestSwapFlipAssignsNewPositionIdAndClearsTpSl},
         {"OfflineFunding_ClockAdvanceAndMarginShortfall", TestOfflineFundingClockAdvanceAndMarginShortfall},
         {"JsonSaveLoadRoundTrip_MarginUsedReduceOnlyPrefs", TestJsonSaveLoadRoundTrip},
+        {"LegacyAppData_AutoMigrationAndNoOverwrite", TestLegacyAppDataAutoMigration},
         {"LiveModeMutationGuards", TestLiveModeMutationGuards},
     };
 } // namespace
 
 int main()
 {
-    g_testArena = SArena_Create({.Name = "EndfieldEngineTests"});
+    g_testArena = SArena_Create({.Name = "ObsidianEngineTests"});
     constexpr u32 total = (u32)(sizeof(c_tests) / sizeof(c_tests[0]));
     u32 failedCases = 0;
 

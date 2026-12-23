@@ -1,6 +1,6 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 
 namespace Trade::Panels
 {
@@ -11,12 +11,12 @@ namespace Trade::Panels
 
         void RenderConfirmTriStripFg(UI::Element* el)
         {
-            Endfield::DrawTriStrip(el->Geometry.BorderRect);
+            Obsidian::DrawTriStrip(el->Geometry.BorderRect);
         }
     } // namespace
 
     // =========================================================================
-    // 6. Overlays: Endfield ConfirmBand + Toasts
+    // 6. Overlays: Obsidian ConfirmBand + Toasts
     // =========================================================================
     void FlushEngineToast(AppState* state)
     {
@@ -96,7 +96,7 @@ namespace Trade::Panels
                                                    .Hoverable()
                                                    .Clickable()
                                                    .SuppressInteractionOverlays()
-                                                   .BackgroundColor(Endfield::ModalScrim()));
+                                                   .BackgroundColor(Obsidian::ModalScrim()));
         {
             UI::Element& bandEl = UI::BeginContainer(S("confirm_band"), UI::ElementOptions{}
                                                                             .Width(UI::SizeFill())
@@ -109,7 +109,7 @@ namespace Trade::Panels
                                                                             .Clickable()
                                                                             .FocusScope(true)
                                                                             .SuppressInteractionOverlays()
-                                                                            .RenderBackground(Endfield::RenderConfirmBandBg));
+                                                                            .RenderBackground(Obsidian::RenderConfirmBandBg));
             state->ConfirmFocusScopeId = bandEl.ID;
             state->ConfirmFocusPushed = true;
             UI::PushFocusScope(bandEl.ID, {.HoldsCancel = true});
@@ -132,8 +132,8 @@ namespace Trade::Panels
                                  UI::TextOptions{}
                                      .FontSize(15)
                                      .Bold()
-                                     .FontFamily(Endfield::FontForText(title, false))
-                                     .FontColor(Endfield::Tokens::Yellow));
+                                     .FontFamily(Obsidian::FontForText(title, false))
+                                     .FontColor(Obsidian::Tokens::Yellow));
 
                         const i32 cInstIdx = Trade::FindInstrumentIndex(&state->Engine, c.InstId);
                         const f64 cTick = (cInstIdx >= 0) ? state->Engine.Instruments[(u32)cInstIdx].TickSize : 0.0;
@@ -149,7 +149,7 @@ namespace Trade::Panels
                                  UI::TextOptions{}
                                      .Width(UI::SizeFill())
                                      .FontSize(12)
-                                     .FontFamily(Endfield::FontForText(desc, true))
+                                     .FontFamily(Obsidian::FontForText(desc, true))
                                      .FontColor(Color(0xF0F2F0))
                                      .TextWrap(UI::TextWrap::Wrap));
                     }
@@ -174,15 +174,15 @@ namespace Trade::Panels
                                                                    .JustifyContent(UI::JustifyContent::Center)
                                                                    .AlignItems(UI::AlignItems::Center)
                                                                    .SuppressInteractionOverlays()
-                                                                   .RenderBackground(Endfield::RenderNotchedPrimaryCtaBg));
+                                                                   .RenderBackground(Obsidian::RenderNotchedPrimaryCtaBg));
                     {
                         const SChar* accTxt = I18n::ConfirmAcceptBtn(lang);
                         UI::Text(S("lbl"), FrameText(accTxt),
                                  UI::TextOptions{}
                                      .FontSize(12)
                                      .Bold()
-                                     .FontFamily(Endfield::FontForText(accTxt, false))
-                                     .FontColor(Endfield::Tokens::NearBlack)
+                                     .FontFamily(Obsidian::FontForText(accTxt, false))
+                                     .FontColor(Obsidian::Tokens::NearBlack)
                                      .TextWrap(UI::TextWrap::NoWrap));
                     }
                     if (UI::Button::End().Activated())

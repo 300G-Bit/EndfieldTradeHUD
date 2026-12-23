@@ -209,7 +209,7 @@ namespace Trade::Charts
     void OpenChartOrderFromSpaceKey(EngineState* eng, ViewState* vs);
     void DismissChartOrder(ViewState* vs);
 
-    // Renders the Endfield GPU 6-mode K-line + multi-overlays + 10 stackable/detachable sub-charts + interactive order lines
+    // Renders the Obsidian GPU 6-mode K-line + multi-overlays + 10 stackable/detachable sub-charts + interactive order lines
     void BuildCandlestickCanvas(const SChar* id, EngineState* eng, ViewState* vs);
 
     // Renders full-bleed high-density CAD indicator oscilloscope canvas inside detached native OS satellite windows
@@ -217,7 +217,7 @@ namespace Trade::Charts
                                       u32 barIntervalIdx, u32 candleResetRev, ViewState* vs, u32* outLocalHoverIdx = nullptr,
                                       bool* outLocalHoverActive = nullptr);
 
-    // Renders EndfieldHUD ActivityGraph-style monotonic cubic dual-trace equity telemetry sparkline
+    // Renders ObsidianDraft ActivityGraph-style monotonic cubic dual-trace equity telemetry sparkline
     void BuildEquitySparkline(const SChar* id, const PaperLedger& ledger);
 
     // Renders Style-A Bid/Ask depth ladder + 24-cell PWM OBI barcode + recessed #0D0F0E trade tape. Returns > 0 price when clicked.

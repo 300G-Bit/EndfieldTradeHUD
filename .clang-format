@@ -1,4 +1,4 @@
-# EndfieldTradeHUD C++20 formatting — aligned with LoopUI conventions
+# ObsidianDraft C++20 formatting — aligned with LoopUI conventions
 Language: Cpp
 BasedOnStyle: LLVM
 Standard: c++20

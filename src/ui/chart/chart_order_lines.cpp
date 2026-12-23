@@ -172,7 +172,7 @@ namespace Trade::Charts::Internal
                                       InlineBtnAction slChipAction = InlineBtnAction::None)
         {
             // Left margin diamond fiducial anchor on the price rule
-            Endfield::DrawDiamondFiducial((f32)(plot.Left + 8), (f32)lineY + 0.5f, 3.5f, Endfield::Tokens::ObsidianBezel, borderAccent);
+            Obsidian::DrawDiamondFiducial((f32)(plot.Left + 8), (f32)lineY + 0.5f, 3.5f, Obsidian::Tokens::ObsidianBezel, borderAccent);
 
             const SString sLbl = FrameText(label);
             const Renderer::FontSpec lblFontSpec = TabularFont(fontFamily, 9, Renderer::FontStyle_Bold);
@@ -193,8 +193,8 @@ namespace Trade::Charts::Internal
             else if (boxR.Top > lineY + 3)
                 Renderer::FillRect({boxR.Left + 1, lineY + 1, boxR.Left + 2, boxR.Top}, borderAccent);
 
-            const Color bgCol = isDraggingThis ? Color(0x222725) : Endfield::Tokens::ObsidianBezel;
-            Endfield::DrawClosedChamferTag(boxR, 5.0f, 0, bgCol, borderAccent);
+            const Color bgCol = isDraggingThis ? Color(0x222725) : Obsidian::Tokens::ObsidianBezel;
+            Obsidian::DrawClosedChamferTag(boxR, 5.0f, 0, bgCol, borderAccent);
             Renderer::FillRect({boxR.Left, boxR.Top, boxR.Left + 3, boxR.Bottom}, tagAccent);
 
             i32 curX = boxR.Left + 3;
@@ -206,9 +206,9 @@ namespace Trade::Charts::Internal
             if (tpChipAction != InlineBtnAction::None && curX + 26 <= boxR.Right)
             {
                 const Rect32 tpR = {curX, boxR.Top + 1, curX + 27, boxR.Bottom - 1};
-                Renderer::FillRect({tpR.Left, boxR.Top + 2, tpR.Left + 1, boxR.Bottom - 2}, Endfield::Tokens::DarkRing);
-                Renderer::DrawString(FrameText(S("+TP")), tpR, Endfield::Tokens::Green,
-                                     TabularFont(Endfield::MonoFontFamily(), 8, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                Renderer::FillRect({tpR.Left, boxR.Top + 2, tpR.Left + 1, boxR.Bottom - 2}, Obsidian::Tokens::DarkRing);
+                Renderer::DrawString(FrameText(S("+TP")), tpR, Obsidian::Tokens::Green,
+                                     TabularFont(Obsidian::MonoFontFamily(), 8, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                      Renderer::TextOverflow::Hidden);
                 RegisterInlineHit(tpChipAction, actionTargetId, tpR);
                 curX += 28;
@@ -217,9 +217,9 @@ namespace Trade::Charts::Internal
             if (slChipAction != InlineBtnAction::None && curX + 26 <= boxR.Right)
             {
                 const Rect32 slR = {curX, boxR.Top + 1, curX + 27, boxR.Bottom - 1};
-                Renderer::FillRect({slR.Left, boxR.Top + 2, slR.Left + 1, boxR.Bottom - 2}, Endfield::Tokens::DarkRing);
-                Renderer::DrawString(FrameText(S("+SL")), slR, Endfield::Tokens::RedTextDark,
-                                     TabularFont(Endfield::MonoFontFamily(), 8, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                Renderer::FillRect({slR.Left, boxR.Top + 2, slR.Left + 1, boxR.Bottom - 2}, Obsidian::Tokens::DarkRing);
+                Renderer::DrawString(FrameText(S("+SL")), slR, Obsidian::Tokens::RedTextDark,
+                                     TabularFont(Obsidian::MonoFontFamily(), 8, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                      Renderer::TextOverflow::Hidden);
                 RegisterInlineHit(slChipAction, actionTargetId, slR);
                 curX += 28;
@@ -228,9 +228,9 @@ namespace Trade::Charts::Internal
             if (closeAction != InlineBtnAction::None && curX + 14 <= boxR.Right)
             {
                 const Rect32 xR = {curX, boxR.Top + 1, boxR.Right - 1, boxR.Bottom - 1};
-                Renderer::FillRect({xR.Left, boxR.Top + 2, xR.Left + 1, boxR.Bottom - 2}, Endfield::Tokens::DarkRing);
-                Renderer::DrawString(FrameText(S("×")), xR, Endfield::Tokens::MicroTagText,
-                                     TabularFont(Endfield::UiFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                Renderer::FillRect({xR.Left, boxR.Top + 2, xR.Left + 1, boxR.Bottom - 2}, Obsidian::Tokens::DarkRing);
+                Renderer::DrawString(FrameText(S("×")), xR, Obsidian::Tokens::MicroTagText,
+                                     TabularFont(Obsidian::UiFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                      Renderer::TextOverflow::Hidden);
                 RegisterInlineHit(closeAction, actionTargetId, xR);
             }
@@ -250,7 +250,7 @@ namespace Trade::Charts::Internal
         const InstrumentSpec& spec = *f.Spec;
         const ViewState* vs = f.Vs;
         const PaperLedger& ledger = ActiveLedger(f.Eng);
-        const Font::Family refFont = vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+        const Font::Family refFont = vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
 
         TagCollisionTracker tracker = {};
         if (f.TopLeftReservedH > 0)
@@ -263,9 +263,9 @@ namespace Trade::Charts::Internal
             tracker.Reserve(f.HoverCardRect);
         }
 
-        const Color yellowLine = f.Dark ? Endfield::Tokens::Yellow : Endfield::Tokens::AmberBorderLight;
-        const Color greenLine = f.Dark ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight;
-        const Color redLine = f.Dark ? Endfield::Tokens::Red : Endfield::Tokens::RedInkLight;
+        const Color yellowLine = f.Dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::AmberBorderLight;
+        const Color greenLine = f.Dark ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight;
+        const Color redLine = f.Dark ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight;
 
         // Active Simulated Positions (Entry + -45deg LIQ_ZONE Hatch + Draggable TP / SL) & Resting Open Limit Orders
         if (vs->ShowPositionLines && f.Eng->Mode == TradingMode::Sim)
@@ -286,7 +286,7 @@ namespace Trade::Charts::Internal
                     {
                         const Rect32 bandR = {f.PricePlot.Left, bandTop, f.PricePlot.Right, bandBot};
                         Renderer::FillRect(bandR, redLine.WithOpacity(0.08f));
-                        Endfield::DrawDiagonalHatch(bandR, redLine.WithOpacity(0.24f), 6.0f);
+                        Obsidian::DrawDiagonalHatch(bandR, redLine.WithOpacity(0.24f), 6.0f);
                     }
                     Renderer::FillRect({f.PricePlot.Left, yLiq, f.PricePlot.Right, yLiq + 1}, redLine);
 
@@ -294,12 +294,12 @@ namespace Trade::Charts::Internal
                     FormatPrice(liqPxS, 24, p.EstLiqPrice, spec.TickSize);
                     SStr_Format(liqLbl, S(" ⚠ LIQ_ZONE // -45° · %s "), liqPxS);
                     const SString sLiq = FrameText(liqLbl);
-                    const Renderer::FontSpec liqSpec = TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
+                    const Renderer::FontSpec liqSpec = TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
                     const i32 lw = MinI32(f.PlotW - 20, (i32)Renderer::MeasureString(sLiq, liqSpec).Width + 12);
                     const i32 lt = isShortPos ? MaxI32(f.PricePlot.Top + 2, yLiq - 18) : MinI32(f.PricePlot.Bottom - 17, yLiq + 3);
                     const Rect32 lRect = {MaxI32(f.PricePlot.Left + 8, f.PricePlot.Right - lw - 6), lt, f.PricePlot.Right - 6, lt + 15};
-                    Endfield::DrawClosedChamferTag(lRect, 4.5f, 0, Endfield::Tokens::ObsidianBezel, redLine);
-                    Renderer::DrawString(sLiq, lRect, Endfield::Tokens::RedTextDark, liqSpec, Renderer::TextAlign::Center,
+                    Obsidian::DrawClosedChamferTag(lRect, 4.5f, 0, Obsidian::Tokens::ObsidianBezel, redLine);
+                    Renderer::DrawString(sLiq, lRect, Obsidian::Tokens::RedTextDark, liqSpec, Renderer::TextAlign::Center,
                                          Renderer::TextOverflow::Hidden);
                 }
 
@@ -318,7 +318,7 @@ namespace Trade::Charts::Internal
                     SStr_Format(badge, S(" %s %s @ %s "), dirTag, qStr, pStr);
                     const InlineBtnAction posTpChip = (p.TpPrice <= 0.0) ? InlineBtnAction::SpawnPositionTp : InlineBtnAction::None;
                     const InlineBtnAction posSlChip = (p.SlPrice <= 0.0) ? InlineBtnAction::SpawnPositionSl : InlineBtnAction::None;
-                    DrawInteractiveLineTag(f.PricePlot, ly, Endfield::Tokens::Yellow, yellowLine, badge, refFont, false, tracker,
+                    DrawInteractiveLineTag(f.PricePlot, ly, Obsidian::Tokens::Yellow, yellowLine, badge, refFont, false, tracker,
                                            InlineBtnAction::None, p.Id, posTpChip, posSlChip);
                 }
 
@@ -340,7 +340,7 @@ namespace Trade::Charts::Internal
                             SStr_Format(badge, S(" ⇅ 止盈 TP %s (%sU) "), pStr, pnlStr);
                         else
                             SStr_Format(badge, S(" ⇅ TP %s (%sU) "), pStr, pnlStr);
-                        const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, ly, Endfield::Tokens::Green, greenLine, badge, refFont,
+                        const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, ly, Obsidian::Tokens::Green, greenLine, badge, refFont,
                                                                    draggingTp, tracker, InlineBtnAction::ClearPositionTp, p.Id);
                         RegisterDraggableLineHit(LineDragKind::PositionTp, p.Id, effTp, ly, tagR);
                     }
@@ -364,7 +364,7 @@ namespace Trade::Charts::Internal
                             SStr_Format(badge, S(" ⇅ 止损 SL %s (%sU) "), pStr, pnlStr);
                         else
                             SStr_Format(badge, S(" ⇅ SL %s (%sU) "), pStr, pnlStr);
-                        const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, ly, Endfield::Tokens::RedTextDark, redLine, badge, refFont,
+                        const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, ly, Obsidian::Tokens::RedTextDark, redLine, badge, refFont,
                                                                    draggingSl, tracker, InlineBtnAction::ClearPositionSl, p.Id);
                         RegisterDraggableLineHit(LineDragKind::PositionSl, p.Id, effSl, ly, tagR);
                     }
@@ -384,7 +384,7 @@ namespace Trade::Charts::Internal
 
                 const i32 ly = (i32)roundf(PriceToY(f, effPx));
                 const bool isBuyOrd = (o.Side == OrderSide::Buy);
-                const Color ordTagCol = isBuyOrd ? Endfield::Tokens::Green : Endfield::Tokens::RedTextDark;
+                const Color ordTagCol = isBuyOrd ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark;
                 const Color ordLineCol = isBuyOrd ? greenLine : redLine;
                 DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, ordLineCol.WithOpacity(f.Dark ? 0.90f : 0.95f), 3, 2);
 
@@ -437,7 +437,7 @@ namespace Trade::Charts::Internal
                         SStr_Format(tpLbl, S(" ⇅ TP %s | %s USDT "), tpPxS, pnlS);
                 }
                 const Rect32 tagR =
-                    DrawInteractiveLineTag(f.PricePlot, tpY, Endfield::Tokens::Green, greenLine, tpLbl, refFont,
+                    DrawInteractiveLineTag(f.PricePlot, tpY, Obsidian::Tokens::Green, greenLine, tpLbl, refFont,
                                            lineDrag.Kind == LineDragKind::DraftTp, tracker, InlineBtnAction::ClearDraftTp, 0);
                 RegisterDraggableLineHit(LineDragKind::DraftTp, 0, vs->Draft.TpPrice, tpY, tagR);
             }
@@ -456,7 +456,7 @@ namespace Trade::Charts::Internal
                 else
                     SStr_Format(slLbl, S(" ⇅ SL %s | %s USDT "), slPxS, pnlS);
                 const Rect32 tagR =
-                    DrawInteractiveLineTag(f.PricePlot, slY, Endfield::Tokens::RedTextDark, redLine, slLbl, refFont,
+                    DrawInteractiveLineTag(f.PricePlot, slY, Obsidian::Tokens::RedTextDark, redLine, slLbl, refFont,
                                            lineDrag.Kind == LineDragKind::DraftSl, tracker, InlineBtnAction::ClearDraftSl, 0);
                 RegisterDraggableLineHit(LineDragKind::DraftSl, 0, vs->Draft.SlPrice, slY, tagR);
             }
@@ -489,7 +489,7 @@ namespace Trade::Charts::Internal
                     (allowDraftTpSl && vs->Draft.TpPrice <= 0.0) ? InlineBtnAction::SpawnDraftTp : InlineBtnAction::None;
                 const InlineBtnAction draftSlChip =
                     (allowDraftTpSl && vs->Draft.SlPrice <= 0.0) ? InlineBtnAction::SpawnDraftSl : InlineBtnAction::None;
-                const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, dY, Endfield::Tokens::Yellow, yellowLine, dLbl, refFont,
+                const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, dY, Obsidian::Tokens::Yellow, yellowLine, dLbl, refFont,
                                                            lineDrag.Kind == LineDragKind::DraftEntry, tracker,
                                                            InlineBtnAction::DismissDraft, 0, draftTpChip, draftSlChip);
                 RegisterDraggableLineHit(LineDragKind::DraftEntry, 0, entryPx, dY, tagR);
@@ -509,7 +509,7 @@ namespace Trade::Charts::Internal
                 const f32 tipX = BarIndexToCenterX(f.BarOriginX, f.StartF, f.StepX, f.TotalBars - 1u, f.SubpixelHoriz);
                 if (tipX >= (f32)f.PricePlot.Left + 2.0f && tipX <= (f32)f.PricePlot.Right - 2.0f)
                 {
-                    Endfield::DrawDiamondFiducial(tipX, (f32)lastY + 0.5f, 3.6f, Endfield::Tokens::NearBlack, dirCol);
+                    Obsidian::DrawDiamondFiducial(tipX, (f32)lastY + 0.5f, 3.6f, Obsidian::Tokens::NearBlack, dirCol);
                 }
             }
         }
@@ -606,14 +606,14 @@ namespace Trade::Charts::Internal
             };
 
             const f64 draftAxisPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
-            enqueueDraftPill(LineDragKind::DraftEntry, draftAxisPx, Endfield::Tokens::ObsidianBezel, Endfield::Tokens::Yellow,
-                             Endfield::Tokens::Yellow, -1);
+            enqueueDraftPill(LineDragKind::DraftEntry, draftAxisPx, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Yellow,
+                             Obsidian::Tokens::Yellow, -1);
             if (allowDraftTpSl)
             {
-                enqueueDraftPill(LineDragKind::DraftTp, vs->Draft.TpPrice, Endfield::Tokens::Green, Endfield::Tokens::NearBlack,
-                                 Endfield::Tokens::NearBlack, isBuy ? -1 : 1);
-                enqueueDraftPill(LineDragKind::DraftSl, vs->Draft.SlPrice, Endfield::Tokens::Red, Color(0xFFFFFF),
-                                 Endfield::Tokens::NearBlack, isBuy ? 1 : -1);
+                enqueueDraftPill(LineDragKind::DraftTp, vs->Draft.TpPrice, Obsidian::Tokens::Green, Obsidian::Tokens::NearBlack,
+                                 Obsidian::Tokens::NearBlack, isBuy ? -1 : 1);
+                enqueueDraftPill(LineDragKind::DraftSl, vs->Draft.SlPrice, Obsidian::Tokens::Red, Color(0xFFFFFF),
+                                 Obsidian::Tokens::NearBlack, isBuy ? 1 : -1);
             }
         }
 
@@ -627,15 +627,15 @@ namespace Trade::Charts::Internal
                 if (!yieldedToHover)
                 {
                     const bool upDir = (vs->LastTickDir >= 0);
-                    const Color pillFill = upDir ? Endfield::Tokens::Green : Endfield::Tokens::Red;
-                    const Color pillInk = upDir ? Endfield::Tokens::NearBlack : Color(0xFFFFFF);
-                    Endfield::DrawClosedChamferTag(tagR, 5.0f, 1, pillFill, Endfield::Tokens::NearBlack);
+                    const Color pillFill = upDir ? Obsidian::Tokens::Green : Obsidian::Tokens::Red;
+                    const Color pillInk = upDir ? Obsidian::Tokens::NearBlack : Color(0xFFFFFF);
+                    Obsidian::DrawClosedChamferTag(tagR, 5.0f, 1, pillFill, Obsidian::Tokens::NearBlack);
 
                     SChar rawPx[28], lastTxt[36];
                     FormatPrice(rawPx, 28, spec.LastPrice, spec.TickSize);
                     SStr_Format(lastTxt, S("%s%s"), upDir ? S("▲") : S("▼"), rawPx);
                     const SString sLast = FrameText(lastTxt);
-                    const Renderer::FontSpec pSpec = TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
+                    const Renderer::FontSpec pSpec = TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
                     if ((i32)Renderer::MeasureString(sLast, pSpec).Width > (tagR.Right - tagR.Left) - 4)
                     {
                         Renderer::DrawString(FrameText(rawPx), tagR, pillInk, pSpec, Renderer::TextAlign::Center,
@@ -655,10 +655,10 @@ namespace Trade::Charts::Internal
             const PendingDraftPill& dp = draftPills[i];
             RegisterDraggableLineHit(dp.Kind, 0, dp.Price, dp.RawY, dp.Rect);
             if (f.HasHoverPriceBadge && vs->CrosshairAlpha > 0.6f && abs(f.HoverBadgeY - dp.PlacedY) < 18) continue;
-            Endfield::DrawClosedChamferTag(dp.Rect, 4.5f, 1, dp.Bg, dp.Ring);
+            Obsidian::DrawClosedChamferTag(dp.Rect, 4.5f, 1, dp.Bg, dp.Ring);
             SChar pTxt[32];
             FormatPrice(pTxt, 32, dp.Price, spec.TickSize);
-            Renderer::DrawString(FrameText(pTxt), dp.Rect, dp.Fg, TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold),
+            Renderer::DrawString(FrameText(pTxt), dp.Rect, dp.Fg, TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold),
                                  Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
         }
     }

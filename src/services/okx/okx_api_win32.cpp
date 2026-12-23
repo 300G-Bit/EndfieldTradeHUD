@@ -227,7 +227,7 @@ namespace Trade::Bridge::Detail
             DATA_BLOB inBlob = {.cbData = (DWORD)n, .pbData = (BYTE*)plain};
             DATA_BLOB outBlob = {};
             const BOOL ok =
-                ::CryptProtectData(&inBlob, L"EndfieldTradeHUD_OKX_RO", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob);
+                ::CryptProtectData(&inBlob, L"ObsidianDraft_OKX_RO", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob);
             ZeroSensitiveMemory(plain, sizeof(plain));
             if (!ok || !outBlob.pbData || outBlob.cbData == 0) return false;
 
@@ -451,8 +451,8 @@ namespace Trade::Bridge::Detail
             snap->HasSavedApiCreds = true;
             BuildMaskedKeyHint(creds.ApiKey, snap->ApiKeyHint, 28);
 
-            HINTERNET hSession = ::WinHttpOpen(L"EndfieldTradeHUD/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
-                                               WINHTTP_NO_PROXY_BYPASS, 0);
+            HINTERNET hSession =
+                ::WinHttpOpen(L"ObsidianDraft/3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (!hSession)
             {
                 ZeroSensitiveMemory(&creds, sizeof(creds));

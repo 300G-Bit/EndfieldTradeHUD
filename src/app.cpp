@@ -4,7 +4,7 @@
 #include "services/indicator_satellite.h"
 #include "services/okx/okx_bridge.h"
 #include "services/window_placement.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include "ui/chart/chart_canvas.h"
 #include "ui/panels/ui_state.h"
 #include <cstring>
@@ -20,7 +20,7 @@ namespace App
 
     void Configure(Host::Config& config)
     {
-        config.AppName = S("EndfieldTradeHUD");
+        config.AppName = S("ObsidianDraft");
 #if !defined(NDEBUG)
         config.Automation = Host::AutomationMode::Launch;
 #endif
@@ -30,11 +30,11 @@ namespace App
     void Initialize(SArena* permanentArena, SArena* frameArena, const SChar* appDataDirectory)
     {
         (void)frameArena;
-        UI::Theme::Set(UI::Theme::Dark, Endfield::DarkThemeDefinition(), false);
-        UI::Theme::Set(UI::Theme::Light, Endfield::LightThemeDefinition(), false);
+        UI::Theme::Set(UI::Theme::Dark, Obsidian::DarkThemeDefinition(), false);
+        UI::Theme::Set(UI::Theme::Light, Obsidian::LightThemeDefinition(), false);
         SChar exeDir[FileSystem::MaxPathLength] = {};
         Trade::Bridge::GetExecutableDirectory(exeDir, FileSystem::MaxPathLength);
-        Endfield::RegisterFonts(permanentArena, exeDir);
+        Obsidian::RegisterFonts(permanentArena, exeDir);
 
         if (Trade::Satellite::IsDeckSatelliteProcess())
         {
@@ -67,7 +67,7 @@ namespace App
         memset(g, 0, sizeof(*g));
         Trade::InitializeEngine(&g->Engine, appDataDirectory, UI::IsAutomated());
         Trade::WindowPlacement::ApplySaved(g->Engine.Prefs.Window);
-        Endfield::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
+        Obsidian::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
 
         Trade::Charts::InitViewState(&g->ChartView);
         g->ChartView.UseChinese = Trade::IsZh(g->Engine.Language);
@@ -90,7 +90,7 @@ namespace App
             g->ChartView.ModeBlendT = 1.0f;
         }
         Trade::Panels::SyncChartSubIndicatorsFromPrefs(g);
-        Endfield::SetLanguageTypography(g->ChartView.UseChinese);
+        Obsidian::SetLanguageTypography(g->ChartView.UseChinese);
 
         g->SimCapitalDraft = g->Engine.Prefs.SimInitialUsdt;
         g->TicketSide = Trade::OrderSide::Buy;
@@ -149,7 +149,7 @@ namespace App
         if (Trade::Satellite::IsSatelliteProcess())
         {
             if (!g_sat) return;
-            Endfield::SetLightChartPaperWell(g_sat->Snapshot.LightPaperWell);
+            Obsidian::SetLightChartPaperWell(g_sat->Snapshot.LightPaperWell);
             Trade::Panels::BuildSatelliteIndicatorWindow(g_sat);
             return;
         }
@@ -157,8 +157,8 @@ namespace App
         if (!g) return;
         const bool isZh = Trade::IsZh(g->Engine.Language);
         g->ChartView.UseChinese = isZh;
-        Endfield::SetLanguageTypography(isZh);
-        Endfield::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
+        Obsidian::SetLanguageTypography(isZh);
+        Obsidian::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
 
         Trade::Panels::BuildTopAppBar(g);
 

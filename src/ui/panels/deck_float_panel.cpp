@@ -2,7 +2,7 @@
 #include "core/i18n.h"
 #include "services/okx/okx_bridge.h"
 #include "services/window_placement.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include "ui/chart/chart_canvas.h"
 
 namespace Trade::Panels
@@ -33,7 +33,7 @@ namespace Trade::Panels
             const f32 rawHot = el->State.SampleHotT();
             const f32 hot = rawHot < 0.0f ? 0.0f : (rawHot > 1.0f ? 1.0f : rawHot);
             const Color fill = Color::Lerp(Color(0x111413), Color(0x282E2B), hot);
-            const Color border = Color::Lerp(Color(0x363D39), Endfield::Tokens::Yellow, hot * 0.85f);
+            const Color border = Color::Lerp(Color(0x363D39), Obsidian::Tokens::Yellow, hot * 0.85f);
             Renderer::FillRect(r, fill);
             Renderer::DrawRect(r, border, 1);
         }
@@ -42,33 +42,33 @@ namespace Trade::Panels
         {
             const Rect32 r = el->Geometry.BorderRect;
             Renderer::FillRect(r, Color(24, 26, 25, 246));
-            Renderer::DrawRect(r, Endfield::Tokens::Yellow, 1);
+            Renderer::DrawRect(r, Obsidian::Tokens::Yellow, 1);
             if (r.Bottom - r.Top > 4)
             {
-                Renderer::FillRect({r.Left + 1, r.Top + 1, r.Left + 4, r.Bottom - 1}, Endfield::Tokens::Yellow);
+                Renderer::FillRect({r.Left + 1, r.Top + 1, r.Left + 4, r.Bottom - 1}, Obsidian::Tokens::Yellow);
             }
         }
 
         void RenderDeckSatCalMark(UI::Element* el)
         {
-            Endfield::DrawCalibration4Band(el->Geometry.BorderRect);
+            Obsidian::DrawCalibration4Band(el->Geometry.BorderRect);
         }
 
         void RenderDeckSatAppBarBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            Renderer::FillRect(r, Endfield::Tokens::ObsidianBezel);
-            Renderer::FillRect({r.Left, r.Top, r.Right, r.Top + 2}, Endfield::Tokens::Yellow);
-            Renderer::FillRect({r.Left, r.Bottom - 1, r.Right, r.Bottom}, Endfield::Tokens::NearBlack);
+            Renderer::FillRect(r, Obsidian::Tokens::ObsidianBezel);
+            Renderer::FillRect({r.Left, r.Top, r.Right, r.Top + 2}, Obsidian::Tokens::Yellow);
+            Renderer::FillRect({r.Left, r.Bottom - 1, r.Right, r.Bottom}, Obsidian::Tokens::NearBlack);
         }
 
         void RenderDeckSatDockBtnBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
             const bool hot = el->State.SampleHotT() > 0.1f;
-            const Color top = hot ? Color(0xFFFF8C) : Endfield::Tokens::YellowHigh;
-            const Color bot = hot ? Endfield::Tokens::Yellow : Endfield::Tokens::YellowLow;
-            Endfield::DrawChamferPlate(r, top, bot, Endfield::Tokens::NearBlack, 4.0f, true);
+            const Color top = hot ? Color(0xFFFF8C) : Obsidian::Tokens::YellowHigh;
+            const Color bot = hot ? Obsidian::Tokens::Yellow : Obsidian::Tokens::YellowLow;
+            Obsidian::DrawChamferPlate(r, top, bot, Obsidian::Tokens::NearBlack, 4.0f, true);
         }
     } // namespace
 
@@ -212,9 +212,9 @@ namespace Trade::Panels
                                                           .Clickable()
                                                           .SetCursor(draggingThis ? UI::Cursor::SizeAll : UI::Cursor::Hand)
                                                           .SuppressInteractionOverlays()
-                                                          .BackgroundColor(Endfield::Tokens::ObsidianBezel)
+                                                          .BackgroundColor(Obsidian::Tokens::ObsidianBezel)
                                                           .Border(UI::Border(0, 0, 1, 0))
-                                                          .BorderColor(Endfield::Tokens::NearBlack));
+                                                          .BorderColor(Obsidian::Tokens::NearBlack));
         {
             UI::BeginContainer(
                 S("lhs"), UI::ElementOptions{}.FlexShrink(1).MinWidth(UI::SizePixels(0)).Row().AlignItems(UI::AlignItems::Center).Gap(7));
@@ -223,14 +223,14 @@ namespace Trade::Panels
                                               .FlexShrink(0)
                                               .Width(UI::SizePixels(3))
                                               .Height(UI::SizePixels(8))
-                                              .BackgroundColor(Endfield::Tokens::Yellow));
+                                              .BackgroundColor(Obsidian::Tokens::Yellow));
                 UI::Text(S("code"), FrameText(codeTitle ? codeTitle : S("")),
                          UI::TextOptions{}
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(10)
                              .Bold()
-                             .FontFamily(Endfield::FontForText(codeTitle, true))
+                             .FontFamily(Obsidian::FontForText(codeTitle, true))
                              .FontColor(Color(0xF0F2F0))
                              .TabularNums(true)
                              .TextWrap(UI::TextWrap::NoWrap)
@@ -252,7 +252,7 @@ namespace Trade::Panels
                                                      .Padding(UI::Padding(0, 6))
                                                      .Row()
                                                      .AlignItems(UI::AlignItems::Center)
-                                                     .BackgroundColor(Endfield::Tokens::ChartWellDark)
+                                                     .BackgroundColor(Obsidian::Tokens::ChartWellDark)
                                                      .Border(UI::Border(0, 0, 0, 1))
                                                      .BorderColor(Color(0x2C312F)));
                     {
@@ -260,8 +260,8 @@ namespace Trade::Panels
                                  UI::TextOptions{}
                                      .FontSize(9)
                                      .Bold()
-                                     .FontFamily(Endfield::FontForText(counterTag, true))
-                                     .FontColor(Endfield::Tokens::Yellow)
+                                     .FontFamily(Obsidian::FontForText(counterTag, true))
+                                     .FontColor(Obsidian::Tokens::Yellow)
                                      .TabularNums(true)
                                      .TextWrap(UI::TextWrap::NoWrap));
                     }
@@ -287,8 +287,8 @@ namespace Trade::Panels
                                  UI::TextOptions{}
                                      .FontSize(9)
                                      .Bold()
-                                     .FontFamily(Endfield::DisplayFontFamily())
-                                     .FontColor(Endfield::Tokens::Yellow)
+                                     .FontFamily(Obsidian::DisplayFontFamily())
+                                     .FontColor(Obsidian::Tokens::Yellow)
                                      .TextWrap(UI::TextWrap::NoWrap));
                     }
                     if (UI::Button::End().Activated())
@@ -351,8 +351,8 @@ namespace Trade::Panels
                      UI::TextOptions{}
                          .FontSize(10)
                          .Bold()
-                         .FontFamily(Endfield::FontForText(badgeTxt, true))
-                         .FontColor(Endfield::Tokens::Yellow)
+                         .FontFamily(Obsidian::FontForText(badgeTxt, true))
+                         .FontColor(Obsidian::Tokens::Yellow)
                          .TextWrap(UI::TextWrap::NoWrap));
         }
         UI::EndContainer();
@@ -493,10 +493,10 @@ namespace Trade::Panels
             state->SatAppliedThemeDark = wantDark;
             state->SatThemeInitialized = true;
         }
-        Endfield::SetLightChartPaperWell(lightPaperWell);
+        Obsidian::SetLightChartPaperWell(lightPaperWell);
         const bool isZh = Trade::IsZh(state->Engine.Language);
         state->ChartView.UseChinese = isZh;
-        Endfield::SetLanguageTypography(isZh);
+        Obsidian::SetLanguageTypography(isZh);
 
         if (state->Engine.CatalogCount != prevCatCount || state->Engine.InstrumentCount != prevInstCount ||
             state->SatObservedSelectedInst != state->Engine.SelectedInstrument)
@@ -566,7 +566,7 @@ namespace Trade::Panels
                              .FontSize(11)
                              .Bold()
                              .TabularNums(true)
-                             .FontFamily(Endfield::MonoFontFamily())
+                             .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(Color(0xF0F2F0))
                              .TextWrap(UI::TextWrap::NoWrap)
                              .TextOverflow(Renderer::TextOverflow::Ellipsis));
@@ -581,8 +581,8 @@ namespace Trade::Panels
                                  .FontSize(11)
                                  .Bold()
                                  .TabularNums(true)
-                                 .FontFamily(Endfield::MonoFontFamily())
-                                 .FontColor(spec.Change24hPct >= 0.0 ? Endfield::Tokens::Green : Endfield::Tokens::RedTextDark)
+                                 .FontFamily(Obsidian::MonoFontFamily())
+                                 .FontColor(spec.Change24hPct >= 0.0 ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark)
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
             }
@@ -615,8 +615,8 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .FontSize(10)
                                  .Bold()
-                                 .FontFamily(Endfield::FontForText(dockLbl, false))
-                                 .FontColor(Endfield::Tokens::NearBlack)
+                                 .FontFamily(Obsidian::FontForText(dockLbl, false))
+                                 .FontColor(Obsidian::Tokens::NearBlack)
                                  .TextWrap(UI::TextWrap::NoWrap));
                 }
                 if (UI::Button::End().Activated())
@@ -637,7 +637,7 @@ namespace Trade::Panels
                                               .Column()
                                               .Gap(0)
                                               .Padding(UI::Padding((u16)UI::AppBar::Height(), 0, 0, 0))
-                                              .BackgroundColor(Endfield::PanelBg())
+                                              .BackgroundColor(Obsidian::PanelBg())
                                               .Overflow(UI::Overflow::Hidden));
         {
             if (mod == Trade::DeckModuleId::Watchlist)

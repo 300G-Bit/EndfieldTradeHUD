@@ -389,7 +389,7 @@ namespace Trade::Satellite
         SAtomicStore(&g_master->MagneticSnapAtomic, (eng && !eng->Prefs.MagneticWindowSnap) ? 0u : 1u);
 
         const u32 pid = (u32)::GetCurrentProcessId();
-        SStr_Format(g_master->Prefix, 96, S("EndfieldHUD_Sat_%u_%08X"), pid, (u32)(::GetTickCount64() & 0xFFFFFFFFull));
+        SStr_Format(g_master->Prefix, 96, S("ObsidianDraft_Sat_%u_%08X"), pid, (u32)(::GetTickCount64() & 0xFFFFFFFFull));
 
         SChar shmName[128] = {}, mtxName[128] = {}, mWakeName[128] = {};
         FormatIpcNames(g_master->Prefix, shmName, mtxName, mWakeName);

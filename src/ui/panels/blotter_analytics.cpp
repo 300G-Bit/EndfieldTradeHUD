@@ -1,6 +1,6 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include <cmath>
 
 namespace Trade::Panels
@@ -24,7 +24,7 @@ namespace Trade::Panels
                                        .Padding(UI::Padding(5, 9))
                                        .Column()
                                        .Gap(2)
-                                       .BackgroundColor(Endfield::PanelBg())
+                                       .BackgroundColor(Obsidian::PanelBg())
                                        .Border(UI::Border(1, 1, 1, 3))
                                        .BorderColor(borderAccent));
             {
@@ -32,8 +32,8 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .Width(UI::SizeFill())
                              .FontSize(9)
-                             .FontFamily(Endfield::FontForText(label, true))
-                             .FontColor(Endfield::SteelText())
+                             .FontFamily(Obsidian::FontForText(label, true))
+                             .FontColor(Obsidian::SteelText())
                              .TextWrap(UI::TextWrap::Wrap));
                 UI::Text(S("val"), FrameText(value),
                          UI::TextOptions{}
@@ -41,7 +41,7 @@ namespace Trade::Panels
                              .FontSize(11)
                              .Bold()
                              .TabularNums(true)
-                             .FontFamily(Endfield::FontForText(value, true))
+                             .FontFamily(Obsidian::FontForText(value, true))
                              .FontColor(valueCol)
                              .TextWrap(UI::TextWrap::Wrap));
             }
@@ -74,8 +74,8 @@ namespace Trade::Panels
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
-                             .FontFamily(Endfield::FontForText(hintTxt, true))
-                             .FontColor(Endfield::CyanText())
+                             .FontFamily(Obsidian::FontForText(hintTxt, true))
+                             .FontColor(Obsidian::CyanText())
                              .TextWrap(UI::TextWrap::Wrap));
                 if (UI::Button::Build(S("btn_blotter_open_live_settings"),
                                       FrameText(Trade::Tr(lang, S("前往配置 OKX"), S("Configure OKX"))),
@@ -99,7 +99,7 @@ namespace Trade::Panels
             if (live.PositionCount == 0)
             {
                 const SChar* emptyTxt = Trade::Tr(lang, S("[ 当前无实盘合约持仓 ]"), S("[ NO LIVE POSITIONS ]"));
-                Endfield::BuildHatchedWireframeEmpty(S("empty_live_pos"), emptyTxt, 70);
+                Obsidian::BuildHatchedWireframeEmpty(S("empty_live_pos"), emptyTxt, 70);
             }
             i32 pendingFocusLiveInst = -1;
             for (u32 i = 0; i < live.PositionCount; i++)
@@ -123,9 +123,9 @@ namespace Trade::Panels
                                                                  .AlignItems(UI::AlignItems::Center)
                                                                  .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                                  .Gap(8)
-                                                                 .BackgroundColor(Endfield::PanelBg())
+                                                                 .BackgroundColor(Obsidian::PanelBg())
                                                                  .Border(UI::Border(1, 1, 1, 3))
-                                                                 .BorderColor(Endfield::AccentBorder()));
+                                                                 .BorderColor(Obsidian::AccentBorder()));
                 {
                     UI::Text(S("txt"), FrameText(line),
                              UI::TextOptions{}
@@ -133,8 +133,8 @@ namespace Trade::Panels
                                  .MinWidth(UI::SizePixels(0))
                                  .FontSize(11)
                                  .TabularNums(true)
-                                 .FontFamily(Endfield::FontForText(line, true))
-                                 .FontColor(Endfield::BodyText())
+                                 .FontFamily(Obsidian::FontForText(line, true))
+                                 .FontColor(Obsidian::BodyText())
                                  .TextWrap(UI::TextWrap::Wrap));
 
                     UI::BeginContainer(S("rhs"), UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(6));
@@ -145,8 +145,8 @@ namespace Trade::Panels
                                      .FontSize(11)
                                      .Bold()
                                      .TabularNums(true)
-                                     .FontFamily(Endfield::MonoFontFamily())
-                                     .FontColor(rp.UnrealizedPnl >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText())
+                                     .FontFamily(Obsidian::MonoFontFamily())
+                                     .FontColor(rp.UnrealizedPnl >= 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText())
                                      .TextAlign(Renderer::TextAlign::MiddleRight)
                                      .TextWrap(UI::TextWrap::NoWrap));
                         const i32 rpIdx = Trade::FindInstrumentIndex(&state->Engine, rp.InstId);
@@ -169,7 +169,7 @@ namespace Trade::Panels
         if (live.BalanceCount == 0)
         {
             const SChar* emptyTxt = Trade::Tr(lang, S("[ 当前无实盘账户资产余额 ]"), S("[ NO LIVE ASSET BALANCES ]"));
-            Endfield::BuildHatchedWireframeEmpty(S("empty_live_assets"), emptyTxt, 70);
+            Obsidian::BuildHatchedWireframeEmpty(S("empty_live_assets"), emptyTxt, 70);
             return;
         }
 
@@ -199,9 +199,9 @@ namespace Trade::Panels
                                                              .AlignItems(UI::AlignItems::Center)
                                                              .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                              .Gap(8)
-                                                             .BackgroundColor(Endfield::PanelBg())
+                                                             .BackgroundColor(Obsidian::PanelBg())
                                                              .Border(UI::Border(1, 1, 1, 3))
-                                                             .BorderColor(Endfield::CyanBorder()));
+                                                             .BorderColor(Obsidian::CyanBorder()));
             {
                 UI::Text(S("txt"), FrameText(line),
                          UI::TextOptions{}
@@ -209,16 +209,16 @@ namespace Trade::Panels
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
                              .TabularNums(true)
-                             .FontFamily(Endfield::FontForText(line, true))
-                             .FontColor(Endfield::BodyText())
+                             .FontFamily(Obsidian::FontForText(line, true))
+                             .FontColor(Obsidian::BodyText())
                              .TextWrap(UI::TextWrap::Wrap));
                 UI::Text(S("usd"), FrameText(usdTxt),
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(11)
                              .TabularNums(true)
-                             .FontFamily(Endfield::MonoFontFamily())
-                             .FontColor(Endfield::CyanText()));
+                             .FontFamily(Obsidian::MonoFontFamily())
+                             .FontColor(Obsidian::CyanText()));
             }
             UI::EndContainer();
         }
@@ -234,7 +234,7 @@ namespace Trade::Panels
 
         if (ledger.FillCount == 0)
         {
-            Endfield::BuildHatchedWireframeEmpty(S("empty_fills"), I18n::EmptyFills(lang), 70);
+            Obsidian::BuildHatchedWireframeEmpty(S("empty_fills"), I18n::EmptyFills(lang), 70);
         }
         for (i32 i = (i32)ledger.FillCount - 1; i >= 0; i--)
         {
@@ -258,9 +258,9 @@ namespace Trade::Panels
                                                              .AlignItems(UI::AlignItems::Center)
                                                              .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                              .Gap(8)
-                                                             .BackgroundColor(Endfield::PanelBg())
+                                                             .BackgroundColor(Obsidian::PanelBg())
                                                              .Border(UI::Border(1))
-                                                             .BorderColor(Endfield::SubtleRingColor()));
+                                                             .BorderColor(Obsidian::SubtleRingColor()));
             {
                 UI::Text(S("txt"), FrameText(line),
                          UI::TextOptions{}
@@ -268,18 +268,18 @@ namespace Trade::Panels
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
                              .TabularNums(true)
-                             .FontFamily(Endfield::FontForText(line, true))
-                             .FontColor(Endfield::BodyText())
+                             .FontFamily(Obsidian::FontForText(line, true))
+                             .FontColor(Obsidian::BodyText())
                              .TextWrap(UI::TextWrap::Wrap));
                 const Color fillPnlCol =
-                    !hasRealizedPnl ? Endfield::SteelText() : (f.RealizedPnl > 0.0 ? Endfield::PositiveText() : Endfield::NegativeText());
+                    !hasRealizedPnl ? Obsidian::SteelText() : (f.RealizedPnl > 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText());
                 UI::Text(S("pnl"), FrameText(pnlStr),
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(11)
                              .Bold(hasRealizedPnl)
                              .TabularNums(true)
-                             .FontFamily(Endfield::MonoFontFamily())
+                             .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(fillPnlCol));
             }
             UI::EndContainer();
@@ -304,17 +304,17 @@ namespace Trade::Panels
             Trade::FormatSignedUsdt(netStr, 32, a.NetRealizedPnlUsdt);
             SStr_Format(netVal, S("%s (%s%.2f%%)"), netStr, a.TotalReturnPct >= 0.0 ? S("+") : S(""), a.TotalReturnPct);
             const Color netCol = fabs(a.NetRealizedPnlUsdt) < 1e-8
-                                     ? Endfield::TitleText()
-                                     : (a.NetRealizedPnlUsdt >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText());
+                                     ? Obsidian::TitleText()
+                                     : (a.NetRealizedPnlUsdt >= 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText());
             BuildAnalyticsMetricCard(S("an_net_pnl"), Trade::Tr(lang, S("累计已实现 (收益率)"), S("NET REALIZED (ROI)")), netVal, netCol,
-                                     Endfield::AccentBorder());
+                                     Obsidian::AccentBorder());
 
             SChar wrVal[56];
             SStr_Format(wrVal, S("%.1f%% (%uW/%uL · %u)"), a.WinRatePct, a.WinningTrades, a.LosingTrades, a.ClosedTrades);
             BuildAnalyticsMetricCard(S("an_win_rate"), Trade::Tr(lang, S("平仓胜率"), S("WIN RATE")), wrVal,
-                                     a.ClosedTrades == 0 ? Endfield::TitleText()
-                                                         : (a.WinRatePct >= 50.0 ? Endfield::PositiveText() : Endfield::AccentText()),
-                                     Endfield::CyanBorder());
+                                     a.ClosedTrades == 0 ? Obsidian::TitleText()
+                                                         : (a.WinRatePct >= 50.0 ? Obsidian::PositiveText() : Obsidian::AccentText()),
+                                     Obsidian::CyanBorder());
 
             SChar pfVal[28];
             if (a.ClosedTrades == 0 || (a.WinningTrades == 0 && a.LosingTrades == 0))
@@ -324,7 +324,7 @@ namespace Trade::Panels
             else
                 SStr_Format(pfVal, S("%.2f"), a.ProfitFactor);
             BuildAnalyticsMetricCard(S("an_profit_factor"), Trade::Tr(lang, S("盈亏比"), S("PROFIT FACTOR")), pfVal,
-                                     a.ProfitFactor >= 1.0 ? Endfield::PositiveText() : Endfield::TitleText(), Endfield::SubtleRingColor());
+                                     a.ProfitFactor >= 1.0 ? Obsidian::PositiveText() : Obsidian::TitleText(), Obsidian::SubtleRingColor());
 
             SChar ddVal[28];
             const f64 ddAbs = fabs(a.MaxDrawdownPct);
@@ -333,27 +333,27 @@ namespace Trade::Panels
             else
                 SStr_Copy(ddVal, S("0.00%"));
             BuildAnalyticsMetricCard(S("an_max_dd"), Trade::Tr(lang, S("最大回撤"), S("MAX DRAWDOWN")), ddVal,
-                                     ddAbs >= 5.0 ? Endfield::NegativeText() : Endfield::TitleText(),
-                                     ddAbs >= 5.0 ? Endfield::NegativeBorder() : Endfield::SubtleRingColor());
+                                     ddAbs >= 5.0 ? Obsidian::NegativeText() : Obsidian::TitleText(),
+                                     ddAbs >= 5.0 ? Obsidian::NegativeBorder() : Obsidian::SubtleRingColor());
 
             SChar avgVal[48];
             SStr_Format(avgVal, S("+%.2f / -%.2f"), fabs(a.AvgWinUsdt), fabs(a.AvgLossUsdt));
             BuildAnalyticsMetricCard(S("an_avg_wl"), Trade::Tr(lang, S("均盈 / 均亏 (USDT)"), S("AVG WIN / LOSS")), avgVal,
-                                     Endfield::BodyText(), Endfield::SubtleRingColor());
+                                     Obsidian::BodyText(), Obsidian::SubtleRingColor());
 
             SChar feeVal[36];
             SStr_Format(feeVal, S("%.2f USDT"), a.TotalFeesUsdt);
-            BuildAnalyticsMetricCard(S("an_total_fees"), Trade::Tr(lang, S("累计手续费"), S("TOTAL FEES")), feeVal, Endfield::BodyText(),
-                                     Endfield::SubtleRingColor());
+            BuildAnalyticsMetricCard(S("an_total_fees"), Trade::Tr(lang, S("累计手续费"), S("TOTAL FEES")), feeVal, Obsidian::BodyText(),
+                                     Obsidian::SubtleRingColor());
 
             SChar fndSigned[28], fndVal[40];
             Trade::FormatSignedUsdt(fndSigned, 28, a.CumulativeFundingUsdt);
             SStr_Format(fndVal, S("%s USDT"), fndSigned);
             const Color fndCol = fabs(a.CumulativeFundingUsdt) < 1e-8
-                                     ? Endfield::CyanText()
-                                     : (a.CumulativeFundingUsdt >= 0.0 ? Endfield::PositiveText() : Endfield::NegativeText());
+                                     ? Obsidian::CyanText()
+                                     : (a.CumulativeFundingUsdt >= 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText());
             BuildAnalyticsMetricCard(S("an_net_funding"), Trade::Tr(lang, S("累计资金费"), S("NET FUNDING")), fndVal, fndCol,
-                                     Endfield::CyanBorder());
+                                     Obsidian::CyanBorder());
         }
         UI::EndContainer();
 
@@ -362,7 +362,7 @@ namespace Trade::Panels
         {
             const SChar* emptyTxt =
                 Trade::Tr(lang, S("[ 暂无按标的汇总的已实现盈亏记录 ]"), S("[ NO PER-SYMBOL REALIZED PNL RECORDS YET ]"));
-            Endfield::BuildHatchedWireframeEmpty(S("empty_analytics_sym"), emptyTxt, 62);
+            Obsidian::BuildHatchedWireframeEmpty(S("empty_analytics_sym"), emptyTxt, 62);
             return;
         }
 
@@ -399,10 +399,10 @@ namespace Trade::Panels
                                    .AlignItems(UI::AlignItems::Center)
                                    .JustifyContent(UI::JustifyContent::SpaceBetween)
                                    .Gap(8)
-                                   .BackgroundColor(Endfield::PanelBg())
+                                   .BackgroundColor(Obsidian::PanelBg())
                                    .Border(UI::Border(1, 1, 1, 3))
-                                   .BorderColor(!nonZeroPnl ? Endfield::SubtleRingColor()
-                                                            : (posPnl ? Endfield::PositiveBorder() : Endfield::NegativeBorder())));
+                                   .BorderColor(!nonZeroPnl ? Obsidian::SubtleRingColor()
+                                                            : (posPnl ? Obsidian::PositiveBorder() : Obsidian::NegativeBorder())));
             {
                 UI::Text(S("txt"), FrameText(lhsTxt),
                          UI::TextOptions{}
@@ -410,8 +410,8 @@ namespace Trade::Panels
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
                              .TabularNums(true)
-                             .FontFamily(Endfield::FontForText(lhsTxt, true))
-                             .FontColor(Endfield::BodyText())
+                             .FontFamily(Obsidian::FontForText(lhsTxt, true))
+                             .FontColor(Obsidian::BodyText())
                              .TextWrap(UI::TextWrap::Wrap));
 
                 UI::BeginContainer(S("rhs"), UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(6));
@@ -421,9 +421,9 @@ namespace Trade::Panels
                                  .FontSize(11)
                                  .Bold(nonZeroPnl)
                                  .TabularNums(true)
-                                 .FontFamily(Endfield::MonoFontFamily())
-                                 .FontColor(!nonZeroPnl ? Endfield::SteelText()
-                                                        : (posPnl ? Endfield::PositiveText() : Endfield::NegativeText())));
+                                 .FontFamily(Obsidian::MonoFontFamily())
+                                 .FontColor(!nonZeroPnl ? Obsidian::SteelText()
+                                                        : (posPnl ? Obsidian::PositiveText() : Obsidian::NegativeText())));
 
                     const i32 symIdx = Trade::FindInstrumentIndex(&state->Engine, sym.InstId);
                     if (symIdx >= 0 && SStr_Compare(sym.InstId, activeInst.InstId) != 0)

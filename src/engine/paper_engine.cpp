@@ -513,7 +513,8 @@ namespace Trade
         {
             SStr_Copy(eng->AppDataDir, appDataDir);
             FileSystem::MakeDirectory(appDataDir);
-            FileSystem::JoinPath(appDataDir, S("endfield_paper_state.json"), eng->PersistFilePath, FileSystem::MaxPathLength);
+            if (!automationMode) MigrateLegacyAppData(appDataDir);
+            FileSystem::JoinPath(appDataDir, S("obsidian_paper_state.json"), eng->PersistFilePath, FileSystem::MaxPathLength);
         }
 
         // Default fee assumptions (updated live when okx account fees syncs)

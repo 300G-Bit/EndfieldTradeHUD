@@ -1,7 +1,7 @@
 #include "ui/panels/ui_state.h"
 #include "core/i18n.h"
 #include "services/okx/okx_bridge.h"
-#include "ui/theme/endfield_theme.h"
+#include "ui/theme/obsidian_theme.h"
 #include "ui/chart/chart_canvas.h"
 #include <cmath>
 
@@ -39,9 +39,9 @@ namespace Trade::Panels
             const Trade::StreamMode mode = el->DataAs<StreamDotElement>().Mode;
             Color dotCol = Color(0x8E9591);
             if (mode == Trade::StreamMode::WebSocketLive)
-                dotCol = Endfield::Tokens::Green;
+                dotCol = Obsidian::Tokens::Green;
             else if (mode == Trade::StreamMode::RestPolling)
-                dotCol = Endfield::Tokens::Cyan;
+                dotCol = Obsidian::Tokens::Cyan;
             Renderer::FillEllipse(cx, cy, 3.1f, 3.1f, dotCol);
         }
 
@@ -77,7 +77,7 @@ namespace Trade::Panels
                                     .Width(UI::SizePixels(1))
                                     .Height(UI::SizePixels(12))
                                     .Margin(UI::Margin(0, 1))
-                                    .BackgroundColor(Endfield::CadLineColor()));
+                                    .BackgroundColor(Obsidian::CadLineColor()));
         }
 
         void RenderDeckSplitterBg(UI::Element* el)
@@ -85,15 +85,15 @@ namespace Trade::Panels
             const Rect32 r = el->Geometry.BorderRect;
             const i32 midY = (r.Top + r.Bottom) / 2;
             const bool hot = el->State.SampleHotT() > 0.08f || g_cadJunction.SplitterActive;
-            Renderer::FillRect(r, Endfield::PanelBg());
-            Renderer::FillRect({r.Left, midY, r.Right, midY + 1}, hot ? Endfield::Tokens::Yellow : Endfield::CadLineColor());
+            Renderer::FillRect(r, Obsidian::PanelBg());
+            Renderer::FillRect({r.Left, midY, r.Right, midY + 1}, hot ? Obsidian::Tokens::Yellow : Obsidian::CadLineColor());
             if (hot)
             {
                 const i32 midX = (r.Left + r.Right) / 2;
-                Renderer::FillRect({midX - 18, midY - 1, midX + 18, midY + 2}, Endfield::Tokens::Yellow);
-                if (!Endfield::IsDark())
+                Renderer::FillRect({midX - 18, midY - 1, midX + 18, midY + 2}, Obsidian::Tokens::Yellow);
+                if (!Obsidian::IsDark())
                 {
-                    Renderer::DrawRect({midX - 19, midY - 2, midX + 19, midY + 3}, Endfield::Tokens::NearBlack, 1);
+                    Renderer::DrawRect({midX - 19, midY - 2, midX + 19, midY + 3}, Obsidian::Tokens::NearBlack, 1);
                 }
             }
         }
@@ -113,7 +113,7 @@ namespace Trade::Panels
             const i32 cutX1 = col1->Geometry.BorderRect.Right - 1;
             if (cutX1 > deckEl->Geometry.BorderRect.Left + 20 && cutX1 < deckEl->Geometry.BorderRect.Right - 20)
             {
-                Endfield::DrawReseauCross({cutX1, midY}, 5);
+                Obsidian::DrawReseauCross({cutX1, midY}, 5);
             }
 
             if (g_cadJunction.DockedCount < 3u) return;
@@ -122,7 +122,7 @@ namespace Trade::Panels
             const i32 cutX2 = col2->Geometry.BorderRect.Right - 1;
             if (cutX2 > cutX1 + 20 && cutX2 < deckEl->Geometry.BorderRect.Right - 20)
             {
-                Endfield::DrawReseauCross({cutX2, midY}, 5);
+                Obsidian::DrawReseauCross({cutX2, midY}, 5);
             }
         }
     } // namespace
@@ -178,7 +178,7 @@ namespace Trade::Panels
                                                .MinHeight(UI::SizePixels(0))
                                                .Column()
                                                .Gap(0)
-                                               .BackgroundColor(Endfield::PanelBg());
+                                               .BackgroundColor(Obsidian::PanelBg());
             if (!showBottomDeck)
                 upperOpts.FlexGrow(1);
             else
@@ -196,9 +196,9 @@ namespace Trade::Panels
                                                      .AlignItems(UI::AlignItems::Center)
                                                      .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                      .Gap(6)
-                                                     .BackgroundColor(Endfield::Tokens::ObsidianBezel)
+                                                     .BackgroundColor(Obsidian::Tokens::ObsidianBezel)
                                                      .Border(UI::Border(0, 0, 1, 0))
-                                                     .BorderColor(Endfield::Tokens::NearBlack));
+                                                     .BorderColor(Obsidian::Tokens::NearBlack));
                 {
                     UI::BeginContainer(
                         S("sym_lhs"),
@@ -208,12 +208,12 @@ namespace Trade::Panels
                                                       .FlexShrink(0)
                                                       .Width(UI::SizePixels(3))
                                                       .Height(UI::SizePixels(10))
-                                                      .BackgroundColor(Endfield::Tokens::Yellow));
+                                                      .BackgroundColor(Obsidian::Tokens::Yellow));
 
                         SChar symDisplay[40];
                         bool scrambleAnimating = false;
                         const u64 scrambleStart = (state->ScrambleInstIdx == instIdx) ? state->ScrambleStartUs : 0ull;
-                        Endfield::FormatScrambleDecode(symDisplay, 40, spec.InstId, scrambleStart, UI::GetFrameTimeUs(),
+                        Obsidian::FormatScrambleDecode(symDisplay, 40, spec.InstId, scrambleStart, UI::GetFrameTimeUs(),
                                                        &scrambleAnimating);
                         if (scrambleAnimating) UI::RequestNextFrame(UI::FrameReason::Animation);
 
@@ -222,7 +222,7 @@ namespace Trade::Panels
                                      .FontSize(13)
                                      .Bold()
                                      .TabularNums(true)
-                                     .FontFamily(Endfield::DisplayFontFamily())
+                                     .FontFamily(Obsidian::DisplayFontFamily())
                                      .FontColor(Color(0xF0F2F0))
                                      .TextWrap(UI::TextWrap::NoWrap)
                                      .TextOverflow(Renderer::TextOverflow::Ellipsis));
@@ -235,14 +235,14 @@ namespace Trade::Panels
                                                                       .Padding(UI::Padding(1, 4))
                                                                       .BackgroundColor(Color(0x101211))
                                                                       .Border(UI::Border(1))
-                                                                      .BorderColor(Endfield::Tokens::Cyan.WithOpacity(0.58f)));
+                                                                      .BorderColor(Obsidian::Tokens::Cyan.WithOpacity(0.58f)));
                             {
                                 UI::Text(S("t"), FrameText(catTag),
                                          UI::TextOptions{}
                                              .FontSize(9)
                                              .Bold()
-                                             .FontFamily(Endfield::FontForText(catTag, true))
-                                             .FontColor(Endfield::Tokens::Cyan)
+                                             .FontFamily(Obsidian::FontForText(catTag, true))
+                                             .FontColor(Obsidian::Tokens::Cyan)
                                              .TextWrap(UI::TextWrap::NoWrap));
                             }
                             UI::EndContainer();
@@ -260,8 +260,8 @@ namespace Trade::Panels
                                      UI::TextOptions{}
                                          .FontSize(9)
                                          .Bold()
-                                         .FontFamily(Endfield::FontForText(instTag, true))
-                                         .FontColor(Endfield::Tokens::Yellow)
+                                         .FontFamily(Obsidian::FontForText(instTag, true))
+                                         .FontColor(Obsidian::Tokens::Yellow)
                                          .TextWrap(UI::TextWrap::NoWrap));
                         }
                         UI::EndContainer();
@@ -269,8 +269,8 @@ namespace Trade::Panels
                         const SChar* streamLbl = I18n::StreamModePill(lang, state->Engine.MarketStreamMode);
                         const Color streamInk =
                             state->Engine.MarketStreamMode == Trade::StreamMode::WebSocketLive
-                                ? Endfield::Tokens::Green
-                                : (state->Engine.MarketStreamMode == Trade::StreamMode::RestPolling ? Endfield::Tokens::Cyan
+                                ? Obsidian::Tokens::Green
+                                : (state->Engine.MarketStreamMode == Trade::StreamMode::RestPolling ? Obsidian::Tokens::Cyan
                                                                                                     : Color(0xB4B8B5));
 
                         UI::BeginContainer(S("stream_mode_pill"), UI::ElementOptions{}
@@ -292,7 +292,7 @@ namespace Trade::Panels
                                      UI::TextOptions{}
                                          .FontSize(9)
                                          .Bold()
-                                         .FontFamily(Endfield::FontForText(streamLbl, true))
+                                         .FontFamily(Obsidian::FontForText(streamLbl, true))
                                          .FontColor(streamInk)
                                          .TextWrap(UI::TextWrap::NoWrap));
                         }
@@ -301,7 +301,7 @@ namespace Trade::Panels
                         SChar pxStr[32], chgStr[24];
                         Trade::FormatPrice(pxStr, 32, spec.LastPrice, spec.TickSize);
                         SStr_Format(chgStr, S("%s%.2f%%"), spec.Change24hPct >= 0.0 ? S("+") : S(""), spec.Change24hPct);
-                        const Color bezelDeltaCol = spec.Change24hPct >= 0.0 ? Endfield::Tokens::Green : Endfield::Tokens::RedTextDark;
+                        const Color bezelDeltaCol = spec.Change24hPct >= 0.0 ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark;
 
                         UI::Text(S("sym_px"), FrameText(pxStr),
                                  UI::TextOptions{}
@@ -309,7 +309,7 @@ namespace Trade::Panels
                                      .FontSize(14)
                                      .Bold()
                                      .TabularNums(true)
-                                     .FontFamily(Endfield::MonoFontFamily())
+                                     .FontFamily(Obsidian::MonoFontFamily())
                                      .FontColor(bezelDeltaCol)
                                      .TextWrap(UI::TextWrap::NoWrap));
 
@@ -319,7 +319,7 @@ namespace Trade::Panels
                                      .FontSize(10)
                                      .Bold()
                                      .TabularNums(true)
-                                     .FontFamily(Endfield::MonoFontFamily())
+                                     .FontFamily(Obsidian::MonoFontFamily())
                                      .FontColor(bezelDeltaCol)
                                      .TextWrap(UI::TextWrap::NoWrap));
 
@@ -357,7 +357,7 @@ namespace Trade::Panels
                         if (state->MomPillVisible)
                         {
                             const bool momUp = state->MomPillBull;
-                            const Color momCol = momUp ? Endfield::Tokens::Green : Endfield::Tokens::RedTextDark;
+                            const Color momCol = momUp ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark;
                             const Color momBorder = momUp ? Color(140, 224, 60, 115) : Color(255, 122, 125, 120);
                             SChar momStr[40];
                             if (spec.TradeRateTps >= 100.0f)
@@ -383,7 +383,7 @@ namespace Trade::Panels
                                              .FontSize(9)
                                              .Bold()
                                              .TabularNums(true)
-                                             .FontFamily(Endfield::MonoFontFamily())
+                                             .FontFamily(Obsidian::MonoFontFamily())
                                              .FontColor(momCol)
                                              .TextAlign(Renderer::TextAlign::Center)
                                              .TextWrap(UI::TextWrap::NoWrap));
@@ -455,9 +455,9 @@ namespace Trade::Panels
                                                            .AlignItems(UI::AlignItems::Center)
                                                            .JustifyContent(UI::JustifyContent::SpaceBetween)
                                                            .Gap(4)
-                                                           .BackgroundColor(Endfield::WellBg())
+                                                           .BackgroundColor(Obsidian::WellBg())
                                                            .Border(UI::Border(0, 0, 1, 0))
-                                                           .BorderColor(Endfield::CadLineColor()));
+                                                           .BorderColor(Obsidian::CadLineColor()));
                 {
                     UI::BeginContainer(S("ct_lhs"), UI::ElementOptions{}
                                                         .FlexShrink(1)
@@ -667,7 +667,7 @@ namespace Trade::Panels
                     {
                         const u16 bookW = (u16)(availW >= 1360 ? 336 : (availW >= 1160 ? 308 : 296));
                         UI::ElementOptions bookOpts =
-                            UI::ElementOptions{}.Height(UI::SizeFill()).Column().Gap(0).BackgroundColor(Endfield::PanelBg());
+                            UI::ElementOptions{}.Height(UI::SizeFill()).Column().Gap(0).BackgroundColor(Obsidian::PanelBg());
                         if (dockedCount == 1u || splitTwoWings)
                             bookOpts.Width(UI::SizeFill()).FlexGrow(1).MinWidth(UI::SizePixels(0));
                         else

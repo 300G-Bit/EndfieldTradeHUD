@@ -4,7 +4,7 @@ namespace Trade::I18nDetail
 {
     const StringTable g_zhStrings = {
         // 1. Minimal Top AppBar
-        .BrandTitle = S("终末地 // 交易终端"),
+        .BrandTitle = S("黑曜石 // 图纸"),
         .ModeSimBtn = S("模拟盘"),
         .ModeLiveBtn = S("实盘"),
         .OrderRailBtn = S("⚡ 侧栏下单"),
@@ -112,7 +112,7 @@ namespace Trade::I18nDetail
         .TicketSlLabel = S("止损价 (0=关闭)"),
         .TicketConfirmBandChk = S("二次确认横幅"),
 
-        // 8. Endfield ConfirmBand Overlay
+        // 8. Obsidian ConfirmBand Overlay
         .ConfirmCancelBtn = S("ESC // 取消"),
         .ConfirmAcceptBtn = S("确认模拟执行"),
 

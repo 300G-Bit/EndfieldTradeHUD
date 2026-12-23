@@ -1,10 +1,10 @@
 #pragma once
 #include "loopui/loopui.h"
 
-namespace Endfield
+namespace Obsidian
 {
     // =========================================================================
-    // Modular Industrial Prototype v3 Tokens (HG × 1bpx Dual-Polarity System)
+    // Modular Industrial v3 Tokens (Obsidian × Mineral Dual-Polarity CAD System)
     // =========================================================================
     namespace Tokens
     {
@@ -18,7 +18,7 @@ namespace Endfield
         inline constexpr Color AmberInkLight = Color(0x756700);
         inline constexpr Color AmberBorderLight = Color(0x887800);
 
-        // Authored Endfield Semantic Colors & Calibrated Light-Mode Inks
+        // Authored Obsidian Semantic Colors & Calibrated Light-Mode Inks
         inline constexpr Color Green = Color(0x8CE03C);
         inline constexpr Color PeakBullDark = Color(0xB6FF6E);
         inline constexpr Color PeakBullLight = Color(0x1E5E0A);
@@ -191,7 +191,7 @@ namespace Endfield
     // Deterministic 220ms EP.15 scrambleRecombine (locks '/ - : . ' delimiters; instant under UI::IsAutomated or ReducedMotion)
     bool FormatScrambleDecode(SChar* out, u32 cap, const SChar* target, u64 switchStartUs, u64 nowUs, bool* outAnimating = nullptr);
 
-    // Procedural Endfield × 1bpx Geometry & Hardware Motifs
+    // Procedural Obsidian CAD Geometry & Hardware Motifs
     void DrawChamferPlate(Rect32 rect, Color topColor, Color bottomColor, Color borderColor, f32 cutPx = 10.0f, bool topHighlight = false);
     void DrawClosedChamferTag(Rect32 rect, f32 cutPx, u8 corner, Color fillCol, Color strokeCol);
     void DrawDiagonalHatch(Rect32 rect, Color stripeColor, f32 spacingPx = 4.5f);
@@ -226,4 +226,4 @@ namespace Endfield
     void BuildSectionHeader(const SChar* id, const SChar* breadcrumb, const SChar* title, const SChar* subtitle, const SChar* counterText);
     void BuildStatPlate(const SChar* id, const SChar* label, const SChar* valueText, Color valueColor, const SChar* subText, Color subColor,
                         bool highlightCorner = false);
-} // namespace Endfield
+} // namespace Obsidian

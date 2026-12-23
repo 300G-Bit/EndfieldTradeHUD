@@ -273,7 +273,7 @@ namespace Trade::Satellite
             {
                 SStr_Copy(st->LastTitleInstId, 32, activeId);
                 SChar wndTitle[128] = {};
-                SStr_Format(wndTitle, 128, S("EndfieldTradeHUD // %s · %s"), I18n::DeckModuleCode(GetSatelliteDeckModule()),
+                SStr_Format(wndTitle, 128, S("ObsidianDraft // %s · %s"), I18n::DeckModuleCode(GetSatelliteDeckModule()),
                             st->LastTitleInstId);
                 ::SetWindowTextW((HWND)rawHwnd, (const wchar_t*)wndTitle);
             }

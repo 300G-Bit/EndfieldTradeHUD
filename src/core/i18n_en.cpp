@@ -4,7 +4,7 @@ namespace Trade::I18nDetail
 {
     const StringTable g_enStrings = {
         // 1. Minimal Top AppBar
-        .BrandTitle = S("ENDFIELD // TRADE HUD"),
+        .BrandTitle = S("OBSIDIAN // DRAFT"),
         .ModeSimBtn = S("SIM"),
         .ModeLiveBtn = S("LIVE"),
         .OrderRailBtn = S("⚡ ORDER RAIL"),
@@ -112,7 +112,7 @@ namespace Trade::I18nDetail
         .TicketSlLabel = S("STOP LOSS (0=OFF)"),
         .TicketConfirmBandChk = S("Confirm band"),
 
-        // 8. Endfield ConfirmBand Overlay
+        // 8. Obsidian ConfirmBand Overlay
         .ConfirmCancelBtn = S("ESC // CANCEL"),
         .ConfirmAcceptBtn = S("CONFIRM SIM EXECUTION"),
 

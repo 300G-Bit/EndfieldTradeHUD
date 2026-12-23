@@ -58,7 +58,7 @@ namespace Trade
     i32 FindCatalogIndex(const EngineState* eng, const SChar* instId);
     i32 EnsureInstrument(EngineState* eng, const SChar* instId, InstType type, f64 priceHint);
 
-    // Watchlist management (persisted in endfield_paper_state.json)
+    // Watchlist management (persisted in obsidian_paper_state.json)
     void ToggleFavoriteInstrument(EngineState* eng, u32 instIdx);
     i32 AddCatalogInstrumentToWatchlist(EngineState* eng, u32 catalogIdx, bool markFavorite = true, bool selectNow = true);
     i32 AddSymbolByIdToWatchlist(EngineState* eng, const SChar* instId, bool markFavorite = true, bool selectNow = true);
@@ -96,7 +96,8 @@ namespace Trade
     // Ledger management (arbitrary user-configurable virtual capital)
     void ResetSimLedger(EngineState* eng, f64 initialUsdt, u64 nowSec);
 
-    // Persistence & localization
+    // Persistence, legacy AppData migration & localization
+    void MigrateLegacyAppData(const SChar* appDataDir);
     void SaveEngineState(const EngineState* eng);
     bool LoadEngineState(EngineState* eng);
     const SChar* SimLedgerDisplayName(UiLang lang);

@@ -108,7 +108,7 @@ namespace Trade::Charts::Internal
                                           (f32)f.PricePlot.Bottom - 4.0f);
                 tri.MoveTo(cx, tipY).LineTo(cx + hw, tipY - hh).LineTo(cx - hw, tipY - hh).Close();
             }
-            Renderer::DrawPath(tri.View(), Renderer::PathStyle{}.Fill(col).Stroke(Endfield::Tokens::NearBlack, 1.0f));
+            Renderer::DrawPath(tri.View(), Renderer::PathStyle{}.Fill(col).Stroke(Obsidian::Tokens::NearBlack, 1.0f));
             stk++;
         }
 
@@ -141,19 +141,19 @@ namespace Trade::Charts::Internal
                                 inspectFillCount > 1 ? S(" +") : S(""));
             }
 
-            const Font::Family bFont = f.Vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
+            const Font::Family bFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
             const Renderer::FontSpec bSpec = TabularFont(bFont, 9, Renderer::FontStyle_Bold);
             const SString sBadge = FrameText(badge);
             const i32 bw = MinI32(f.PlotW - 16, (i32)Renderer::MeasureString(sBadge, bSpec).Width + 10);
             const i32 bx = f.HasHoverCard ? f.HoverCardRect.Left : MaxI32(f.PricePlot.Left + 8, f.PricePlot.Right - bw - 8);
             const i32 by = f.HasHoverCard ? MinI32(f.PricePlot.Bottom - 19, f.HoverCardRect.Bottom + 3) : (f.PricePlot.Top + 8);
             const Rect32 bRect = {bx, by, MinI32(f.PricePlot.Right - 6, bx + bw), by + 16};
-            const Color accent = isBuy ? (f.Dark ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight)
-                                       : (f.Dark ? Endfield::Tokens::RedTextDark : Endfield::Tokens::RedInkLight);
-            const Color tagBg = f.Dark ? Endfield::Tokens::ObsidianBezel : Endfield::Tokens::LightField;
+            const Color accent = isBuy ? (f.Dark ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight)
+                                       : (f.Dark ? Obsidian::Tokens::RedTextDark : Obsidian::Tokens::RedInkLight);
+            const Color tagBg = f.Dark ? Obsidian::Tokens::ObsidianBezel : Obsidian::Tokens::LightField;
 
             Renderer::PushOpacity(f.Vs->CrosshairAlpha);
-            Endfield::DrawClosedChamferTag(bRect, 3.0f, 0, tagBg, isBuy ? f.BullCol : f.BearCol);
+            Obsidian::DrawClosedChamferTag(bRect, 3.0f, 0, tagBg, isBuy ? f.BullCol : f.BearCol);
             Renderer::FillRect({bRect.Left, bRect.Top, bRect.Left + 3, bRect.Bottom}, accent);
             Renderer::DrawString(sBadge, {bRect.Left + 3, bRect.Top, bRect.Right - 2, bRect.Bottom}, accent, bSpec,
                                  Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Hidden);
@@ -180,12 +180,12 @@ namespace Trade::Charts::Internal
         const f64 dPx = rul.EndPx - rul.StartPx;
         const bool up = (dPx >= 0.0);
         const Color col = up ? f.BullCol : f.BearCol;
-        const Color brightCol = up ? (f.Dark ? Endfield::Tokens::Green : Endfield::Tokens::GreenInkLight)
-                                   : (f.Dark ? Endfield::Tokens::RedTextDark : Endfield::Tokens::RedInkLight);
+        const Color brightCol = up ? (f.Dark ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight)
+                                   : (f.Dark ? Obsidian::Tokens::RedTextDark : Obsidian::Tokens::RedInkLight);
 
         Renderer::FillRect(boxR, col.WithOpacity(f.Dark ? 0.14f : 0.11f));
         Renderer::DrawRect(boxR, col.WithOpacity(0.85f), 1);
-        Endfield::DrawLCorner(boxR, col, 7, true);
+        Obsidian::DrawLCorner(boxR, col, 7, true);
 
         Renderer::PathBuilder diag(UI::GetArena(), 3);
         diag.MoveTo(xA, yA).LineTo(xB, yB);
@@ -233,8 +233,8 @@ namespace Trade::Charts::Internal
         else
             SStr_Format(line2, S("%d BARS · %s  |  EST %sU"), dBars, durS, pnlS);
 
-        const Font::Family rFont = f.Vs->UseChinese ? Endfield::UiFontFamily() : Endfield::MonoFontFamily();
-        const Renderer::FontSpec spec1 = TabularFont(Endfield::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
+        const Font::Family rFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
+        const Renderer::FontSpec spec1 = TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
         const Renderer::FontSpec spec2 = TabularFont(rFont, 8);
         const SString s1 = FrameText(line1);
         const SString s2 = FrameText(line2);
@@ -247,10 +247,10 @@ namespace Trade::Charts::Internal
         i32 ct = (ry0 - cardH - 6 >= f.PricePlot.Top + 4) ? (ry0 - cardH - 6) : (ry1 + 6);
         ct = ClampI32(ct, f.PricePlot.Top + 4, MaxI32(f.PricePlot.Top + 4, f.PricePlot.Bottom - cardH - 4));
         const Rect32 cardR = {cl, ct, cl + cardW, ct + cardH};
-        const Color cardBg = f.Dark ? Endfield::Tokens::ObsidianBezel : Endfield::Tokens::LightField;
-        const Color subTextCol = f.Dark ? Endfield::Tokens::MicroTagText : Endfield::Tokens::LightMuted;
+        const Color cardBg = f.Dark ? Obsidian::Tokens::ObsidianBezel : Obsidian::Tokens::LightField;
+        const Color subTextCol = f.Dark ? Obsidian::Tokens::MicroTagText : Obsidian::Tokens::LightMuted;
 
-        Endfield::DrawClosedChamferTag(cardR, 4.0f, 0, cardBg, col);
+        Obsidian::DrawClosedChamferTag(cardR, 4.0f, 0, cardBg, col);
         Renderer::FillRect({cardR.Left, cardR.Top, cardR.Left + 3, cardR.Bottom}, brightCol);
         Renderer::DrawString(s1, {cardR.Left + 7, cardR.Top + 2, cardR.Right - 4, cardR.Top + 17}, brightCol, spec1,
                              Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);

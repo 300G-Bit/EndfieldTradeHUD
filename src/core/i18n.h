@@ -156,7 +156,7 @@ namespace Trade
         void FormatEstMargin(SChar* out, u32 cap, UiLang lang, f64 estMargin);
         void FormatSubmitOrderBtn(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType, TradingMode mode);
 
-        // 8. Endfield ConfirmBand Overlay
+        // 8. Obsidian ConfirmBand Overlay
         void FormatConfirmTitle(SChar* out, u32 cap, UiLang lang, const SChar* instId, const SChar* ledgerName);
         void FormatConfirmDesc(SChar* out, u32 cap, UiLang lang, OrderSide side, OrderType ordType, const SChar* qtyStr, const SChar* pxStr,
                                f64 leverage, f64 estMargin, f64 estFee);
