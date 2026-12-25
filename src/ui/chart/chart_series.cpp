@@ -356,11 +356,16 @@ namespace Trade::Charts::Internal
             f64 SpanPx;
             u32 DrawStart;
             u32 DrawEnd;
+            u32 TotalBars;
             const CandleBar* Bars;
             const f64* HaOpen;
             const f64* HaHigh;
             const f64* HaLow;
             const f64* HaClose;
+            f64 AnimTipClose;
+            f64 AnimTipHigh;
+            f64 AnimTipLow;
+            bool HasAnimTip;
             f64 BaselinePx;
             Color BullCol;
             Color BearCol;
@@ -400,10 +405,28 @@ namespace Trade::Charts::Internal
                     const BarHorizontalSpan span = ComputeBarHorizontalSpanFromCenter(rawCx, ctx.StepX, bodyHalfW, ctx.SubpixelGlide);
                     if (span.Left < (f32)ctx.Plot.Left + 1.0f || span.Right > (f32)ctx.Plot.Right - 1.0f) continue;
 
-                    const f64 o = useHa ? ctx.HaOpen[i] : ctx.Bars[i].Open;
-                    const f64 h = useHa ? ctx.HaHigh[i] : ctx.Bars[i].High;
-                    const f64 l = useHa ? ctx.HaLow[i] : ctx.Bars[i].Low;
-                    const f64 c = useHa ? ctx.HaClose[i] : ctx.Bars[i].Close;
+                    const bool isLiveTip = (ctx.HasAnimTip && i + 1u == ctx.TotalBars);
+                    f64 o = useHa ? ctx.HaOpen[i] : ctx.Bars[i].Open;
+                    f64 h = useHa ? ctx.HaHigh[i] : ctx.Bars[i].High;
+                    f64 l = useHa ? ctx.HaLow[i] : ctx.Bars[i].Low;
+                    f64 c = useHa ? ctx.HaClose[i] : ctx.Bars[i].Close;
+                    if (isLiveTip)
+                    {
+                        const f64 rawH = MaxF(ctx.Bars[i].High, ctx.AnimTipHigh);
+                        const f64 rawL = ctx.Bars[i].Low > 0.0 ? MinF(ctx.Bars[i].Low, ctx.AnimTipLow) : ctx.AnimTipLow;
+                        if (useHa)
+                        {
+                            c = 0.25 * (ctx.Bars[i].Open + rawH + rawL + ctx.AnimTipClose);
+                            h = MaxF(h, MaxF(o, c));
+                            l = MinF(l, MinF(o, c));
+                        }
+                        else
+                        {
+                            c = ctx.AnimTipClose;
+                            h = rawH;
+                            l = rawL;
+                        }
+                    }
                     const bool bull = (c >= o);
                     const bool isDoji = (fabs(c - o) < dojiEps);
 
@@ -451,13 +474,18 @@ namespace Trade::Charts::Internal
                     if (span.Left < (f32)ctx.Plot.Left + 1.0f || span.Right > (f32)ctx.Plot.Right - 1.0f) continue;
 
                     const CandleBar& b = ctx.Bars[i];
-                    const bool bull = (b.Close >= b.Open);
-                    const bool isDoji = (fabs(b.Close - b.Open) < dojiEps);
+                    const bool isLiveTip = (ctx.HasAnimTip && i + 1u == ctx.TotalBars);
+                    const f64 tipO = b.Open;
+                    const f64 tipC = isLiveTip ? ctx.AnimTipClose : b.Close;
+                    const f64 tipH = isLiveTip ? MaxF(b.High, ctx.AnimTipHigh) : b.High;
+                    const f64 tipL = isLiveTip ? (b.Low > 0.0 ? MinF(b.Low, ctx.AnimTipLow) : ctx.AnimTipLow) : b.Low;
+                    const bool bull = (tipC >= tipO);
+                    const bool isDoji = (fabs(tipC - tipO) < dojiEps);
 
-                    const f32 yHigh = MapPriceToY(ctx, b.High);
-                    const f32 yLow = MapPriceToY(ctx, b.Low);
-                    const f32 yOpen = MapPriceToY(ctx, b.Open);
-                    const f32 yClose = MapPriceToY(ctx, b.Close);
+                    const f32 yHigh = MapPriceToY(ctx, tipH);
+                    const f32 yLow = MapPriceToY(ctx, tipL);
+                    const f32 yOpen = MapPriceToY(ctx, tipO);
+                    const f32 yClose = MapPriceToY(ctx, tipC);
 
                     f32 bTop = MinF32(yOpen, yClose);
                     f32 bBot = MaxF32(yOpen, yClose);
@@ -522,11 +550,15 @@ namespace Trade::Charts::Internal
                     if (span.Left < (f32)ctx.Plot.Left + 1.0f || span.Right > (f32)ctx.Plot.Right - 1.0f) continue;
 
                     const CandleBar& b = ctx.Bars[i];
-                    const bool bull = (b.Close >= b.Open);
-                    const f32 yHigh = MapPriceToY(ctx, b.High);
-                    const f32 yLow = MapPriceToY(ctx, b.Low);
+                    const bool isLiveTip = (ctx.HasAnimTip && i + 1u == ctx.TotalBars);
+                    const f64 tipC = isLiveTip ? ctx.AnimTipClose : b.Close;
+                    const f64 tipH = isLiveTip ? MaxF(b.High, ctx.AnimTipHigh) : b.High;
+                    const f64 tipL = isLiveTip ? (b.Low > 0.0 ? MinF(b.Low, ctx.AnimTipLow) : ctx.AnimTipLow) : b.Low;
+                    const bool bull = (tipC >= b.Open);
+                    const f32 yHigh = MapPriceToY(ctx, tipH);
+                    const f32 yLow = MapPriceToY(ctx, tipL);
                     const f32 yOpen = MapPriceToY(ctx, b.Open);
-                    const f32 yClose = MapPriceToY(ctx, b.Close);
+                    const f32 yClose = MapPriceToY(ctx, tipC);
 
                     Renderer::PathBuilder& pb = bull ? bullBars : bearBars;
                     pb.MoveTo(span.Center, yHigh).LineTo(span.Center, yLow);
@@ -548,8 +580,9 @@ namespace Trade::Charts::Internal
             for (u32 k = 0; k < count; k++)
             {
                 const u32 idx = ctx.DrawStart + k;
+                const f64 cPx = (ctx.HasAnimTip && idx + 1u == ctx.TotalBars) ? ctx.AnimTipClose : ctx.Bars[idx].Close;
                 xs[k] = ctx.BarOriginX + (((f32)idx + 0.5f) - ctx.StartF) * ctx.StepX;
-                ys[k] = MapPriceToY(ctx, ctx.Bars[idx].Close);
+                ys[k] = MapPriceToY(ctx, cPx);
                 if (ys[k] < minCurveY) minCurveY = ys[k];
                 if (ys[k] > maxCurveY) maxCurveY = ys[k];
             }
@@ -640,11 +673,16 @@ namespace Trade::Charts::Internal
             .SpanPx = f.SpanPx,
             .DrawStart = f.DrawStart,
             .DrawEnd = f.DrawEnd,
+            .TotalBars = f.TotalBars,
             .Bars = f.Bars,
             .HaOpen = f.Ind->HaOpen,
             .HaHigh = f.Ind->HaHigh,
             .HaLow = f.Ind->HaLow,
             .HaClose = f.Ind->HaClose,
+            .AnimTipClose = f.Vs->AnimLastPx,
+            .AnimTipHigh = f.Vs->AnimTipHigh,
+            .AnimTipLow = f.Vs->AnimTipLow,
+            .HasAnimTip = (f.TotalBars > 0 && f.Vs->AnimLastPx > 0.0),
             .BaselinePx = f.BaselinePx,
             .BullCol = f.BullCol,
             .BearCol = f.BearCol,

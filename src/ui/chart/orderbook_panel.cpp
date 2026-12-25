@@ -280,7 +280,7 @@ namespace Trade::Charts
                 g_obAnim.TopTradePulseT = 0.0f;
             }
             if (snapNow || g_obAnim.LatchedMaxCum <= 1e-9 || rawMaxCum > g_obAnim.LatchedMaxCum * 1.02 ||
-                rawMaxCum < g_obAnim.LatchedMaxCum * 0.82)
+                rawMaxCum < g_obAnim.LatchedMaxCum * 0.93)
             {
                 g_obAnim.LatchedMaxCum = rawMaxCum;
             }
@@ -297,7 +297,7 @@ namespace Trade::Charts
                 if (snapNow)
                     g_obAnim.AskDepthFrac[i] = target;
                 else
-                    Internal::DampF32(g_obAnim.AskDepthFrac[i], target, 28.0f, dt, 0.0012f, reduced, obMoving);
+                    Internal::DampF32(g_obAnim.AskDepthFrac[i], target, 52.0f, dt, 0.0012f, reduced, obMoving);
             }
             for (u32 i = 0; i < bidShow && i < MaxBookLevels; i++)
             {
@@ -305,7 +305,7 @@ namespace Trade::Charts
                 if (snapNow)
                     g_obAnim.BidDepthFrac[i] = target;
                 else
-                    Internal::DampF32(g_obAnim.BidDepthFrac[i], target, 28.0f, dt, 0.0012f, reduced, obMoving);
+                    Internal::DampF32(g_obAnim.BidDepthFrac[i], target, 52.0f, dt, 0.0012f, reduced, obMoving);
             }
 
             if (hasBothSides)
@@ -321,7 +321,7 @@ namespace Trade::Charts
                 if (snapNow)
                     g_obAnim.BidShareFrac = targetBidShare;
                 else
-                    Internal::DampF32(g_obAnim.BidShareFrac, targetBidShare, 24.0f, dt, 0.0012f, reduced, obMoving);
+                    Internal::DampF32(g_obAnim.BidShareFrac, targetBidShare, 44.0f, dt, 0.0012f, reduced, obMoving);
             }
         }
 

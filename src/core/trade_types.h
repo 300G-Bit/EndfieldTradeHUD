@@ -5,7 +5,8 @@
 namespace Trade
 {
     inline constexpr u32 MaxInstruments = 64;
-    inline constexpr u32 MaxCandles = 2048;
+    inline constexpr u32 MaxCandles = 8192;
+    inline constexpr u32 MaxBarIntervals = 6;
     inline constexpr u32 MaxCatalogItems = 2048;
     inline constexpr u32 MaxBookLevels = 50;
     inline constexpr u32 MaxPositions = 24;
@@ -42,6 +43,18 @@ namespace Trade
         default:
             return 900000ull;
         }
+    }
+
+    inline i32 BarIndexFromName(const SChar* name)
+    {
+        if (!name || !name[0]) return -1;
+        if (SStr_CompareIgnoreCaseAscii(name, S("1m")) == 0) return 0;
+        if (SStr_CompareIgnoreCaseAscii(name, S("5m")) == 0) return 1;
+        if (SStr_CompareIgnoreCaseAscii(name, S("15m")) == 0) return 2;
+        if (SStr_CompareIgnoreCaseAscii(name, S("1H")) == 0) return 3;
+        if (SStr_CompareIgnoreCaseAscii(name, S("4H")) == 0) return 4;
+        if (SStr_CompareIgnoreCaseAscii(name, S("1D")) == 0) return 5;
+        return -1;
     }
 
     enum class InstType : u8

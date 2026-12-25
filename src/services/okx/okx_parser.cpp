@@ -31,54 +31,12 @@ namespace Trade::Bridge::Detail
             return true;
         }
 
-        void UpsertL2BookSide(WsL2PriceLevel* levels, u32 maxLevels, u32* ioCount, bool ascending, f64 px, f64 rawSz)
+        bool ApplyJsonRowsToL2Side(const Json::Value* sideArr, L2PriceLevel* outLevels, u32 maxLevels, u32* outCount)
         {
-            if (!levels || !ioCount || maxLevels == 0 || !std::isfinite(px) || px <= 0.0 || !std::isfinite(rawSz)) return;
-
-            const u32 count = *ioCount;
-            const f64 eps = px * 1e-12;
-
-            for (u32 i = 0; i < count; i++)
-            {
-                if (fabs(levels[i].Price - px) <= eps)
-                {
-                    if (rawSz <= 0.0)
-                    {
-                        if (i + 1 < count) memmove(&levels[i], &levels[i + 1], (count - i - 1) * sizeof(WsL2PriceLevel));
-                        *ioCount = count - 1;
-                    }
-                    else
-                    {
-                        levels[i].Price = px;
-                        levels[i].RawSize = rawSz;
-                    }
-                    return;
-                }
-
-                if (ascending ? (px < levels[i].Price) : (px > levels[i].Price))
-                {
-                    if (rawSz <= 0.0) return;
-                    const u32 newCount = count < maxLevels ? (count + 1) : maxLevels;
-                    const u32 moveCount = newCount - 1 - i;
-                    if (moveCount > 0) memmove(&levels[i + 1], &levels[i], moveCount * sizeof(WsL2PriceLevel));
-                    levels[i] = {px, rawSz};
-                    *ioCount = newCount;
-                    return;
-                }
-            }
-
-            if (rawSz > 0.0 && count < maxLevels)
-            {
-                levels[count] = {px, rawSz};
-                *ioCount = count + 1;
-            }
-        }
-
-        bool ApplyJsonRowsToL2Side(const Json::Value* sideArr, WsL2PriceLevel* levels, u32 maxLevels, u32* ioCount, bool ascending)
-        {
-            if (!Json::IsArray(sideArr)) return false;
-            bool touched = false;
-            for (u32 i = 0; i < sideArr->ArrayValue.Count; i++)
+            if (outCount) *outCount = 0;
+            if (!Json::IsArray(sideArr) || !outLevels || !outCount || maxLevels == 0) return false;
+            u32 n = 0;
+            for (u32 i = 0; i < sideArr->ArrayValue.Count && n < maxLevels; i++)
             {
                 const Json::Value* row = &sideArr->ArrayValue.Items[i];
                 if (!Json::IsArray(row) || row->ArrayValue.Count < 2) continue;
@@ -88,51 +46,13 @@ namespace Trade::Bridge::Detail
                     !TryParseJsonNumberFlexible(&row->ArrayValue.Items[1], &rawSz))
                     continue;
                 if (px <= 0.0 || rawSz < 0.0) continue;
-                UpsertL2BookSide(levels, maxLevels, ioCount, ascending, px, rawSz);
-                touched = true;
+                outLevels[n++] = {px, rawSz};
             }
-            return touched;
+            *outCount = n;
+            return n > 0;
         }
 
-        void PruneCrossedL2Levels(WsL2PriceLevel* levels, u32* ioCount, f64 boundaryPx, bool isAskSide)
-        {
-            if (!levels || !ioCount || *ioCount == 0) return;
-            const f64 eps = boundaryPx * 1e-12;
-            u32 drop = 0;
-            while (drop < *ioCount)
-            {
-                const bool crossed = isAskSide ? (levels[drop].Price <= boundaryPx + eps) : (levels[drop].Price >= boundaryPx - eps);
-                if (!crossed) break;
-                drop++;
-            }
-            if (drop > 0)
-            {
-                const u32 rem = *ioCount - drop;
-                if (rem > 0) memmove(&levels[0], &levels[drop], rem * sizeof(WsL2PriceLevel));
-                *ioCount = rem;
-            }
-        }
-
-        void PruneOuterL2SideBeyondBest(WsL2PriceLevel* levels, u32* ioCount, f64 newBestPx, bool isAskSide)
-        {
-            if (!levels || !ioCount || *ioCount == 0 || newBestPx <= 0.0) return;
-            const f64 eps = newBestPx * 1e-12;
-            u32 drop = 0;
-            while (drop < *ioCount)
-            {
-                const bool stale = isAskSide ? (levels[drop].Price < newBestPx - eps) : (levels[drop].Price > newBestPx + eps);
-                if (!stale) break;
-                drop++;
-            }
-            if (drop > 0)
-            {
-                const u32 rem = *ioCount - drop;
-                if (rem > 0) memmove(&levels[0], &levels[drop], rem * sizeof(WsL2PriceLevel));
-                *ioCount = rem;
-            }
-        }
-
-        bool PeekFirstSidePrice(const Json::Value* sideArr, f64* outPx)
+        bool PeekFirstSideLevel(const Json::Value* sideArr, f64* outPx, f64* outRawSz)
         {
             if (!Json::IsArray(sideArr) || sideArr->ArrayValue.Count == 0) return false;
             const Json::Value* row = &sideArr->ArrayValue.Items[0];
@@ -142,23 +62,8 @@ namespace Trade::Bridge::Detail
                 return false;
             if (px <= 0.0 || sz <= 0.0) return false;
             *outPx = px;
+            *outRawSz = sz;
             return true;
-        }
-
-        void ExportL2BookToWsEvent(const WsL2BookTable& tbl, WsEvent* outEv)
-        {
-            outEv->Book.AskCount = tbl.AskCount < MaxBookLevels ? tbl.AskCount : MaxBookLevels;
-            for (u32 i = 0; i < outEv->Book.AskCount; i++)
-            {
-                outEv->Book.AskPx[i] = tbl.Asks[i].Price;
-                outEv->Book.AskRawSz[i] = tbl.Asks[i].RawSize;
-            }
-            outEv->Book.BidCount = tbl.BidCount < MaxBookLevels ? tbl.BidCount : MaxBookLevels;
-            for (u32 i = 0; i < outEv->Book.BidCount; i++)
-            {
-                outEv->Book.BidPx[i] = tbl.Bids[i].Price;
-                outEv->Book.BidRawSz[i] = tbl.Bids[i].RawSize;
-            }
         }
 
         bool TryParseJsonI64Flexible(const Json::Value* v, i64* outVal)
@@ -360,9 +265,20 @@ namespace Trade::Bridge::Detail
         if (!outPx || !outRawSz || !outCount || maxLevels == 0) return;
         *outCount = 0;
         const u32 cap = maxLevels < MaxL2BookTableLevels ? maxLevels : MaxL2BookTableLevels;
-        WsL2PriceLevel sorted[MaxL2BookTableLevels] = {};
+        L2PriceLevel sorted[MaxL2BookTableLevels] = {};
         u32 count = 0;
-        ApplyJsonRowsToL2Side(sideArr, sorted, cap, &count, ascending);
+        if (!Json::IsArray(sideArr)) return;
+        for (u32 i = 0; i < sideArr->ArrayValue.Count; i++)
+        {
+            const Json::Value* row = &sideArr->ArrayValue.Items[i];
+            if (!Json::IsArray(row) || row->ArrayValue.Count < 2) continue;
+            f64 px = 0.0, rawSz = 0.0;
+            if (!TryParseJsonNumberFlexible(&row->ArrayValue.Items[0], &px) ||
+                !TryParseJsonNumberFlexible(&row->ArrayValue.Items[1], &rawSz))
+                continue;
+            if (px <= 0.0 || rawSz < 0.0) continue;
+            UpsertL2BookSide(sorted, cap, &count, ascending, px, rawSz);
+        }
         for (u32 i = 0; i < count; i++)
         {
             outPx[i] = sorted[i].Price;
@@ -444,8 +360,12 @@ namespace Trade::Bridge::Detail
     {
         if (!ws) return;
         SLockAcquire(&ws->L2BookLock);
-        ws->L2Book = {};
+        ResetL2BookTable(&ws->L2Book);
+        ResetBboOverlay(&ws->Bbo);
+        memset(&ws->StagedBook, 0, sizeof(ws->StagedBook));
         SLockRelease(&ws->L2BookLock);
+        SAtomicStore(&ws->StagedBookDirty, 0u);
+        SAtomicStore(&ws->HasAuthoritativeWsBook, 0u);
     }
 
     void ParseAndStageWsMessage(WsBridgeState* ws, SArena* scratchArena, const char* utf8, u32 utf8Len)
@@ -502,49 +422,24 @@ namespace Trade::Bridge::Detail
             const SChar* instId = Json::IsObject(bObj) ? Json::AsString(Json::Get(bObj, S("instId")), argInstId) : nullptr;
             if (Json::IsObject(bObj) && instId && instId[0])
             {
-                memset(ev, 0, sizeof(*ev));
-                ev->Kind = WsEventKind::Book;
-                SStr_Copy(ev->InstId, instId);
-                ev->TsMs = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
-                bool shouldEmit = false;
-
-                const Json::Value* jAsks = Json::Get(bObj, S("asks"));
-                const Json::Value* jBids = Json::Get(bObj, S("bids"));
-                f64 bestAskPx = 0.0, bestBidPx = 0.0;
-                const bool hasBestAsk = PeekFirstSidePrice(jAsks, &bestAskPx);
-                const bool hasBestBid = PeekFirstSidePrice(jBids, &bestBidPx);
+                const u64 tsMs = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
+                f64 askPx = 0.0, askSz = 0.0, bidPx = 0.0, bidSz = 0.0;
+                const bool hasAsk = PeekFirstSideLevel(Json::Get(bObj, S("asks")), &askPx, &askSz);
+                const bool hasBid = PeekFirstSideLevel(Json::Get(bObj, S("bids")), &bidPx, &bidSz);
+                bool staged = false;
 
                 SLockAcquire(&ws->L2BookLock);
-                if (SStr_CompareIgnoreCaseAscii(ws->L2Book.InstId, instId) != 0)
+                if (ApplyBboTickOverlay(&ws->L2Book, &ws->Bbo, instId, tsMs, hasAsk, askPx, askSz, hasBid, bidPx, bidSz))
                 {
-                    memset(&ws->L2Book, 0, sizeof(ws->L2Book));
-                    SStr_Copy(ws->L2Book.InstId, instId);
-                    ws->L2Book.HasSnapshot = false;
-                }
-                if (ws->L2Book.HasSnapshot)
-                {
-                    if (hasBestAsk) PruneOuterL2SideBeyondBest(ws->L2Book.Asks, &ws->L2Book.AskCount, bestAskPx, true);
-                    if (hasBestBid) PruneOuterL2SideBeyondBest(ws->L2Book.Bids, &ws->L2Book.BidCount, bestBidPx, false);
-
-                    const bool touchedAsk = ApplyJsonRowsToL2Side(jAsks, ws->L2Book.Asks, MaxL2BookTableLevels, &ws->L2Book.AskCount, true);
-                    const bool touchedBid =
-                        ApplyJsonRowsToL2Side(jBids, ws->L2Book.Bids, MaxL2BookTableLevels, &ws->L2Book.BidCount, false);
-                    if (ws->L2Book.AskCount > 0 && ws->L2Book.BidCount > 0 && ws->L2Book.Asks[0].Price <= ws->L2Book.Bids[0].Price)
-                    {
-                        if (touchedBid && !touchedAsk)
-                            PruneCrossedL2Levels(ws->L2Book.Asks, &ws->L2Book.AskCount, ws->L2Book.Bids[0].Price, true);
-                        else
-                            PruneCrossedL2Levels(ws->L2Book.Bids, &ws->L2Book.BidCount, ws->L2Book.Asks[0].Price, false);
-                    }
-                    if (touchedAsk || touchedBid)
-                    {
-                        ExportL2BookToWsEvent(ws->L2Book, ev);
-                        shouldEmit = (ev->Book.AskCount > 0 || ev->Book.BidCount > 0);
-                    }
+                    staged = SynthesizeMergedL2Book(ws->L2Book, ws->Bbo, &ws->StagedBook);
                 }
                 SLockRelease(&ws->L2BookLock);
 
-                if (shouldEmit) EnqueueWsEvent(ws, *ev);
+                if (staged)
+                {
+                    SAtomicStore(&ws->StagedBookDirty, 1u);
+                    NotifyWsUiThread(ws);
+                }
             }
         }
         else if (SStr_Compare(channel, S("books")) == 0 || SStr_Compare(channel, S("books5")) == 0)
@@ -562,72 +457,28 @@ namespace Trade::Bridge::Detail
                 i64 prevSeqId = -1;
                 const bool hasSeq = !isBooks5 && TryParseJsonI64Flexible(Json::Get(bObj, S("seqId")), &seqId);
                 const bool hasPrevSeq = !isBooks5 && TryParseJsonI64Flexible(Json::Get(bObj, S("prevSeqId")), &prevSeqId);
+                const u64 tsMs = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
 
-                memset(ev, 0, sizeof(*ev));
-                ev->Kind = WsEventKind::Book;
-                SStr_Copy(ev->InstId, instId);
-                ev->TsMs = ParseJsonU64Flexible(Json::Get(bObj, S("ts")), 0);
-                bool shouldEmit = false;
+                L2PriceLevel* askDelta = SArena_PushArrayRaw<L2PriceLevel>(scratchArena, MaxL2BookTableLevels);
+                L2PriceLevel* bidDelta = SArena_PushArrayRaw<L2PriceLevel>(scratchArena, MaxL2BookTableLevels);
+                u32 askDeltaCount = 0, bidDeltaCount = 0;
+                ApplyJsonRowsToL2Side(Json::Get(bObj, S("asks")), askDelta, MaxL2BookTableLevels, &askDeltaCount);
+                ApplyJsonRowsToL2Side(Json::Get(bObj, S("bids")), bidDelta, MaxL2BookTableLevels, &bidDeltaCount);
+
+                bool staged = false;
                 bool requestResync = false;
+                bool hasAuth = false;
 
                 SLockAcquire(&ws->L2BookLock);
-                if (!isUpdate)
+                if (ApplyAuthoritativeBooksDelta(&ws->L2Book, &ws->Bbo, instId, isUpdate, hasSeq, seqId, hasPrevSeq, prevSeqId, tsMs,
+                                                 askDelta, askDeltaCount, bidDelta, bidDeltaCount, &requestResync))
                 {
-                    memset(&ws->L2Book, 0, sizeof(ws->L2Book));
-                    SStr_Copy(ws->L2Book.InstId, instId);
-                    ws->L2Book.HasSnapshot = true;
-                    if (hasSeq && seqId > 0) ws->L2Book.LastSeqId = seqId;
-                }
-
-                if (ws->L2Book.HasSnapshot && SStr_CompareIgnoreCaseAscii(ws->L2Book.InstId, instId) == 0)
-                {
-                    const bool duplicateReplay = isUpdate && hasSeq && ws->L2Book.LastSeqId > 0 && seqId > 0 &&
-                                                 seqId <= ws->L2Book.LastSeqId && (!hasPrevSeq || prevSeqId < ws->L2Book.LastSeqId);
-                    const bool seqGap =
-                        isUpdate && hasPrevSeq && prevSeqId > 0 && (ws->L2Book.LastSeqId <= 0 || prevSeqId != ws->L2Book.LastSeqId);
-
-                    if (seqGap)
-                    {
-                        memset(&ws->L2Book, 0, sizeof(ws->L2Book));
-                        requestResync = true;
-                    }
-                    else if (!duplicateReplay)
-                    {
-                        if (isUpdate && hasSeq && seqId > 0) ws->L2Book.LastSeqId = seqId;
-                        const bool hadBothSides = (ws->L2Book.AskCount > 0 && ws->L2Book.BidCount > 0);
-
-                        const bool hasAskRows = ApplyJsonRowsToL2Side(Json::Get(bObj, S("asks")), ws->L2Book.Asks, MaxL2BookTableLevels,
-                                                                      &ws->L2Book.AskCount, true);
-                        const bool hasBidRows = ApplyJsonRowsToL2Side(Json::Get(bObj, S("bids")), ws->L2Book.Bids, MaxL2BookTableLevels,
-                                                                      &ws->L2Book.BidCount, false);
-
-                        if (isUpdate && ws->L2Book.AskCount > 0 && ws->L2Book.BidCount > 0 &&
-                            ws->L2Book.Asks[0].Price <= ws->L2Book.Bids[0].Price)
-                        {
-                            if (hasBidRows && !hasAskRows)
-                                PruneCrossedL2Levels(ws->L2Book.Asks, &ws->L2Book.AskCount, ws->L2Book.Bids[0].Price, true);
-                            else
-                                PruneCrossedL2Levels(ws->L2Book.Bids, &ws->L2Book.BidCount, ws->L2Book.Asks[0].Price, false);
-                        }
-
-                        if (isUpdate && hadBothSides && (ws->L2Book.AskCount == 0 || ws->L2Book.BidCount == 0))
-                        {
-                            memset(&ws->L2Book, 0, sizeof(ws->L2Book));
-                            requestResync = true;
-                        }
-                        else
-                        {
-                            ExportL2BookToWsEvent(ws->L2Book, ev);
-                            shouldEmit = (ev->Book.AskCount > 0 || ev->Book.BidCount > 0);
-                        }
-                    }
-                }
-                else if (isUpdate && !ws->L2Book.HasSnapshot)
-                {
-                    requestResync = true;
+                    staged = SynthesizeMergedL2Book(ws->L2Book, ws->Bbo, &ws->StagedBook);
+                    hasAuth = ws->L2Book.HasSnapshot && (ws->L2Book.AskCount > 0 || ws->L2Book.BidCount > 0);
                 }
                 SLockRelease(&ws->L2BookLock);
 
+                SAtomicStore(&ws->HasAuthoritativeWsBook, hasAuth ? 1u : 0u);
                 if (requestResync)
                 {
                     SAtomicStore(&ws->BookResyncRequested, 1u);
@@ -635,10 +486,14 @@ namespace Trade::Bridge::Detail
                     SEventSignal(&ws->ControlWakeEvent);
                     NotifyWsUiThread(ws);
                 }
-                if (shouldEmit) EnqueueWsEvent(ws, *ev);
+                if (staged)
+                {
+                    SAtomicStore(&ws->StagedBookDirty, 1u);
+                    NotifyWsUiThread(ws);
+                }
             }
         }
-        else if (SStr_Compare(channel, S("trades")) == 0)
+        else if (SStr_Compare(channel, S("trades")) == 0 || SStr_Compare(channel, S("trades-all")) == 0)
         {
             const u32 n = data->ArrayValue.Count;
             const u64 firstTs = ParseJsonU64Flexible(Json::Get(&data->ArrayValue.Items[0], S("ts")), 0);

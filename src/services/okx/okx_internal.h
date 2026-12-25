@@ -1,11 +1,12 @@
 #pragma once
 #include "services/okx/okx_bridge.h"
+#include "services/okx/okx_l2_book.h"
+#include "engine/candle_vault.h"
 #include <type_traits>
 
 namespace Trade::Bridge::Detail
 {
     inline constexpr u64 MinValidEpochMs = 1000000000000ull; // 2001-09-09 UTC (rejects relative uptime ms)
-    inline constexpr u32 MaxL2BookTableLevels = 256;
 
     struct WsPlatformState;
 
@@ -64,13 +65,12 @@ namespace Trade::Bridge::Detail
     enum class WsEventKind : u8
     {
         Ticker = 0,
-        Book = 1,
-        MarkPrice = 2,
-        IndexPrice = 3,
-        FundingRate = 4,
-        OpenInterest = 5,
-        Candle = 6,
-        Trade = 7,
+        MarkPrice = 1,
+        IndexPrice = 2,
+        FundingRate = 3,
+        OpenInterest = 4,
+        Candle = 5,
+        Trade = 6,
     };
 
     struct WsEvent
@@ -96,16 +96,6 @@ namespace Trade::Bridge::Detail
 
             struct
             {
-                f64 AskPx[MaxBookLevels];
-                f64 AskRawSz[MaxBookLevels];
-                u32 AskCount;
-                f64 BidPx[MaxBookLevels];
-                f64 BidRawSz[MaxBookLevels];
-                u32 BidCount;
-            } Book;
-
-            struct
-            {
                 f64 Price;
                 f64 RawSize;
                 u64 TradeId;
@@ -124,23 +114,6 @@ namespace Trade::Bridge::Detail
         };
     };
 
-    struct WsL2PriceLevel
-    {
-        f64 Price;
-        f64 RawSize;
-    };
-
-    struct WsL2BookTable
-    {
-        SChar InstId[32];
-        WsL2PriceLevel Asks[MaxL2BookTableLevels]; // Ascending: index 0 = best ask
-        u32 AskCount;
-        WsL2PriceLevel Bids[MaxL2BookTableLevels]; // Descending: index 0 = best bid
-        u32 BidCount;
-        i64 LastSeqId;
-        bool HasSnapshot;
-    };
-
     struct ParsedRawTrade
     {
         SChar InstId[32];
@@ -152,7 +125,7 @@ namespace Trade::Bridge::Detail
     };
 
     inline constexpr u32 MaxWsSubArgs = 128;
-    inline constexpr u32 MaxStagedWsEvents = 512;
+    inline constexpr u32 MaxStagedWsEvents = 4096;
 
     struct WsSubArg
     {
@@ -177,6 +150,8 @@ namespace Trade::Bridge::Detail
         u32 StatusChanged;
         u32 BookResyncRequested;
         u32 BookRestRefreshNeeded;
+        u32 StagedBookDirty;
+        u32 HasAuthoritativeWsBook;
 
         SLock QueueLock;
         u32 QueueHead;
@@ -184,7 +159,9 @@ namespace Trade::Bridge::Detail
         WsEvent Queue[MaxStagedWsEvents];
 
         SLock L2BookLock;
-        WsL2BookTable L2Book;
+        L2BookTable L2Book;
+        BboOverlay Bbo;
+        MergedL2Snapshot StagedBook;
 
         SLock SubLock;
         u32 DesiredGen;
@@ -236,8 +213,6 @@ namespace Trade::Bridge::Detail
     static_assert(std::is_trivially_destructible_v<MarketPollContext>, "MarketPollContext must remain POD");
     static_assert(std::is_trivially_destructible_v<HistoryFetchContext>, "HistoryFetchContext must remain POD");
     static_assert(std::is_trivially_destructible_v<WsEvent>, "WsEvent must remain POD");
-    static_assert(std::is_trivially_destructible_v<WsL2PriceLevel>, "WsL2PriceLevel must remain POD");
-    static_assert(std::is_trivially_destructible_v<WsL2BookTable>, "WsL2BookTable must remain POD");
     static_assert(std::is_trivially_destructible_v<ParsedRawTrade>, "ParsedRawTrade must remain POD");
     static_assert(std::is_trivially_destructible_v<WsBridgeState>, "WsBridgeState must remain POD");
     static_assert(std::is_trivially_destructible_v<CliExecResult>, "CliExecResult must remain POD");
@@ -251,6 +226,21 @@ namespace Trade::Bridge::Detail
     inline f64 MinF64(f64 a, f64 b)
     {
         return a < b ? a : b;
+    }
+    inline const SChar* OkxRestBaseUrl(OkxSite site)
+    {
+        switch (site)
+        {
+        case OkxSite::Eea:
+            return S("https://my.okx.com");
+        case OkxSite::Us:
+            return S("https://app.okx.com");
+        case OkxSite::Tr:
+            return S("https://tr.okx.com");
+        case OkxSite::Global:
+        default:
+            return S("https://www.okx.com");
+        }
     }
 
     // okx_parser.cpp — pure JSON primitives, market/book/candle/trade & WebSocket parsers (zero OS headers)
@@ -283,7 +273,7 @@ namespace Trade::Bridge::Detail
     void EnrichOkxSnapshotFromMarket(const EngineState* eng, OkxRealSnapshot* snap, const OkxAccountParseMeta& meta);
     void FinalizeOkxSnapshotStatus(OkxRealSnapshot* snap, UiLang lang);
 
-    // okx_bridge.cpp — subscription sets, WS ring buffer, monotonic market clock & UI wake coordination (zero OS headers)
+    // okx_bridge.cpp — subscription sets, WS ring buffer, coalesced book drain, monotonic clock & UI wake coordination
     bool SubArgEquals(const WsSubArg& a, const WsSubArg& b);
     bool SubSetContains(const WsSubSet& set, const WsSubArg& arg);
     bool SubSetEquals(const WsSubSet& a, const WsSubSet& b);
@@ -297,6 +287,7 @@ namespace Trade::Bridge::Detail
     u64 EffectiveMarketNowSec(u64 fallbackFrameTimeUs);
     void NoteLiveAccountSyncAttempt(u64 attemptTimeUs);
     void ResetLiveAutoSyncState();
+    bool WsHasLiveBookForInst(const SChar* instId);
 
     // okx_cli_proc_win32.cpp — Win32 Job Object read-only OKX CLI subprocess runner & browser URL launcher
     bool IsStrictlyReadOnlyOkxArgs(const SChar* args);
@@ -330,26 +321,43 @@ namespace Trade::Bridge::Detail
     bool WsPlatformIsPublicConnected(const WsBridgeState* ws);
     bool WsPlatformIsBusinessConnected(const WsBridgeState* ws);
 
-    // okx_rest_market.cpp — public OKX REST tickers, 12-level orderbook, trades, funding/OI, catalog & shared engine mutators
-    void RestInitialize(SArena* permanentArena, EngineState* eng);
-    void RestShutdown();
-    MarketPollContext* GetMarketPollContext();
-    HistoryFetchContext* GetHistoryFetchContext();
+    // okx_engine_apply.cpp — shared ticker/book/trade/BBO-crossing engine mutators (zero OS headers)
     void SyncMarketPollSlot(MarketPollContext* ctx, EngineState* eng, u32 instIdx);
     void ApplyTickerToEngine(EngineState* eng, const SChar* instId, bool isSwapHint, f64 last, f64 open24, f64 high24, f64 low24,
                              f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles);
     void ApplyRawBookToEngine(EngineState* eng, u32 instIdx, const f64* askPx, const f64* askRawSz, u32 askCount, const f64* bidPx,
                               const f64* bidRawSz, u32 bidCount, u64 updatedMs, bool updateLastFromMid);
+    void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid);
     void ApplyLiveTradeToEngine(EngineState* eng, u32 instIdx, f64 price, f64 rawSize, OrderSide side, u64 tsMs, u64 tradeId, bool fromWs,
                                 bool* outTouchedCandles = nullptr);
-    void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid);
+    void ApplyBboCrossingToEngine(EngineState* eng, u32 instIdx, f64 bestBid, f64 bestAsk, u64 tsMs, bool* outTouchedCandles = nullptr);
+    void ApplyWsCandleToEngine(EngineState* eng, const SChar* instId, const SChar* barName, const CandleBar& rawBar, bool isSwapRawUnits,
+                               u64 frameTimeUs, bool* outTouchedCandles, u32* outTouchedInstIdx);
+
+    // okx_rest_market.cpp — public OKX REST tickers, 50-level orderbook, trades, funding/OI & catalog polling
+    void RestInitialize(SArena* permanentArena, EngineState* eng);
+    void RestShutdown();
+    MarketPollContext* GetMarketPollContext();
+    HistoryFetchContext* GetHistoryFetchContext();
     void RestRequestCatalogRefresh(EngineState* eng);
     void RestRequestMarketRefresh(EngineState* eng, bool includeCandles);
     void RestRequestSelectedBook(EngineState* eng);
     bool RestIsMarketPollInFlight();
-    void RestOnBarChanged(EngineState* eng);
 
-    // okx_rest_candles.cpp — 300-bar REST snapshot & 2048-bar history pagination
+    // okx_rest_candles.cpp — 300-bar REST snapshot & 8192-bar history pagination
     void StartCandleSnapshotRequest(MarketPollContext* ctx, EngineState* eng, const InstrumentSpec& spec);
     void RestRequestMoreHistory(EngineState* eng, u32 instIdx);
+    void RestOnBarChanged(EngineState* eng);
+
+    // okx_candle_cache.cpp — 6-timeframe hot LRU pyramid cache, async .obk disk vault & background warmup
+    void CandleCacheInitialize(SArena* permanentArena, EngineState* eng);
+    void CandleCacheShutdown(EngineState* eng);
+    bool CandleCacheActivateSelection(EngineState* eng);
+    void CandleCacheOnLiveTick(EngineState* eng, u32 instIdx, f64 price, f64 baseVolDelta, u64 tsMs);
+    void CandleCacheOnRestBars(EngineState* eng, u32 instIdx, u32 barIdx, const CandleBar* incoming, u32 inCount, bool isSnapshot,
+                               bool exhausted, u64 nowUs);
+    bool CandleCacheOnWsBar(EngineState* eng, const SChar* instId, u32 barIdx, const CandleBar& bar, bool isSwapRawUnits, bool freshWsTrade,
+                            bool* outTouchedSelected);
+    bool CandleCacheIsSeriesAuthoritative(const SChar* instId, u32 barIdx);
+    void CandleCacheTick(EngineState* eng, u64 frameTimeUs);
 } // namespace Trade::Bridge::Detail

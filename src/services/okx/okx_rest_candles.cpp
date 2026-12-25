@@ -84,84 +84,15 @@ namespace Trade::Bridge::Detail
             const bool hadLiveCandles = ctx->HasLiveCandles[instIdx] && eng->HasLiveCandles[instIdx] && eng->CandleCounts[instIdx] > 0;
             const bool hasLivePrice =
                 ctx->HasLiveTicker[instIdx] || eng->HasLiveBook[instIdx] || ctx->HasLiveTrades[instIdx] || hadLiveCandles;
+            const u64 nowUs = UI::GetFrameTimeUs();
 
+            CandleCacheOnRestBars(eng, instIdx, ctx->CandleReqBarIndex, incoming, inCount, true, false, nowUs);
             if (!hadLiveCandles)
             {
-                memcpy(&eng->Candles[instIdx][0], incoming, inCount * sizeof(CandleBar));
-                eng->CandleCounts[instIdx] = inCount;
                 ctx->HasLiveCandles[instIdx] = true;
                 eng->HasLiveCandles[instIdx] = true;
                 eng->CandleHistoryExhausted[instIdx] = false;
                 eng->CandleResetRevision[instIdx]++;
-            }
-            else
-            {
-                // Preserve older deep-paginated history strictly preceding incoming[0] AND any newer WS bars > incoming[inCount - 1]
-                const u64 firstIncomingTs = incoming[0].TimestampMs;
-                const u64 lastIncomingTs = incoming[inCount - 1].TimestampMs;
-                const u32 oldCount = eng->CandleCounts[instIdx];
-
-                CandleBar newerTail[16] = {};
-                u32 newerCount = 0;
-                u32 newerStart = oldCount;
-                while (newerStart > 0 && eng->Candles[instIdx][newerStart - 1].TimestampMs > lastIncomingTs)
-                    newerStart--;
-                for (u32 k = newerStart; k < oldCount && newerCount < 16; k++)
-                    newerTail[newerCount++] = eng->Candles[instIdx][k];
-
-                // If WS was updating the matching tip bar while the REST snapshot was in flight, preserve expanded High/Low/Volume/Close
-                if (newerCount == 0 && newerStart > 0 && eng->Candles[instIdx][newerStart - 1].TimestampMs == lastIncomingTs)
-                {
-                    const CandleBar& liveTip = eng->Candles[instIdx][newerStart - 1];
-                    CandleBar& restTip = incoming[inCount - 1];
-                    restTip.High = MaxF64(restTip.High, liveTip.High);
-                    restTip.Low =
-                        restTip.Low > 0.0 && liveTip.Low > 0.0 ? MinF64(restTip.Low, liveTip.Low) : MaxF64(restTip.Low, liveTip.Low);
-                    restTip.Volume = MaxF64(restTip.Volume, liveTip.Volume);
-                    if (IsWebSocketConnected() && eng->Instruments[instIdx].LastPrice > 0.0)
-                    {
-                        const f64 livePx = eng->Instruments[instIdx].LastPrice;
-                        restTip.Close = livePx;
-                        if (livePx > restTip.High) restTip.High = livePx;
-                        if (restTip.Low <= 0.0 || livePx < restTip.Low) restTip.Low = livePx;
-                    }
-                }
-
-                u32 keepOlder = 0;
-                while (keepOlder < newerStart && eng->Candles[instIdx][keepOlder].TimestampMs < firstIncomingTs)
-                    keepOlder++;
-
-                const u32 incomingAndNewer = inCount + newerCount;
-                const u32 effectiveInCount =
-                    incomingAndNewer <= MaxCandles ? inCount : (MaxCandles > newerCount ? MaxCandles - newerCount : 0);
-                const u32 effectiveNewer =
-                    incomingAndNewer <= MaxCandles ? newerCount : (newerCount <= MaxCandles ? newerCount : MaxCandles);
-                const u32 tailTotal = effectiveInCount + effectiveNewer;
-
-                if (keepOlder + tailTotal <= MaxCandles)
-                {
-                    if (effectiveInCount > 0)
-                        memcpy(&eng->Candles[instIdx][keepOlder], incoming + (inCount - effectiveInCount),
-                               effectiveInCount * sizeof(CandleBar));
-                    if (effectiveNewer > 0)
-                        memcpy(&eng->Candles[instIdx][keepOlder + effectiveInCount], newerTail + (newerCount - effectiveNewer),
-                               effectiveNewer * sizeof(CandleBar));
-                    eng->CandleCounts[instIdx] = keepOlder + tailTotal;
-                }
-                else
-                {
-                    const u32 maxKeep = MaxCandles > tailTotal ? (MaxCandles - tailTotal) : 0;
-                    const u32 dropPrefix = keepOlder > maxKeep ? (keepOlder - maxKeep) : 0;
-                    if (maxKeep > 0 && dropPrefix > 0)
-                        memmove(&eng->Candles[instIdx][0], &eng->Candles[instIdx][dropPrefix], maxKeep * sizeof(CandleBar));
-                    if (effectiveInCount > 0)
-                        memcpy(&eng->Candles[instIdx][maxKeep], incoming + (inCount - effectiveInCount),
-                               effectiveInCount * sizeof(CandleBar));
-                    if (effectiveNewer > 0)
-                        memcpy(&eng->Candles[instIdx][maxKeep + effectiveInCount], newerTail + (newerCount - effectiveNewer),
-                               effectiveNewer * sizeof(CandleBar));
-                    eng->CandleCounts[instIdx] = maxKeep + tailTotal;
-                }
             }
 
             const u32 finalCount = eng->CandleCounts[instIdx];
@@ -191,10 +122,11 @@ namespace Trade::Bridge::Detail
         {
             if (!hctx || !hctx->Engine) return;
             SChar url[256];
-            const SChar* endpoint = hctx->TriedArchiveEndpoint ? S("https://www.okx.com/api/v5/market/history-candles")
-                                                               : S("https://www.okx.com/api/v5/market/candles");
-            SStr_Format(url, S("%s?instId=%s&bar=%s&after=%llu&limit=100"), endpoint, hctx->InstId, BarIntervalName(hctx->BarIndex),
-                        (unsigned long long)hctx->AfterTsMs);
+            const SChar* baseUrl = OkxRestBaseUrl(hctx->Engine->Prefs.Site);
+            const SChar* path = hctx->TriedArchiveEndpoint ? S("/api/v5/market/history-candles") : S("/api/v5/market/candles");
+            const u32 reqLimit = hctx->TriedArchiveEndpoint ? 100u : 300u;
+            SStr_Format(url, S("%s%s?instId=%s&bar=%s&after=%llu&limit=%u"), baseUrl, path, hctx->InstId, BarIntervalName(hctx->BarIndex),
+                        (unsigned long long)hctx->AfterTsMs, reqLimit);
 
             Http::Request req = {};
             req.Method = Http::Method::Get;
@@ -286,9 +218,12 @@ namespace Trade::Bridge::Detail
                 const u32 take = parsedCount <= room ? parsedCount : room;
                 if (take > 0)
                 {
-                    memmove(&eng->Candles[instIdx][take], &eng->Candles[instIdx][0], curCount * sizeof(CandleBar));
-                    memcpy(&eng->Candles[instIdx][0], parsed + (parsedCount - take), take * sizeof(CandleBar));
-                    eng->CandleCounts[instIdx] = curCount + take;
+                    CandleCacheOnRestBars(eng, instIdx, hc->BarIndex, parsed + (parsedCount - take), take, false,
+                                          eng->CandleCounts[instIdx] + take >= MaxCandles, UI::GetFrameTimeUs());
+                }
+                else if (eng->CandleCounts[instIdx] >= MaxCandles)
+                {
+                    eng->CandleHistoryExhausted[instIdx] = true;
                 }
 
                 eng->CandleHistoryLoading[instIdx] = false;
@@ -318,8 +253,8 @@ namespace Trade::Bridge::Detail
         {
             SStr_Copy(ctx->CandleReqInstId, spec.InstId);
             ctx->CandleReqBarIndex = eng->SelectedBarIndex;
-            SChar url[192];
-            SStr_Format(url, S("https://www.okx.com/api/v5/market/candles?instId=%s&bar=%s&limit=300"), spec.InstId,
+            SChar url[256];
+            SStr_Format(url, S("%s/api/v5/market/candles?instId=%s&bar=%s&limit=300"), OkxRestBaseUrl(eng->Prefs.Site), spec.InstId,
                         BarIntervalName(eng->SelectedBarIndex));
             Http::Request req = {};
             req.Method = Http::Method::Get;
@@ -424,60 +359,6 @@ namespace Trade::Bridge::Detail
         StartHistoryHttpRequest(hist);
     }
 
-    void ApplyRawBookToEngine(EngineState* eng, u32 instIdx, const f64* askPx, const f64* askRawSz, u32 askCount, const f64* bidPx,
-                              const f64* bidRawSz, u32 bidCount, u64 updatedMs, bool updateLastFromMid)
-    {
-        if (!eng || instIdx >= eng->InstrumentCount) return;
-        OrderBookSnapshot& book = eng->Books[instIdx];
-        const InstrumentSpec& spec = eng->Instruments[instIdx];
-        const f64 ctFactor = (spec.Type == InstType::Swap) ? (spec.ContractVal > 0.0 ? spec.ContractVal : 1.0) : 1.0;
-
-        book.AskCount = 0;
-        f64 cumAsk = 0.0;
-        for (u32 i = 0; i < askCount && book.AskCount < MaxBookLevels; i++)
-        {
-            if (askPx[i] <= 0.0 || askRawSz[i] <= 0.0) continue;
-            const f64 sz = askRawSz[i] * ctFactor;
-            cumAsk += sz;
-            book.Asks[book.AskCount++] = {askPx[i], sz, cumAsk};
-        }
-
-        book.BidCount = 0;
-        f64 cumBid = 0.0;
-        for (u32 i = 0; i < bidCount && book.BidCount < MaxBookLevels; i++)
-        {
-            if (bidPx[i] <= 0.0 || bidRawSz[i] <= 0.0) continue;
-            const f64 sz = bidRawSz[i] * ctFactor;
-            cumBid += sz;
-            book.Bids[book.BidCount++] = {bidPx[i], sz, cumBid};
-        }
-
-        if (book.AskCount > 0 || book.BidCount > 0) eng->HasLiveBook[instIdx] = true;
-        FinalizeOrderBookMetrics(eng, instIdx, updatedMs, updateLastFromMid);
-    }
-
-    void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid)
-    {
-        OrderBookSnapshot& book = eng->Books[instIdx];
-        SStr_Copy(book.InstId, eng->Instruments[instIdx].InstId);
-        if (updatedMs >= MinValidEpochMs && updatedMs > book.UpdatedMs) book.UpdatedMs = updatedMs;
-
-        if (book.AskCount > 0 && book.BidCount > 0)
-        {
-            book.Spread = book.Asks[0].Price - book.Bids[0].Price;
-            const f64 mid = (book.Asks[0].Price + book.Bids[0].Price) * 0.5;
-            book.SpreadBps = mid > 0.0 ? (book.Spread / mid) * 10000.0 : 0.0;
-            const f64 totA = book.Asks[book.AskCount - 1].CumSize;
-            const f64 totB = book.Bids[book.BidCount - 1].CumSize;
-            book.ImbalancePct = (totA + totB) > 1e-9 ? ((totB - totA) / (totA + totB)) * 100.0 : 0.0;
-            if (updateLastFromMid || eng->Instruments[instIdx].LastPrice <= 0.0)
-            {
-                eng->Instruments[instIdx].LastPrice = mid;
-                if (eng->Instruments[instIdx].MarkPrice <= 0.0) eng->Instruments[instIdx].MarkPrice = mid;
-            }
-        }
-    }
-
     void RestOnBarChanged(EngineState* eng)
     {
         HistoryFetchContext* hist = GetHistoryFetchContext();
@@ -493,7 +374,6 @@ namespace Trade::Bridge::Detail
             {
                 mkt->HasLiveCandles[i] = false;
                 eng->HasLiveCandles[i] = false;
-                eng->CandleResetRevision[i]++;
                 eng->CandleHistoryLoading[i] = false;
                 eng->CandleHistoryExhausted[i] = false;
             }

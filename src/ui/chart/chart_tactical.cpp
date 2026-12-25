@@ -52,8 +52,6 @@ namespace Trade::Charts::Internal
                 SStr_Format(out, cap, S("%02d:%02d"), t.Hour, t.Minute);
         }
 
-        inline constexpr u32 kDepthCurveSamples = 64;
-
         struct DepthViewFrameState
         {
             SChar InstId[32] = {};
@@ -81,77 +79,23 @@ namespace Trade::Charts::Internal
             f64 AnimMidPrice = 0.0;
             f64 AnimHalfSpan = 1.0;
             f64 AnimMaxCum = 1.0;
-            f32 AnimBidCum[kDepthCurveSamples] = {};
-            f32 AnimAskCum[kDepthCurveSamples] = {};
         };
         static_assert(std::is_trivially_destructible_v<DepthSmoothState>, "DepthSmoothState must remain trivially destructible");
 
         DepthViewFrameState g_depthFrame = {};
         DepthSmoothState g_depthSmooth = {};
 
-        // Piecewise-linear cumulative depth resampling so liquidity walls stay crisp while sparse levels connect smoothly
-        f64 SampleBookSideCumLinear(const BookLevel* lvls, u32 count, f64 midPx, f64 offsetMag, bool isBid)
+        // Exact step-book cumulative depth at price hPx (sum of bids >= hPx or asks <= hPx).
+        f64 ExactStepBookCumAtPrice(const BookLevel* lvls, u32 count, f64 hPx, bool isBid)
         {
-            if (count == 0 || offsetMag <= 1e-15) return 0.0;
-
-            auto distAt = [&](u32 idx) -> f64
+            f64 cum = 0.0;
+            for (u32 i = 0; i < count; i++)
             {
-                const f64 px = lvls[idx].Price;
-                return MaxF(0.0, isBid ? (midPx - px) : (px - midPx));
-            };
-
-            const f64 d0 = distAt(0);
-            if (offsetMag < d0)
-            {
-                return d0 > 1e-12 ? (lvls[0].CumSize * (offsetMag / d0)) : lvls[0].CumSize;
+                const bool included = isBid ? (lvls[i].Price >= hPx - 1e-12) : (lvls[i].Price <= hPx + 1e-12);
+                if (!included) break;
+                cum = lvls[i].CumSize;
             }
-
-            f64 prevD = d0;
-            f64 prevC = lvls[0].CumSize;
-            for (u32 i = 1; i < count; i++)
-            {
-                const f64 curD = MaxF(prevD, distAt(i));
-                const f64 curC = MaxF(prevC, lvls[i].CumSize);
-                if (offsetMag <= curD)
-                {
-                    const f64 seg = curD - prevD;
-                    if (seg <= 1e-12) return curC;
-                    const f64 t = ClampF64((offsetMag - prevD) / seg, 0.0, 1.0);
-                    return prevC + t * (curC - prevC);
-                }
-                prevD = curD;
-                prevC = curC;
-            }
-            return prevC;
-        }
-
-        f32 EvalMonotoneSplineAtX(const f32* xs, const f32* ys, const f32* tangents, u32 count, f32 x)
-        {
-            if (count == 0) return 0.0f;
-            if (x <= xs[0]) return ys[0];
-            if (x >= xs[count - 1]) return ys[count - 1];
-            u32 seg = 0;
-            for (u32 i = 0; i + 1 < count; i++)
-            {
-                if (x <= xs[i + 1])
-                {
-                    seg = i;
-                    break;
-                }
-            }
-            const f32 x0 = xs[seg];
-            const f32 x1 = xs[seg + 1];
-            const f32 span = MaxF32(1e-4f, x1 - x0);
-            const f32 t = ClampF32((x - x0) / span, 0.0f, 1.0f);
-            const f32 y0 = ys[seg];
-            const f32 y1 = ys[seg + 1];
-            const f32 third = span / 3.0f;
-            const f32 lo = MinF32(y0, y1);
-            const f32 hi = MaxF32(y0, y1);
-            const f32 c1 = ClampF32(y0 + tangents[seg] * third, lo, hi);
-            const f32 c2 = ClampF32(y1 - tangents[seg + 1] * third, lo, hi);
-            const f32 u = 1.0f - t;
-            return u * u * u * y0 + 3.0f * u * u * t * c1 + 3.0f * u * t * t * c2 + t * t * t * y1;
+            return cum;
         }
 
         void RenderDepthCanvasBg(UI::Element* el)
@@ -160,8 +104,6 @@ namespace Trade::Charts::Internal
             const i32 w = box.Right - box.Left;
             const i32 h = box.Bottom - box.Top;
             if (w < 40 || h < 36) return;
-
-            ScratchScope scratch(UI::GetArena());
 
             const bool darkWell = Obsidian::IsChartWellDark();
             const Color bg = darkWell ? Obsidian::Tokens::ChartWellDark : Obsidian::Tokens::ChartWellPaper;
@@ -203,21 +145,16 @@ namespace Trade::Charts::Internal
                 return;
             }
 
-            f64 rawPeakCum = 0.0;
-            if (g_depthFrame.BidCount > 0)
-                rawPeakCum = MaxF(rawPeakCum, SampleBookSideCumLinear(g_depthFrame.Bids, g_depthFrame.BidCount, g_depthFrame.MidPrice,
-                                                                      g_depthFrame.HalfSpan, true));
-            if (g_depthFrame.AskCount > 0)
-                rawPeakCum = MaxF(rawPeakCum, SampleBookSideCumLinear(g_depthFrame.Asks, g_depthFrame.AskCount, g_depthFrame.MidPrice,
-                                                                      g_depthFrame.HalfSpan, false));
-            const f64 rawTargetMaxCum = MaxF(1e-9, rawPeakCum * 1.08);
             const f64 rawMid = g_depthFrame.MidPrice;
             const f64 rawHalf = MaxF(1e-9, g_depthFrame.HalfSpan);
+            const f64 rawPeakCum = MaxF(ExactStepBookCumAtPrice(g_depthFrame.Bids, g_depthFrame.BidCount, rawMid - rawHalf, true),
+                                        ExactStepBookCumAtPrice(g_depthFrame.Asks, g_depthFrame.AskCount, rawMid + rawHalf, false));
+            const f64 rawTargetMaxCum = MaxF(1e-9, rawPeakCum * 1.08);
 
             const f32 dt = SampleFrameDt();
             const bool reduced = IsMotionReduced();
             const bool instChanged = (SStr_Compare(g_depthSmooth.BoundInstId, g_depthFrame.InstId) != 0);
-            const bool snapNow = (!g_depthSmooth.Initialized || instChanged || reduced);
+            const bool snapNow = (!g_depthSmooth.Initialized || instChanged || reduced || UI::IsAutomated());
             if (instChanged) SStr_Copy(g_depthSmooth.BoundInstId, 32, g_depthFrame.InstId);
 
             if (snapNow)
@@ -228,37 +165,19 @@ namespace Trade::Charts::Internal
             }
             else
             {
-                if (fabs(rawMid - g_depthSmooth.LatchedMid) > g_depthSmooth.LatchedHalf * 0.025) g_depthSmooth.LatchedMid = rawMid;
-                if (fabs(rawHalf - g_depthSmooth.LatchedHalf) > g_depthSmooth.LatchedHalf * 0.05) g_depthSmooth.LatchedHalf = rawHalf;
-                if (rawTargetMaxCum > g_depthSmooth.LatchedMaxCum * 1.02 || rawTargetMaxCum < g_depthSmooth.LatchedMaxCum * 0.84)
+                if (fabs(rawMid - g_depthSmooth.LatchedMid) > g_depthSmooth.LatchedHalf * 0.008) g_depthSmooth.LatchedMid = rawMid;
+                if (fabs(rawHalf - g_depthSmooth.LatchedHalf) > g_depthSmooth.LatchedHalf * 0.025) g_depthSmooth.LatchedHalf = rawHalf;
+                if (rawTargetMaxCum > g_depthSmooth.LatchedMaxCum * 1.01 || rawTargetMaxCum < g_depthSmooth.LatchedMaxCum * 0.94)
                     g_depthSmooth.LatchedMaxCum = rawTargetMaxCum;
             }
 
             bool depthMoving = false;
-            DampF64(g_depthSmooth.AnimMidPrice, g_depthSmooth.LatchedMid, 26.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
+            DampF64(g_depthSmooth.AnimMidPrice, g_depthSmooth.LatchedMid, 48.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
                     snapNow, depthMoving);
-            DampF64(g_depthSmooth.AnimHalfSpan, g_depthSmooth.LatchedHalf, 26.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
+            DampF64(g_depthSmooth.AnimHalfSpan, g_depthSmooth.LatchedHalf, 48.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
                     snapNow, depthMoving);
-            DampF64(g_depthSmooth.AnimMaxCum, g_depthSmooth.LatchedMaxCum, 26.0, dt, MaxF(1e-11, g_depthSmooth.LatchedMaxCum * 0.0003),
+            DampF64(g_depthSmooth.AnimMaxCum, g_depthSmooth.LatchedMaxCum, 48.0, dt, MaxF(1e-11, g_depthSmooth.LatchedMaxCum * 0.0003),
                     snapNow, depthMoving);
-
-            const f64 sampleMid = g_depthSmooth.AnimMidPrice;
-            const f64 sampleHalf = MaxF(1e-10, g_depthSmooth.AnimHalfSpan);
-            const f64 sampleMaxCum = MaxF(1e-9, g_depthSmooth.AnimMaxCum);
-
-            g_depthSmooth.AnimBidCum[0] = 0.0f;
-            g_depthSmooth.AnimAskCum[0] = 0.0f;
-            for (u32 s = 1; s < kDepthCurveSamples; s++)
-            {
-                const f64 offsetFrac = (f64)s / (f64)(kDepthCurveSamples - 1u);
-                const f64 offsetPx = offsetFrac * sampleHalf;
-                const f64 rawBid = SampleBookSideCumLinear(g_depthFrame.Bids, g_depthFrame.BidCount, sampleMid, offsetPx, true);
-                const f64 rawAsk = SampleBookSideCumLinear(g_depthFrame.Asks, g_depthFrame.AskCount, sampleMid, offsetPx, false);
-                const f32 tBid = (f32)ClampF64(rawBid / sampleMaxCum, 0.0, 1.0);
-                const f32 tAsk = (f32)ClampF64(rawAsk / sampleMaxCum, 0.0, 1.0);
-                DampF32(g_depthSmooth.AnimBidCum[s], tBid, 26.0f, dt, 0.0003f, snapNow, depthMoving);
-                DampF32(g_depthSmooth.AnimAskCum[s], tAsk, 26.0f, dt, 0.0003f, snapNow, depthMoving);
-            }
             g_depthSmooth.Initialized = true;
 
             const f64 animMid = g_depthSmooth.AnimMidPrice;
@@ -272,57 +191,69 @@ namespace Trade::Charts::Internal
             const f32 usableH = (f32)(ph - 4);
             const Color bidCol = darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight;
             const Color askCol = darkWell ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight;
-
-            f32* bidXs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
-            f32* bidYs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
-            f32* bidTan = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
-            f32* askXs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
-            f32* askYs = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
-            f32* askTan = SArena_PushArray<f32>(scratch.Arena(), kDepthCurveSamples);
-
-            const f32 leftSpanW = MaxF32(1.0f, (f32)(midX - plot.Left));
-            const f32 rightSpanW = MaxF32(1.0f, (f32)(plot.Right - midX));
-            for (u32 i = 0; i < kDepthCurveSamples; i++)
-            {
-                const f32 t = (f32)i / (f32)(kDepthCurveSamples - 1u);
-                // Bid: strictly increasing X from plot.Left (deepest sample 63) -> midX (sample 0 == floorY)
-                bidXs[i] = (f32)plot.Left + leftSpanW * t;
-                bidYs[i] = floorY - usableH * ClampF32(g_depthSmooth.AnimBidCum[kDepthCurveSamples - 1u - i], 0.0f, 1.0f);
-
-                // Ask: strictly increasing X from midX (sample 0 == floorY) -> plot.Right (deepest sample 63)
-                askXs[i] = (f32)midX + rightSpanW * t;
-                askYs[i] = floorY - usableH * ClampF32(g_depthSmooth.AnimAskCum[i], 0.0f, 1.0f);
-            }
-
-            ComputeMonotoneTangents(scratch.Arena(), bidXs, bidYs, kDepthCurveSamples, bidTan);
-            ComputeMonotoneTangents(scratch.Arena(), askXs, askYs, kDepthCurveSamples, askTan);
+            auto pxToX = [&](f64 px) -> f32 { return (f32)plot.Left + (f32)pw * (f32)ClampF64((px - leftPx) / fullSpan, 0.0, 1.0); };
+            auto cumToY = [&](f64 cum) -> f32 { return floorY - usableH * (f32)ClampF64(cum / animMaxCum, 0.0, 1.0); };
 
             Renderer::PushClipRect(plot);
 
+            // Authentic Step-Wall Bid Depth Curve (vertical liquidity jumps at each level price)
             if (g_depthFrame.BidCount > 0)
             {
-                const Renderer::PathView bidArea =
-                    BuildFlattenedMonotoneAreaPoly(UI::GetArena(), bidXs, bidYs, bidTan, kDepthCurveSamples, floorY);
-                DrawLayeredAreaFill(bidArea, {plot.Left, plot.Top, midX + 1, plot.Bottom}, bidCol, 0.32f, 0.03f, true, 14);
+                Renderer::PathBuilder pbBid(UI::GetArena(), MaxBookLevels * 2u + 8u);
+                Renderer::PathBuilder pbBidArea(UI::GetArena(), MaxBookLevels * 2u + 8u);
+                f32 curY = floorY;
+                f32 curX = (f32)midX;
+                pbBid.MoveTo(curX, curY);
+                pbBidArea.MoveTo(curX, floorY);
+                for (u32 i = 0; i < g_depthFrame.BidCount; i++)
+                {
+                    const f32 lx = MinF32(curX, pxToX(g_depthFrame.Bids[i].Price));
+                    const f32 ly = cumToY(g_depthFrame.Bids[i].CumSize);
+                    pbBid.LineTo(lx, curY).LineTo(lx, ly);
+                    pbBidArea.LineTo(lx, curY).LineTo(lx, ly);
+                    curX = lx;
+                    curY = ly;
+                    if (g_depthFrame.Bids[i].Price <= leftPx) break;
+                }
+                if (curX > (f32)plot.Left)
+                {
+                    pbBid.LineTo((f32)plot.Left, curY);
+                    pbBidArea.LineTo((f32)plot.Left, curY);
+                }
+                pbBidArea.LineTo((f32)plot.Left, floorY).Close();
 
-                Renderer::PathBuilder pbBid(UI::GetArena(), kDepthCurveSamples * 2 + 4);
-                AppendMonotoneCubicForward(pbBid, bidXs, bidYs, bidTan, kDepthCurveSamples, true);
-                Renderer::DrawPath(
-                    pbBid.View(),
-                    Renderer::PathStyle{}.Stroke(bidCol, 1.65f).Join(Renderer::PathStrokeJoin::Round).Cap(Renderer::PathStrokeCap::Round));
+                DrawLayeredAreaFill(pbBidArea.View(), {plot.Left, plot.Top, midX + 1, plot.Bottom}, bidCol, 0.30f, 0.03f, true, 14);
+                Renderer::DrawPath(pbBid.View(), Renderer::PathStyle{}.Stroke(bidCol, 1.65f).Join(Renderer::PathStrokeJoin::Miter));
             }
 
+            // Authentic Step-Wall Ask Depth Curve
             if (g_depthFrame.AskCount > 0)
             {
-                const Renderer::PathView askArea =
-                    BuildFlattenedMonotoneAreaPoly(UI::GetArena(), askXs, askYs, askTan, kDepthCurveSamples, floorY);
-                DrawLayeredAreaFill(askArea, {midX - 1, plot.Top, plot.Right, plot.Bottom}, askCol, 0.32f, 0.03f, true, 14);
+                Renderer::PathBuilder pbAsk(UI::GetArena(), MaxBookLevels * 2u + 8u);
+                Renderer::PathBuilder pbAskArea(UI::GetArena(), MaxBookLevels * 2u + 8u);
+                f32 curY = floorY;
+                f32 curX = (f32)midX;
+                pbAsk.MoveTo(curX, curY);
+                pbAskArea.MoveTo(curX, floorY);
+                for (u32 i = 0; i < g_depthFrame.AskCount; i++)
+                {
+                    const f32 lx = MaxF32(curX, pxToX(g_depthFrame.Asks[i].Price));
+                    const f32 ly = cumToY(g_depthFrame.Asks[i].CumSize);
+                    pbAsk.LineTo(lx, curY).LineTo(lx, ly);
+                    pbAskArea.LineTo(lx, curY).LineTo(lx, ly);
+                    curX = lx;
+                    curY = ly;
+                    if (g_depthFrame.Asks[i].Price >= rightPx) break;
+                }
+                if (curX < (f32)plot.Right)
+                {
+                    pbAsk.LineTo((f32)plot.Right, curY);
+                    pbAskArea.LineTo((f32)plot.Right, curY);
+                }
+                pbAskArea.LineTo((f32)plot.Right, floorY).Close();
 
-                Renderer::PathBuilder pbAsk(UI::GetArena(), kDepthCurveSamples * 2 + 4);
-                AppendMonotoneCubicForward(pbAsk, askXs, askYs, askTan, kDepthCurveSamples, true);
-                Renderer::DrawPath(
-                    pbAsk.View(),
-                    Renderer::PathStyle{}.Stroke(askCol, 1.65f).Join(Renderer::PathStrokeJoin::Round).Cap(Renderer::PathStrokeCap::Round));
+                DrawLayeredAreaFill(pbAskArea.View(), {midX - 1, plot.Top, plot.Right, plot.Bottom}, askCol, 0.30f, 0.03f, true, 14);
+                Renderer::DrawPath(pbAsk.View(), Renderer::PathStyle{}.Stroke(askCol, 1.65f).Join(Renderer::PathStrokeJoin::Miter));
             }
 
             SChar peakStr[24];
@@ -338,10 +269,9 @@ namespace Trade::Charts::Internal
                 const f64 hPx =
                     MaxF(g_depthFrame.TickSize > 0.0 ? g_depthFrame.TickSize : 1e-10, SnapPriceToTick(rawPx, g_depthFrame.TickSize));
                 const bool onBidSide = (hx <= midX);
-                const f32 dotY = onBidSide ? EvalMonotoneSplineAtX(bidXs, bidYs, bidTan, kDepthCurveSamples, (f32)hx)
-                                           : EvalMonotoneSplineAtX(askXs, askYs, askTan, kDepthCurveSamples, (f32)hx);
-                const f64 normCum = ClampF64((f64)(floorY - dotY) / (f64)MaxF32(1.0f, usableH), 0.0, 1.0);
-                const f64 cumAtPx = normCum * animMaxCum;
+                const f64 cumAtPx = onBidSide ? ExactStepBookCumAtPrice(g_depthFrame.Bids, g_depthFrame.BidCount, hPx, true)
+                                              : ExactStepBookCumAtPrice(g_depthFrame.Asks, g_depthFrame.AskCount, hPx, false);
+                const f32 dotY = cumToY(cumAtPx);
                 const f64 deltaPct = animMid > 1e-12 ? ((hPx - animMid) / animMid) * 100.0 : 0.0;
 
                 const Color sideCol = onBidSide ? bidCol : askCol;

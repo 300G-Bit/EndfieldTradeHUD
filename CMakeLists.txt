@@ -52,11 +52,13 @@ set(OBSIDIAN_APP_SOURCES
     src/core/i18n_zh.cpp
 
     # Engine layer
+    src/engine/candle_vault.cpp
     src/engine/paper_engine.cpp
     src/engine/paper_ledger.cpp
     src/engine/paper_matching.cpp
     src/engine/paper_risk.cpp
     src/engine/paper_storage.cpp
+    src/engine/paper_storage_prefs.cpp
     src/engine/paper_technicals.cpp
 
     # Services layer
@@ -66,8 +68,11 @@ set(OBSIDIAN_APP_SOURCES
     src/services/indicator_satellite_win32.cpp
     src/services/okx/okx_api_win32.cpp
     src/services/okx/okx_bridge.cpp
+    src/services/okx/okx_candle_cache.cpp
     src/services/okx/okx_cli_proc_win32.cpp
     src/services/okx/okx_cli_win32.cpp
+    src/services/okx/okx_engine_apply.cpp
+    src/services/okx/okx_l2_book.cpp
     src/services/okx/okx_parser.cpp
     src/services/okx/okx_parser_account.cpp
     src/services/okx/okx_rest_candles.cpp
@@ -136,15 +141,19 @@ endif()
 loopui_add_test(ObsidianEngineTests
     SOURCES
         tests/engine_tests.cpp
+        tests/stream_vault_tests.cpp
         src/core/i18n.cpp
         src/core/i18n_en.cpp
         src/core/i18n_format.cpp
         src/core/i18n_zh.cpp
+        src/engine/candle_vault.cpp
         src/engine/paper_engine.cpp
         src/engine/paper_ledger.cpp
         src/engine/paper_matching.cpp
         src/engine/paper_risk.cpp
         src/engine/paper_storage.cpp
-        src/engine/paper_technicals.cpp)
+        src/engine/paper_storage_prefs.cpp
+        src/engine/paper_technicals.cpp
+        src/services/okx/okx_l2_book.cpp)
 
 target_include_directories(ObsidianEngineTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

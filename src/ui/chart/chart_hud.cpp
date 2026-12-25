@@ -484,4 +484,199 @@ namespace Trade::Charts::Internal
                              Renderer::TextOverflow::Hidden);
         Renderer::PopClipRect();
     }
+
+    void DrawBollingerOverlay(const ChartPlotFrame& f, const f32* dxs, u32 dCount)
+    {
+        if (!f.Vs->ShowBollinger || dCount < 2) return;
+
+        f32* byUp = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* byMid = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* byLo = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* tUp = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* tMid = SArena_PushArray<f32>(f.Scratch, dCount);
+        f32* tLo = SArena_PushArray<f32>(f.Scratch, dCount);
+
+        for (u32 k = 0; k < dCount; k++)
+        {
+            const u32 idx = f.DrawStart + k;
+            byUp[k] = PriceToY(f, f.Ind->BollUpper[idx]);
+            byMid[k] = PriceToY(f, f.Ind->BollMid[idx]);
+            byLo[k] = PriceToY(f, f.Ind->BollLower[idx]);
+        }
+        ComputeMonotoneTangents(f.Scratch, dxs, byUp, dCount, tUp);
+        ComputeMonotoneTangents(f.Scratch, dxs, byMid, dCount, tMid);
+        ComputeMonotoneTangents(f.Scratch, dxs, byLo, dCount, tLo);
+
+        Renderer::PathBuilder pbBand(UI::GetArena(), dCount * 4 + 8);
+        AppendMonotoneCubicForward(pbBand, dxs, byUp, tUp, dCount, true);
+        AppendMonotoneCubicReverse(pbBand, dxs, byLo, tLo, dCount);
+        pbBand.Close();
+
+        Renderer::PathBuilder pbUp(UI::GetArena(), dCount * 2 + 4);
+        Renderer::PathBuilder pbMid(UI::GetArena(), dCount * 2 + 4);
+        Renderer::PathBuilder pbLo(UI::GetArena(), dCount * 2 + 4);
+        AppendMonotoneCubicForward(pbUp, dxs, byUp, tUp, dCount, true);
+        AppendMonotoneCubicForward(pbMid, dxs, byMid, tMid, dCount, true);
+        AppendMonotoneCubicForward(pbLo, dxs, byLo, tLo, dCount, true);
+
+        const Color bollEdge = WellCyanText(f.Dark);
+        const Color bollMid = WellWarningText(f.Dark);
+        Renderer::DrawPath(pbBand.View(), Renderer::PathStyle{}.Fill(bollEdge.WithOpacity(0.07f)));
+        Renderer::DrawPath(pbUp.View(),
+                           Renderer::PathStyle{}.Stroke(bollEdge.WithOpacity(0.66f), 1.15f).Join(Renderer::PathStrokeJoin::Round));
+        Renderer::DrawPath(pbLo.View(),
+                           Renderer::PathStyle{}.Stroke(bollEdge.WithOpacity(0.66f), 1.15f).Join(Renderer::PathStrokeJoin::Round));
+        Renderer::DrawPath(pbMid.View(),
+                           Renderer::PathStyle{}.Stroke(bollMid.WithOpacity(0.58f), 1.05f).Join(Renderer::PathStrokeJoin::Round));
+    }
+
+    void DrawMainIndicatorOverlays(const ChartPlotFrame& f, const f32* dxs, u32 dCount)
+    {
+        if (f.Vs->ShowEma && dCount >= 2)
+        {
+            f32* ey9 = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* ey21 = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* ey55 = SArena_PushArray<f32>(f.Scratch, dCount);
+            for (u32 k = 0; k < dCount; k++)
+            {
+                const u32 idx = f.DrawStart + k;
+                ey9[k] = PriceToY(f, f.Ind->Ema9[idx]);
+                ey21[k] = PriceToY(f, f.Ind->Ema21[idx]);
+                ey55[k] = PriceToY(f, f.Ind->Ema55[idx]);
+            }
+            DrawSmoothSeriesLine(f.Scratch, dxs, ey55, dCount, WellWarningText(f.Dark).WithOpacity(0.84f), 1.20f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, ey21, dCount, WellCyanText(f.Dark), 1.30f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, ey9, dCount, WellAccentText(f.Dark), 1.45f);
+        }
+
+        if (f.Vs->ShowMa && dCount >= 2)
+        {
+            f32* my20 = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* my60 = SArena_PushArray<f32>(f.Scratch, dCount);
+            f32* my120 = SArena_PushArray<f32>(f.Scratch, dCount);
+            for (u32 k = 0; k < dCount; k++)
+            {
+                const u32 idx = f.DrawStart + k;
+                my20[k] = PriceToY(f, f.Ind->Ma20[idx]);
+                my60[k] = PriceToY(f, f.Ind->Ma60[idx]);
+                my120[k] = PriceToY(f, f.Ind->Ma120[idx]);
+            }
+            DrawSmoothSeriesLine(f.Scratch, dxs, my120, dCount, f.Dark ? Color(0xC57BFF) : Color(0x7B35B8), 1.25f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, my60, dCount, WellMintText(f.Dark), 1.25f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, my20, dCount, f.Dark ? Color(0xF6C844) : Color(0x886A00), 1.25f);
+        }
+
+        if (f.Vs->ShowVwap && dCount >= 2)
+        {
+            f32* vy = SArena_PushArray<f32>(f.Scratch, dCount);
+            for (u32 k = 0; k < dCount; k++)
+                vy[k] = PriceToY(f, f.Ind->Vwap[f.DrawStart + k]);
+            DrawSmoothSeriesLine(f.Scratch, dxs, vy, dCount, WellMintText(f.Dark).WithOpacity(0.92f), 1.35f);
+        }
+
+        if (f.Vs->ShowSar && dCount >= 1)
+        {
+            const f32 dotR = ClampF32(f.StepX * 0.16f, 1.3f, 2.7f);
+            for (u32 k = 0; k < dCount; k++)
+            {
+                if (!IsBarGlyphIntact(dxs[k], dotR + 0.5f, f.PricePlot.Left, f.PricePlot.Right)) continue;
+                const u32 idx = f.DrawStart + k;
+                const f32 sy = PriceToY(f, f.Ind->SarVal[idx]);
+                const Color sCol = f.Ind->SarBull[idx] != 0 ? f.BullCol : f.BearCol;
+                Renderer::FillEllipse(dxs[k], sy, dotR, dotR, sCol.WithOpacity(0.88f));
+            }
+        }
+    }
+
+    void BuildOverlayReadoutSpans(const ChartPlotFrame& f, ColoredTextBuf* outBuf)
+    {
+        if (!outBuf) return;
+        *outBuf = {};
+        if (!f.HasOverlayStrip) return;
+
+        constexpr bool kDarkBar = true;
+        auto beginGroup = [&]()
+        {
+            if (outBuf->Len > 0) outBuf->Append(S("  │  "), Color(0x4E5652));
+        };
+
+        if (f.Vs->ShowEma)
+        {
+            beginGroup();
+            SChar a[24], b[24], c[24], s9[28], s21[28], s55[28];
+            FormatPrice(a, 24, f.Ind->Ema9[f.InspectIdx], f.Spec->TickSize);
+            FormatPrice(b, 24, f.Ind->Ema21[f.InspectIdx], f.Spec->TickSize);
+            FormatPrice(c, 24, f.Ind->Ema55[f.InspectIdx], f.Spec->TickSize);
+            SStr_Format(s9, S("EMA9 %s"), a);
+            SStr_Format(s21, S("21 %s"), b);
+            SStr_Format(s55, S("55 %s"), c);
+            outBuf->Append(s9, WellAccentText(kDarkBar), true);
+            outBuf->Append(S("/"));
+            outBuf->Append(s21, WellCyanText(kDarkBar), true);
+            outBuf->Append(S("/"));
+            outBuf->Append(s55, WellWarningText(kDarkBar));
+        }
+        if (f.Vs->ShowMa)
+        {
+            beginGroup();
+            SChar a[24], b[24], c[24], s20[28], s60[28], s120[32];
+            FormatPrice(a, 24, f.Ind->Ma20[f.InspectIdx], f.Spec->TickSize);
+            FormatPrice(b, 24, f.Ind->Ma60[f.InspectIdx], f.Spec->TickSize);
+            FormatPrice(c, 24, f.Ind->Ma120[f.InspectIdx], f.Spec->TickSize);
+            SStr_Format(s20, S("MA20 %s"), a);
+            SStr_Format(s60, S("60 %s"), b);
+            SStr_Format(s120, S("120 %s"), c);
+            outBuf->Append(s20, Color(0xF6C844));
+            outBuf->Append(S("/"));
+            outBuf->Append(s60, WellMintText(kDarkBar));
+            outBuf->Append(S("/"));
+            outBuf->Append(s120, Color(0xC57BFF));
+        }
+        if (f.Vs->ShowBollinger)
+        {
+            beginGroup();
+            SChar m[20], u[20], l[20], sMid[28], sBand[52];
+            FormatPrice(m, 20, f.Ind->BollMid[f.InspectIdx], f.Spec->TickSize);
+            FormatPrice(u, 20, f.Ind->BollUpper[f.InspectIdx], f.Spec->TickSize);
+            FormatPrice(l, 20, f.Ind->BollLower[f.InspectIdx], f.Spec->TickSize);
+            SStr_Format(sMid, S("BOLL %s"), m);
+            SStr_Format(sBand, S("[%s..%s]"), l, u);
+            outBuf->Append(sMid, WellWarningText(kDarkBar));
+            outBuf->Append(S(" "));
+            outBuf->Append(sBand, WellCyanText(kDarkBar));
+        }
+        if (f.Vs->ShowVwap)
+        {
+            beginGroup();
+            SChar v[20], seg[36];
+            FormatPrice(v, 20, f.Ind->Vwap[f.InspectIdx], f.Spec->TickSize);
+            SStr_Format(seg, S("VWAP %s"), v);
+            outBuf->Append(seg, WellMintText(kDarkBar), true);
+        }
+        if (f.Vs->ShowSar)
+        {
+            beginGroup();
+            SChar s[20], seg[36];
+            FormatPrice(s, 20, f.Ind->SarVal[f.InspectIdx], f.Spec->TickSize);
+            SStr_Format(seg, S("SAR %s"), s);
+            outBuf->Append(seg, f.Ind->SarBull[f.InspectIdx] != 0 ? WellPositiveText(kDarkBar) : WellNegativeText(kDarkBar));
+        }
+    }
+
+    void DrawOverlayReadoutStrip(const ChartPlotFrame& f)
+    {
+        if (!f.HistoryLoading) return;
+
+        const SChar* loadTxt = f.Vs->UseChinese ? S(" ◄ 加载历史K线... ") : S(" ◄ LOADING HISTORY... ");
+        const Font::Family lFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
+        const SString sLoad = FrameText(loadTxt);
+        const Renderer::FontSpec loadFontSpec = TabularFont(lFont, 9, Renderer::FontStyle_Bold);
+        const Size16 lsz = Renderer::MeasureString(sLoad, loadFontSpec);
+        const i32 topY = f.PricePlot.Top + 4;
+        const Rect32 lRect = {f.PricePlot.Left + 6, topY, f.PricePlot.Left + 12 + (i32)lsz.Width, topY + 15};
+        Obsidian::DrawClosedChamferTag(lRect, 4.0f, 0, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Cyan);
+        Renderer::FillRect({lRect.Left, lRect.Top, lRect.Left + 2, lRect.Bottom}, Obsidian::Tokens::Cyan);
+        Renderer::DrawString(sLoad, lRect, Obsidian::Tokens::Cyan, loadFontSpec, Renderer::TextAlign::Center,
+                             Renderer::TextOverflow::Hidden);
+    }
 } // namespace Trade::Charts::Internal

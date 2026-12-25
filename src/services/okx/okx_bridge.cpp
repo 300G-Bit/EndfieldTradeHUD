@@ -107,11 +107,11 @@ namespace Trade::Bridge
 
             for (;;)
             {
-                Detail::WsEvent batch[8];
+                Detail::WsEvent batch[64];
                 u32 batchCount = 0;
 
                 SLockAcquire(&g_ws->QueueLock);
-                while (batchCount < 8 && g_ws->QueueHead != g_ws->QueueTail)
+                while (batchCount < 64 && g_ws->QueueHead != g_ws->QueueTail)
                 {
                     batch[batchCount++] = g_ws->Queue[g_ws->QueueHead];
                     g_ws->QueueHead = (g_ws->QueueHead + 1) % Detail::MaxStagedWsEvents;
@@ -138,16 +138,6 @@ namespace Trade::Bridge
                                                     ev.Ticker.Low24h, ev.Ticker.Vol24hRaw, ev.Ticker.VolCcy24hRaw, ev.TsMs, true,
                                                     &touchedSel);
                         if (touchedSel && eng->SelectedInstrument < MaxInstruments) touchedTech[eng->SelectedInstrument] = true;
-                        break;
-                    }
-                    case Detail::WsEventKind::Book:
-                    {
-                        const i32 idx = FindInstrumentIndex(eng, ev.InstId);
-                        if (idx >= 0)
-                        {
-                            Detail::ApplyRawBookToEngine(eng, (u32)idx, ev.Book.AskPx, ev.Book.AskRawSz, ev.Book.AskCount, ev.Book.BidPx,
-                                                         ev.Book.BidRawSz, ev.Book.BidCount, ev.TsMs, false);
-                        }
                         break;
                     }
                     case Detail::WsEventKind::Trade:
@@ -226,90 +216,37 @@ namespace Trade::Bridge
                     }
                     case Detail::WsEventKind::Candle:
                     {
-                        if (SStr_Compare(ev.BarName, BarIntervalName(eng->SelectedBarIndex)) != 0) break;
-                        const i32 idx = FindInstrumentIndex(eng, ev.InstId);
-                        if (idx < 0) break;
-
-                        const u32 instIdx = (u32)idx;
-                        Detail::SyncMarketPollSlot(mkt, eng, instIdx);
-                        InstrumentSpec& s = eng->Instruments[instIdx];
-                        CandleBar bar = ev.Candle;
-                        if (s.Type == InstType::Swap && !ev.HasAux2)
-                        {
-                            const f64 ctVal = s.ContractVal > 0.0 ? s.ContractVal : 1.0;
-                            bar.Volume *= ctVal;
-                        }
-
-                        u32 cc = eng->CandleCounts[instIdx];
-                        if (mkt && mkt->HasLiveCandles[instIdx] && eng->HasLiveCandles[instIdx] && cc > 0)
-                        {
-                            CandleBar& tip = eng->Candles[instIdx][cc - 1];
-                            const bool freshWsTrade = mkt->LastWsTradeUs[instIdx] > 0 && (frameTimeUs >= mkt->LastWsTradeUs[instIdx]) &&
-                                                      (frameTimeUs - mkt->LastWsTradeUs[instIdx] < 2000000ull);
-                            if (bar.TimestampMs == tip.TimestampMs)
-                            {
-                                tip.Open = bar.Open;
-                                tip.High = Detail::MaxF64(bar.High, tip.High);
-                                tip.Low = (tip.Low > 0.0) ? Detail::MinF64(bar.Low, tip.Low) : bar.Low;
-                                tip.Volume = Detail::MaxF64(bar.Volume, tip.Volume);
-                                if (!freshWsTrade && bar.Close > 0.0)
-                                {
-                                    tip.Close = bar.Close;
-                                    s.LastPrice = bar.Close;
-                                    if (s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = bar.Close;
-                                }
-                                touchedTech[instIdx] = true;
-                            }
-                            else if (bar.TimestampMs > tip.TimestampMs)
-                            {
-                                if (!freshWsTrade && bar.Close > 0.0)
-                                {
-                                    s.LastPrice = bar.Close;
-                                    if (s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = bar.Close;
-                                }
-                                if (cc < MaxCandles)
-                                {
-                                    eng->Candles[instIdx][cc] = bar;
-                                    eng->CandleCounts[instIdx] = cc + 1;
-                                }
-                                else
-                                {
-                                    memmove(&eng->Candles[instIdx][0], &eng->Candles[instIdx][1], (MaxCandles - 1) * sizeof(CandleBar));
-                                    eng->Candles[instIdx][MaxCandles - 1] = bar;
-                                }
-                                touchedTech[instIdx] = true;
-                            }
-                            else if (cc >= 2 && bar.TimestampMs == eng->Candles[instIdx][cc - 2].TimestampMs)
-                            {
-                                eng->Candles[instIdx][cc - 2] = bar;
-                                touchedTech[instIdx] = true;
-                            }
-                        }
-                        else if (mkt && !eng->HasLiveCandles[instIdx])
-                        {
-                            if (bar.Close > 0.0 && !mkt->HasLiveTicker[instIdx] && !eng->HasLiveBook[instIdx] &&
-                                !mkt->HasLiveTrades[instIdx])
-                            {
-                                s.LastPrice = bar.Close;
-                                if (s.Type == InstType::Spot || s.MarkPrice <= 0.0) s.MarkPrice = bar.Close;
-                            }
-                            if (instIdx == eng->SelectedInstrument && mkt->CandleReq == Http::InvalidRequestId)
-                            {
-                                const u64 elapsedCandleUs =
-                                    frameTimeUs >= mkt->LastCandlePollUs ? (frameTimeUs - mkt->LastCandlePollUs) : 0ull;
-                                if (elapsedCandleUs >= 3000000ull)
-                                {
-                                    mkt->LastCandlePollUs = frameTimeUs;
-                                    Detail::StartCandleSnapshotRequest(mkt, eng, s);
-                                }
-                                else
-                                {
-                                    UI::RequestFrameAfter(3000000ull - elapsedCandleUs);
-                                }
-                            }
-                        }
+                        bool touched = false;
+                        u32 tIdx = 0;
+                        Detail::ApplyWsCandleToEngine(eng, ev.InstId, ev.BarName, ev.Candle, ev.IsSwap && !ev.HasAux2, frameTimeUs,
+                                                      &touched, &tIdx);
+                        if (touched && tIdx < MaxInstruments) touchedTech[tIdx] = true;
                         break;
                     }
+                    }
+                }
+            }
+
+            // Drain latest coalesced 10ms BBO/50-level L2 book snapshot outside the event queue
+            if (SAtomicExchange(&g_ws->StagedBookDirty, 0u) != 0)
+            {
+                Detail::MergedL2Snapshot snap = {};
+                SLockAcquire(&g_ws->L2BookLock);
+                snap = g_ws->StagedBook;
+                SLockRelease(&g_ws->L2BookLock);
+
+                if (snap.InstId[0] && (snap.AskCount > 0 || snap.BidCount > 0))
+                {
+                    drained++;
+                    if (snap.TsMs >= Detail::MinValidEpochMs && snap.TsMs > latestTsMs) latestTsMs = snap.TsMs;
+                    const i32 idx = FindInstrumentIndex(eng, snap.InstId);
+                    if (idx >= 0)
+                    {
+                        Detail::ApplyRawBookToEngine(eng, (u32)idx, snap.AskPx, snap.AskRawSz, snap.AskCount, snap.BidPx, snap.BidRawSz,
+                                                     snap.BidCount, snap.TsMs, false);
+                        bool touchedFromBbo = false;
+                        Detail::ApplyBboCrossingToEngine(eng, (u32)idx, snap.BestBidPx, snap.BestAskPx, snap.TsMs, &touchedFromBbo);
+                        if (touchedFromBbo) touchedTech[idx] = true;
                     }
                 }
             }
@@ -380,11 +317,11 @@ namespace Trade::Bridge
             const u32 selIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
             const InstrumentSpec& sel = eng->Instruments[selIdx];
 
-            // 1. Highest priority: SelectedInstrument live channels (10ms BBO + 50-level L2 books + public trades tape + tickers + mark/index)
+            // 1. Highest priority: SelectedInstrument live channels (10ms BBO + authoritative L2 books + mark/index + unaggregated trades-all)
             SubSetAddUnique(outPub, "tickers", sel.InstId);
             SubSetAddUnique(outPub, "bbo-tbt", sel.InstId);
             SubSetAddUnique(outPub, "books", sel.InstId);
-            SubSetAddUnique(outPub, "trades", sel.InstId);
+            if (!WsPlatformIsBusinessConnected(g_ws)) SubSetAddUnique(outPub, "trades", sel.InstId);
             SubSetAddUnique(outPub, "mark-price", sel.InstId);
 
             SChar indexId[32];
@@ -423,13 +360,17 @@ namespace Trade::Bridge
                 if (eng->Instruments[i].InWatchlist) SubSetAddUnique(outPub, "tickers", eng->Instruments[i].InstId);
             }
 
-            char candleChan[24] = {};
-            u32 chanLen = 0;
-            AppendAscii(candleChan, sizeof(candleChan), &chanLen, "candle");
-            char barAscii[12] = {};
-            CopySCharToSafeAscii(BarIntervalName(eng->SelectedBarIndex), barAscii, sizeof(barAscii));
-            AppendAscii(candleChan, sizeof(candleChan), &chanLen, barAscii);
-            SubSetAddUnique(outBiz, candleChan, sel.InstId);
+            SubSetAddUnique(outBiz, "trades-all", sel.InstId);
+            for (u32 b = 0; b < MaxBarIntervals; b++)
+            {
+                char candleChan[24] = {};
+                u32 chanLen = 0;
+                AppendAscii(candleChan, sizeof(candleChan), &chanLen, "candle");
+                char barAscii[12] = {};
+                CopySCharToSafeAscii(BarIntervalName(b), barAscii, sizeof(barAscii));
+                AppendAscii(candleChan, sizeof(candleChan), &chanLen, barAscii);
+                SubSetAddUnique(outBiz, candleChan, sel.InstId);
+            }
         }
 
         void RetainWsBridgeState(WsBridgeState* ws)
@@ -511,6 +452,16 @@ namespace Trade::Bridge
             g_lastAutoSyncAuthSig = 0xFFu;
             g_lastLiveAutoSyncUs = 0;
         }
+
+        bool WsHasLiveBookForInst(const SChar* instId)
+        {
+            if (!g_ws || !instId || !instId[0] || SAtomicLoad(&g_ws->HasAuthoritativeWsBook) == 0) return false;
+            SLockAcquire(&g_ws->L2BookLock);
+            const bool match = g_ws->L2Book.HasSnapshot && (g_ws->L2Book.AskCount > 0 || g_ws->L2Book.BidCount > 0) &&
+                               SStr_CompareIgnoreCaseAscii(g_ws->L2Book.InstId, instId) == 0;
+            SLockRelease(&g_ws->L2BookLock);
+            return match;
+        }
     } // namespace Detail
 
     void Initialize(SArena* permanentArena, EngineState* eng)
@@ -518,6 +469,7 @@ namespace Trade::Bridge
         Detail::CliInitialize(permanentArena, eng);
         Detail::ApiInitialize(permanentArena, eng);
         Detail::RestInitialize(permanentArena, eng);
+        Detail::CandleCacheInitialize(permanentArena, eng);
 
         static_assert(sizeof(Detail::WsBridgeState) <= 2 * 1024 * 1024, "WsBridgeState must fit within okx_ws_state arena reserve");
         SArena* wsStateArena = SArena_Create({.Name = "okx_ws_state", .Reserve = 4 * 1024 * 1024, .Flags = SArenaFlag::Untracked});
@@ -567,6 +519,7 @@ namespace Trade::Bridge
         Detail::ApiBeginShutdownCancel();
 
         Detail::WsBridgeState* ws = g_ws;
+        EngineState* eng = ws ? ws->Engine : nullptr;
         g_ws = nullptr;
         if (ws)
         {
@@ -578,6 +531,7 @@ namespace Trade::Bridge
 
         Detail::CliFinishShutdown();
         Detail::ApiFinishShutdown();
+        Detail::CandleCacheShutdown(eng);
         Detail::RestShutdown();
         g_maxLiveMarketTsMs = 0;
         g_maxLiveMarketAnchorUs = 0;
@@ -651,6 +605,7 @@ namespace Trade::Bridge
 
         // Seamless read-only Live mode initial auto-connect + 30s background account refresh
         MaybeAutoSyncLiveAccount(eng, frameTimeUs);
+        Detail::CandleCacheTick(eng, frameTimeUs);
 
         const u32 selIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
         const bool wsLive = IsWebSocketConnected();

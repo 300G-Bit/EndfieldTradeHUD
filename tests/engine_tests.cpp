@@ -517,6 +517,8 @@ namespace
     };
 } // namespace
 
+u32 RunStreamVaultTests(SArena* arena, u32* ioChecks, u32* ioFailures);
+
 int main()
 {
     g_testArena = SArena_Create({.Name = "ObsidianEngineTests"});
@@ -533,7 +535,10 @@ int main()
         printf("%s %s\n", ok ? "PASS" : "FAIL", c_tests[i].Name);
     }
 
-    printf("%u of %u engine test suites passed (%u checks)\n", total - failedCases, total, g_checks);
+    const u32 extraTotal = 4;
+    failedCases += RunStreamVaultTests(g_testArena, &g_checks, &g_failures);
+
+    printf("%u of %u engine test suites passed (%u checks)\n", (total + extraTotal) - failedCases, total + extraTotal, g_checks);
     SArena_Release(g_testArena);
     g_testArena = nullptr;
     return failedCases == 0 ? 0 : 1;

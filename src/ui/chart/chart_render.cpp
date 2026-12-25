@@ -279,7 +279,27 @@ namespace Trade::Charts::Internal
         {
             vs->LastTickDir = spec.LastTickDir;
         }
-        vs->AnimLastPx = spec.LastPrice;
+        // Subpixel 120Hz smooth live tip K-line close/high/low + instantaneous right-axis pill text (spec.LastPrice)
+        const CandleBar& rawTip = bars[totalBars - 1u];
+        const f64 targetTipPx = spec.LastPrice > 0.0 ? spec.LastPrice : rawTip.Close;
+        const bool snapTip = (!vs->ScaleInitialized || reduced || UI::IsAutomated() || vs->AnimLastPx <= 0.0 ||
+                              vs->AnimTipBarTs != rawTip.TimestampMs || fabs(targetTipPx - vs->AnimLastPx) > targetSpan * 0.35);
+        if (snapTip)
+        {
+            vs->AnimTipBarTs = rawTip.TimestampMs;
+            vs->AnimLastPx = targetTipPx;
+            vs->AnimTipHigh = MaxF(rawTip.High, targetTipPx);
+            vs->AnimTipLow = rawTip.Low > 0.0 ? MinF(rawTip.Low, targetTipPx) : targetTipPx;
+        }
+        else
+        {
+            const f64 tipEps = MaxF(1e-13, targetSpan / MaxF(5000.0, (f64)priceH * 25.0));
+            DampF64(vs->AnimLastPx, targetTipPx, 42.0, dt, tipEps, reduced, needAnim);
+            const f64 targetTipHi = MaxF(rawTip.High, vs->AnimLastPx);
+            const f64 targetTipLo = rawTip.Low > 0.0 ? MinF(rawTip.Low, vs->AnimLastPx) : vs->AnimLastPx;
+            DampF64(vs->AnimTipHigh, targetTipHi, 48.0, dt, tipEps, reduced, needAnim);
+            DampF64(vs->AnimTipLow, targetTipLo, 48.0, dt, tipEps, reduced, needAnim);
+        }
 
         if (!vs->ScaleInitialized || reduced)
         {

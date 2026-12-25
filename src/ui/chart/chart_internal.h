@@ -153,6 +153,20 @@ namespace Trade::Charts::Internal
         f64 LastClose = 0.0;
         f64 LastVolume = 0.0;
 
+        // Cached n-2 recurrence state for O(1) live-tip incremental indicator updates
+        f64 PrevMacdEma12 = 0.0;
+        f64 PrevMacdEma26 = 0.0;
+        f64 PrevRsiGain6 = 0.0;
+        f64 PrevRsiLoss6 = 0.0;
+        f64 PrevRsiGain14 = 0.0;
+        f64 PrevRsiLoss14 = 0.0;
+        f64 PrevRsiGain24 = 0.0;
+        f64 PrevRsiLoss24 = 0.0;
+        f64 PrevSarCur = 0.0;
+        f64 PrevSarEp = 0.0;
+        f64 PrevSarAf = 0.02;
+        u8 PrevSarBull = 1u;
+
         f64 Ema9[MaxCandles] = {};
         f64 Ema21[MaxCandles] = {};
         f64 Ema55[MaxCandles] = {};

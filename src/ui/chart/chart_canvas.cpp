@@ -504,6 +504,7 @@ namespace Trade::Charts
 
         const f32 vis = Internal::MaxF32(vs->VisibleBarsF, vs->TargetVisibleBarsF);
         const f32 pan = Internal::MaxF32(vs->PanBarsF, vs->TargetPanBarsF);
-        return ((f32)totalBars - pan - vis) < 48.0f;
+        const f32 lookahead = Internal::MaxF32(360.0f, vis * 3.0f + (vs->PanVelocityF > 0.0f ? vs->PanVelocityF * 1.6f : 0.0f));
+        return ((f32)totalBars - pan - vis) < lookahead;
     }
 } // namespace Trade::Charts

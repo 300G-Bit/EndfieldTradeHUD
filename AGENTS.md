@@ -23,7 +23,7 @@ Its local SDK path lives in `loopui.json`. Make application changes under `src/`
     - `/api/v5/account/positions`
     - `/api/v5/account/trade-fee?instType=SPOT`
     - `/api/v5/account/trade-fee?instType=SWAP`
-- All public market feeds (WebSocket `/ws/v5/public` incl. `bbo-tbt`/`books`/`trades`/`tickers`, `/ws/v5/business`, REST `/api/v5/market/*`, `/api/v5/public/*`) are strictly read-only.
+- All public market feeds (WebSocket `/ws/v5/public` incl. `bbo-tbt`/`books`/`trades`/`tickers`, `/ws/v5/business` incl. `trades-all`/`candle*`, REST `/api/v5/market/*`, `/api/v5/public/*`) are strictly read-only.
 
 ---
 
@@ -34,14 +34,15 @@ Follow LoopUI's strict downward layering (`app.cpp` -> `ui/` -> `services/` -> `
 ```text
 src/
 ├── core/        # Pure POD types, math/formatters, i18n (.h + .cpp); zero UI/network/OS deps
-├── engine/      # Pure paper-trading ledger, matching, risk, technicals, persistence; zero UI/network deps
-├── services/    # External I/O & platform backends (okx/, window_placement*, indicator_satellite*); OS headers isolated to *_win32.cpp
-├── ui/          # Modular Industrial v3 theme (theme/obsidian_theme.h), charts/10 sub-indicators/orderbook (chart/), UI panels (panels/)
+├── engine/      # Pure paper-trading ledger, matching, risk, technicals, candle_vault (.obk), persistence (+ paper_storage_prefs.cpp); zero UI/network deps
+├── services/    # External I/O & platform backends (okx/ incl. okx_l2_book/okx_candle_cache/okx_engine_apply, window_placement*, indicator_satellite*); OS headers isolated to *_win32.cpp
+├── ui/          # Modular Industrial v3 theme (theme/obsidian_theme.h), charts/10 sub-indicators/orderbook/step-wall depth (chart/), UI panels (panels/)
 └── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~220-350 lines)
 tests/
-├── app.test         # End-to-end LoopUI automation suite (Top-Chart/Bottom-3-Deck, 10 sub-indicators, detach/dock, blotter, settings)
-├── hardening.test   # Dual-theme (Obsidian/Mineral) regression suite (ConfirmBand FocusScope, SWAP margin/ReduceOnly, indicators)
-└── engine_tests.cpp # Headless C++20 deterministic unit tests (ObsidianEngineTests via CTest)
+├── app.test              # End-to-end LoopUI automation suite (Top-Chart/Bottom-3-Deck, 10 sub-indicators, detach/dock, blotter, settings)
+├── hardening.test        # Dual-theme (Obsidian/Mineral) regression suite (ConfirmBand FocusScope, SWAP margin/ReduceOnly, indicators)
+├── engine_tests.cpp      # Headless C++20 deterministic unit tests (ObsidianEngineTests via CTest)
+└── stream_vault_tests.cpp # L2 BBO overlay/seq-gap, UTC+8 bucketing, pyramid roll-up, gap-healing merge & .obk vault corruption tests
 ```
 
 ### Layering & Isolation Rules

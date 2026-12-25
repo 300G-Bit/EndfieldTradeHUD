@@ -6,7 +6,7 @@
 namespace Trade::Satellite::Detail
 {
     inline constexpr u32 kShmMagic = 0x45465341u; // 'EFSA'
-    inline constexpr u32 kShmVersion = 3u;
+    inline constexpr u32 kShmVersion = 4u;
     inline constexpr i32 kSatMinWidth = 360;
     inline constexpr i32 kSatMinHeight = 160;
     inline constexpr i32 kSatDefaultWidth = 720;

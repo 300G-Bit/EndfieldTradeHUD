@@ -296,7 +296,7 @@ namespace Trade::Bridge::Detail
             char* msgBuf = SArena_PushArrayRaw<char>(wsArena, maxMsgBytes);
             char* chunkBuf = SArena_PushArrayRaw<char>(wsArena, chunkBytes);
 
-            u32 backoffMs = 1500;
+            u32 backoffMs = 300;
 
             while (SAtomicLoad(&bridge->StopRequested) == 0)
             {
@@ -358,7 +358,7 @@ namespace Trade::Bridge::Detail
 
                                     if (SyncEndpointSubscriptions(ep))
                                     {
-                                        backoffMs = 1500;
+                                        backoffMs = 300;
                                         SAtomicStore(&ep->Connected, 1);
                                         SAtomicStore(&bridge->StatusChanged, 1);
                                         NotifyWsUiThread(bridge);
@@ -429,7 +429,14 @@ namespace Trade::Bridge::Detail
                         NotifyWsUiThread(bridge);
                     }
                     SEventWaitFor(&ep->StopEvent, backoffMs);
-                    backoffMs = backoffMs < 5000 ? (backoffMs + 1200 > 5000 ? 5000 : backoffMs + 1200) : 5000;
+                    if (backoffMs < 800)
+                        backoffMs = 800;
+                    else if (backoffMs < 1800)
+                        backoffMs = 1800;
+                    else if (backoffMs < 3500)
+                        backoffMs = 3500;
+                    else
+                        backoffMs = 5000;
                 }
                 else
                 {

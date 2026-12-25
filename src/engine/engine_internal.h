@@ -65,4 +65,10 @@ namespace Trade::EngineDetail
     void LiquidateSwapPositionAt(EngineState* eng, PaperLedger* ledger, u32 posIdx, f64 execPx, f64 tickSize, u64 nowSec);
     bool SettleSwapFundingIfDue(EngineState* eng, PaperLedger* ledger, u64 nowSec);
     bool StepPositionTriggersAndLiquidation(EngineState* eng, PaperLedger* ledger, u64 nowSec);
+
+    // UI preferences & window placement storage (paper_storage_prefs.cpp)
+    f64 StorageSanitizeFinite(f64 v, f64 fallback, f64 minVal) noexcept;
+    f32 StorageClampF32(f32 v, f32 minVal, f32 maxVal, f32 fallback) noexcept;
+    void SerializeUiPreferences(SArena* a, Json::Value* root, const EngineState* eng);
+    void DeserializeUiPreferences(EngineState* eng, const Json::Value* root);
 } // namespace Trade::EngineDetail

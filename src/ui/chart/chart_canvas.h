@@ -96,6 +96,9 @@ namespace Trade::Charts
         f64 AnimMinPx;
         f64 AnimMaxPx;
         f64 AnimLastPx;
+        u64 AnimTipBarTs;
+        f64 AnimTipHigh;
+        f64 AnimTipLow;
         f64 PrevObservedLastPx;
         f64 LatchedMinPx;
         f64 LatchedMaxPx;

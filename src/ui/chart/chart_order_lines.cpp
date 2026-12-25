@@ -496,20 +496,27 @@ namespace Trade::Charts::Internal
             }
         }
 
-        // High-Density Directional Live Price & Trade Execution Line (2px dash / 2px gap + tip terminal anchor)
+        // Subpixel High-Density Directional Live Price & Trade Execution Line (2px dash / 2px gap + tip terminal anchor)
         if (f.LivePxForAxis >= f.MinPx && f.LivePxForAxis <= f.MaxPx)
         {
-            const i32 lastY = (i32)roundf(PriceToY(f, f.LivePxForAxis));
+            const f32 liveY = PriceToY(f, f.LivePxForAxis);
             const bool upDir = (vs->LastTickDir >= 0);
             const Color dirCol = upDir ? f.BullCol : f.BearCol;
-            DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, lastY, dirCol.WithOpacity(f.Dark ? 0.78f : 0.88f), 2, 2);
+            const Color lineCol = dirCol.WithOpacity(f.Dark ? 0.78f : 0.88f);
+            Renderer::PathBuilder pbLive(UI::GetArena(), ((u32)MaxI32(1, f.PlotW) / 4u + 4u) * 2u);
+            for (f32 x = (f32)f.PricePlot.Left; x < (f32)f.PricePlot.Right; x += 4.0f)
+            {
+                const f32 xe = MinF32(x + 2.0f, (f32)f.PricePlot.Right);
+                pbLive.MoveTo(x, liveY).LineTo(xe, liveY);
+            }
+            Renderer::DrawPath(pbLive.View(), Renderer::PathStyle{}.Stroke(lineCol, 1.0f));
 
             if (f.TotalBars > 0)
             {
                 const f32 tipX = BarIndexToCenterX(f.BarOriginX, f.StartF, f.StepX, f.TotalBars - 1u, f.SubpixelHoriz);
                 if (tipX >= (f32)f.PricePlot.Left + 2.0f && tipX <= (f32)f.PricePlot.Right - 2.0f)
                 {
-                    Obsidian::DrawDiamondFiducial(tipX, (f32)lastY + 0.5f, 3.6f, Obsidian::Tokens::NearBlack, dirCol);
+                    Obsidian::DrawDiamondFiducial(tipX, liveY, 3.6f, Obsidian::Tokens::NearBlack, dirCol);
                 }
             }
         }
