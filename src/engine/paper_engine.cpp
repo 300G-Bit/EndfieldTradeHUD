@@ -89,9 +89,18 @@ namespace Trade
 
         void PushToast(EngineState* eng, u8 kind, const SChar* title, const SChar* msg)
         {
+            u32 seq = ++eng->ToastWriteSeq;
+            if (seq == 0) seq = ++eng->ToastWriteSeq;
+            EngineToastItem& slot = eng->ToastRing[(seq - 1u) % MaxToastSlots];
+            slot = {};
+            slot.Seq = seq;
+            slot.Kind = kind;
+            SStr_Copy(slot.Title, title ? title : PickLang(eng, S("系统通知"), S("SYSTEM")));
+            SStr_Copy(slot.Message, msg ? msg : S(""));
+
             eng->PendingToastKind = kind;
-            SStr_Copy(eng->LastToastTitle, title ? title : PickLang(eng, S("系统通知"), S("SYSTEM")));
-            SStr_Copy(eng->LastToastMsg, msg ? msg : S(""));
+            SStr_Copy(eng->LastToastTitle, slot.Title);
+            SStr_Copy(eng->LastToastMsg, slot.Message);
         }
 
         u64 ResolveExecutionTsMs(const EngineState* eng, i32 instIdx, u64 nowSec)

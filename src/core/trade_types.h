@@ -14,6 +14,7 @@ namespace Trade
     inline constexpr u32 MaxFills = 256;
     inline constexpr u32 MaxLedgerSymbolStats = 64;
     inline constexpr u32 MaxDepletedLevels = 16;
+    inline constexpr u32 MaxToastSlots = 8;
     inline constexpr u32 MaxRealBalances = 32;
     inline constexpr u32 MaxRealPositions = 24;
     inline constexpr u32 MaxEquitySamples = 96;
@@ -424,6 +425,14 @@ namespace Trade
         f64 MaxBidAvailSz;
     };
 
+    struct EngineToastItem
+    {
+        u32 Seq;
+        u8 Kind;
+        SChar Title[80];
+        SChar Message[180];
+    };
+
     struct PaperLedger
     {
         SChar Name[32];
@@ -654,6 +663,7 @@ namespace Trade
     static_assert(__is_trivially_destructible(DepletedPriceLevel), "DepletedPriceLevel must stay trivially destructible");
     static_assert(__is_trivially_destructible(BookDepletionOverlay), "BookDepletionOverlay must stay trivially destructible");
     static_assert(__is_trivially_destructible(IntraBatchEnvelope), "IntraBatchEnvelope must stay trivially destructible");
+    static_assert(__is_trivially_destructible(EngineToastItem), "EngineToastItem must stay trivially destructible");
     static_assert(__is_trivially_destructible(LedgerAnalytics), "LedgerAnalytics must stay trivially destructible");
     static_assert(__is_trivially_destructible(WindowPlacementState), "WindowPlacementState must stay trivially destructible");
     static_assert(__is_trivially_destructible(UiPreferences), "UiPreferences must stay trivially destructible");

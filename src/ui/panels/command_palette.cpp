@@ -288,9 +288,7 @@ namespace Trade::Panels
             if ((u32)action <= (u32)CmdActionId::Timeframe1D)
             {
                 ExitSettingsViewIfOpen(state);
-                state->Engine.SelectedBarIndex = (u32)action;
-                Trade::Bridge::RequestMarketRefresh(&state->Engine, true);
-                Trade::SaveEngineState(&state->Engine);
+                SelectBarInterval(state, (u32)action);
                 return;
             }
 

@@ -64,9 +64,10 @@ namespace Trade::Panels
             {
                 state->TicketLeverage = maxLev;
             }
-            const f64 refPx =
-                (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
-            const bool allowTpSl = !(spec.Type == Trade::InstType::Spot && state->TicketSide == Trade::OrderSide::Sell);
+            const f64 refPx = ResolveOrderRefPrice(state->TicketType, state->TicketIsStopOrder, state->TicketPrice,
+                                                   state->TicketTriggerPrice, spec.LastPrice);
+            const bool allowTpSl =
+                !state->TicketReduceOnly && !(spec.Type == Trade::InstType::Spot && state->TicketSide == Trade::OrderSide::Sell);
             if (!allowTpSl && (state->TicketTp > 0.0 || state->TicketSl > 0.0))
             {
                 state->TicketTp = 0.0;
@@ -349,8 +350,8 @@ namespace Trade::Panels
                         UI::EndContainer();
                     }
 
-                    const f64 liveRefPx =
-                        (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
+                    const f64 liveRefPx = ResolveOrderRefPrice(state->TicketType, state->TicketIsStopOrder, state->TicketPrice,
+                                                               state->TicketTriggerPrice, spec.LastPrice);
 
                     UI::BeginContainer(S("qty_row"), UI::ElementOptions{}
                                                          .Width(UI::SizeFill())
@@ -456,8 +457,8 @@ namespace Trade::Panels
                     }
                     UI::EndContainer();
 
-                    const f64 curRefPx =
-                        (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
+                    const f64 curRefPx = ResolveOrderRefPrice(state->TicketType, state->TicketIsStopOrder, state->TicketPrice,
+                                                              state->TicketTriggerPrice, spec.LastPrice);
                     const bool tpInvalid = allowTpSl && IsTpPriceInvalid(spec.Type, state->TicketSide, curRefPx, state->TicketTp);
                     const bool slInvalid = allowTpSl && IsSlPriceInvalid(spec.Type, state->TicketSide, curRefPx, state->TicketSl);
 
@@ -550,6 +551,30 @@ namespace Trade::Panels
                                          .FontColor(Obsidian::NegativeText())
                                          .TextWrap(UI::TextWrap::Wrap));
                         }
+                    }
+
+                    // Live Pre-Trade Execution Preview (VWAP / Slippage / Split / Tier Limit / Post-Trade Liq)
+                    if (!isLive && !tpInvalid && !slInvalid)
+                    {
+                        const bool isStop = state->TicketIsStopOrder;
+                        const bool pvPostOnly = !isStop && (state->TicketType == Trade::OrderType::Limit) && state->TicketPostOnly;
+                        Trade::OrderSubmitParams pv = {};
+                        pv.InstIdx = state->Engine.SelectedInstrument;
+                        pv.Side = state->TicketSide;
+                        pv.OrdType = state->TicketType;
+                        pv.Tif = (state->TicketType == Trade::OrderType::Limit && !pvPostOnly) ? state->TicketTif : Trade::TimeInForce::GTC;
+                        pv.LimitPrice = state->TicketPrice;
+                        pv.Quantity = state->TicketQty;
+                        pv.Leverage = state->TicketLeverage;
+                        pv.TpPrice = allowTpSl ? state->TicketTp : 0.0;
+                        pv.SlPrice = allowTpSl ? state->TicketSl : 0.0;
+                        pv.TpSlBasis = state->TicketTpSlBasis;
+                        pv.TriggerPrice = isStop ? state->TicketTriggerPrice : 0.0;
+                        pv.TriggerBasis = state->TicketTriggerBasis;
+                        pv.ReduceOnly = state->TicketReduceOnly;
+                        pv.PostOnly = pvPostOnly;
+                        pv.Source = Trade::OrderSource::Manual;
+                        BuildOrderExecutionPreviewBox(state, pv, false);
                     }
 
                     // Estimated Margin & Confirm toggle (wraps/shrinks cleanly without overflowing 272px)

@@ -104,13 +104,38 @@ namespace Trade::Satellite
             if (instCnt > 0 && CopyIfChanged(dst.Instruments, eng->Instruments, (size_t)instCnt * sizeof(InstrumentSpec)))
                 deckChanged = true;
             if (CopyIfChanged(dst.HasLiveBook, eng->HasLiveBook, sizeof(dst.HasLiveBook))) deckChanged = true;
+            TopBboQuote bboSnap[MaxInstruments] = {};
+            for (u32 bi = 0; bi < instCnt; bi++)
+            {
+                const OrderBookSnapshot& b = eng->Books[bi];
+                if (b.BidCount > 0)
+                {
+                    bboSnap[bi].BidPx = b.Bids[0].Price;
+                    bboSnap[bi].BidSz = b.Bids[0].Size;
+                }
+                if (b.AskCount > 0)
+                {
+                    bboSnap[bi].AskPx = b.Asks[0].Price;
+                    bboSnap[bi].AskSz = b.Asks[0].Size;
+                }
+                bboSnap[bi].UpdatedMs = b.UpdatedMs;
+            }
+            if (instCnt > 0 && CopyIfChanged(dst.InstrumentBbo, bboSnap, (size_t)instCnt * sizeof(TopBboQuote))) deckChanged = true;
             if (instCnt > 0 && CopyIfChanged(&dst.SelectedBook, &eng->Books[sel], sizeof(OrderBookSnapshot))) deckChanged = true;
+            if (instCnt > 0 && CopyIfChanged(&dst.SelectedDepletion, &eng->BookDepletion[sel], sizeof(BookDepletionOverlay)))
+                deckChanged = true;
             if (trCnt > 0 && CopyIfChanged(dst.SelectedTrades, eng->RecentTrades[sel], (size_t)trCnt * sizeof(MarketTradeItem)))
                 deckChanged = true;
             if (instCnt > 0 && CopyIfChanged(&dst.SelectedTechnicals, &eng->Technicals[sel], sizeof(TechnicalSnapshot))) deckChanged = true;
             if (CopyIfChanged(&dst.SimLedger, &eng->SimLedger, sizeof(PaperLedger))) deckChanged = true;
             if (CopyIfChanged(&dst.RealOkx, &eng->RealOkx, sizeof(OkxRealSnapshot))) deckChanged = true;
             if (CopyIfChanged(&dst.Prefs, &eng->Prefs, sizeof(UiPreferences))) deckChanged = true;
+            if (dst.ToastWriteSeq != eng->ToastWriteSeq)
+            {
+                dst.ToastWriteSeq = eng->ToastWriteSeq;
+                memcpy(dst.ToastRing, eng->ToastRing, sizeof(dst.ToastRing));
+                deckChanged = true;
+            }
 
             if (deckChanged) SAtomicFetchAdd(&shm->MasterDeckGen, 1u);
 
@@ -244,13 +269,35 @@ namespace Trade::Satellite
 
                 if (instCnt > 0) memcpy(ioClientEng->Instruments, src.Instruments, (size_t)instCnt * sizeof(InstrumentSpec));
                 memcpy(ioClientEng->HasLiveBook, src.HasLiveBook, sizeof(ioClientEng->HasLiveBook));
+                for (u32 bi = 0; bi < instCnt; bi++)
+                {
+                    if (bi == sel) continue;
+                    const TopBboQuote& q = src.InstrumentBbo[bi];
+                    if (q.BidPx <= 0.0 && q.AskPx <= 0.0) continue;
+                    OrderBookSnapshot& b = ioClientEng->Books[bi];
+                    SStr_Copy(b.InstId, ioClientEng->Instruments[bi].InstId);
+                    b.BidCount = q.BidPx > 0.0 ? 1u : 0u;
+                    if (b.BidCount > 0) b.Bids[0] = {q.BidPx, q.BidSz, q.BidSz};
+                    b.AskCount = q.AskPx > 0.0 ? 1u : 0u;
+                    if (b.AskCount > 0) b.Asks[0] = {q.AskPx, q.AskSz, q.AskSz};
+                    if (b.BidCount > 0 && b.AskCount > 0)
+                    {
+                        b.Spread = b.Asks[0].Price >= b.Bids[0].Price ? (b.Asks[0].Price - b.Bids[0].Price) : 0.0;
+                        const f64 mid = (b.Asks[0].Price + b.Bids[0].Price) * 0.5;
+                        b.SpreadBps = mid > 0.0 ? (b.Spread / mid) * 10000.0 : 0.0;
+                    }
+                    b.UpdatedMs = q.UpdatedMs;
+                }
                 memcpy(&ioClientEng->Books[sel], &src.SelectedBook, sizeof(OrderBookSnapshot));
+                memcpy(&ioClientEng->BookDepletion[sel], &src.SelectedDepletion, sizeof(BookDepletionOverlay));
                 ioClientEng->RecentTradeCounts[sel] = trCnt;
                 if (trCnt > 0) memcpy(ioClientEng->RecentTrades[sel], src.SelectedTrades, (size_t)trCnt * sizeof(MarketTradeItem));
                 memcpy(&ioClientEng->Technicals[sel], &src.SelectedTechnicals, sizeof(TechnicalSnapshot));
                 memcpy(&ioClientEng->SimLedger, &src.SimLedger, sizeof(PaperLedger));
                 memcpy(&ioClientEng->RealOkx, &src.RealOkx, sizeof(OkxRealSnapshot));
                 memcpy(&ioClientEng->Prefs, &src.Prefs, sizeof(UiPreferences));
+                ioClientEng->ToastWriteSeq = src.ToastWriteSeq;
+                memcpy(ioClientEng->ToastRing, src.ToastRing, sizeof(ioClientEng->ToastRing));
 
                 st->DeckSynced = true;
                 st->LastDeckGen = SAtomicLoad(&shm->MasterDeckGen);

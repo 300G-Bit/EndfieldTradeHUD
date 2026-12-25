@@ -422,25 +422,29 @@ namespace Trade::Charts::Internal
             }
         }
 
-        // Chart-Direct Draft Order Entry + TP / SL Draggable Lines (Sim Mode Only)
+        // Chart-Direct Draft Order Entry + Trigger + TP / SL Draggable Lines (Sim Mode Only)
         if (f.Eng->Mode == TradingMode::Sim && vs->Draft.Active)
         {
+            const bool isStopDraft = vs->Draft.IsStopOrder;
             const f64 entryPx = (vs->Draft.Type == OrderType::Market) ? spec.LastPrice : vs->Draft.Price;
+            const f64 refDraftPx = (vs->Draft.Type == OrderType::Limit && vs->Draft.Price > 0.0)
+                                       ? vs->Draft.Price
+                                       : ((isStopDraft && vs->Draft.TriggerPrice > 0.0) ? vs->Draft.TriggerPrice : spec.LastPrice);
             const bool isBuy = (vs->Draft.Side == OrderSide::Buy);
-            const bool allowDraftTpSl = !(spec.Type == InstType::Spot && !isBuy);
+            const bool allowDraftTpSl = !vs->Draft.ReduceOnly && !(spec.Type == InstType::Spot && !isBuy);
 
             if (allowDraftTpSl && vs->Draft.TpPrice > 0.0 && vs->Draft.TpPrice >= f.MinPx && vs->Draft.TpPrice <= f.MaxPx)
             {
                 const i32 tpY = (i32)roundf(PriceToY(f, vs->Draft.TpPrice));
                 DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, tpY, greenLine, 3, 2);
 
-                const f64 tpPnl = (isBuy ? (vs->Draft.TpPrice - entryPx) : (entryPx - vs->Draft.TpPrice)) * vs->Draft.Quantity;
+                const f64 tpPnl = (isBuy ? (vs->Draft.TpPrice - refDraftPx) : (refDraftPx - vs->Draft.TpPrice)) * vs->Draft.Quantity;
                 SChar tpPxS[24], pnlS[24], tpLbl[104];
                 FormatPrice(tpPxS, 24, vs->Draft.TpPrice, spec.TickSize);
                 FormatSignedUsdt(pnlS, 24, tpPnl);
 
-                const f64 riskDist = vs->Draft.SlPrice > 0.0 ? fabs(entryPx - vs->Draft.SlPrice) : 0.0;
-                const f64 rewDist = fabs(vs->Draft.TpPrice - entryPx);
+                const f64 riskDist = vs->Draft.SlPrice > 0.0 ? fabs(refDraftPx - vs->Draft.SlPrice) : 0.0;
+                const f64 rewDist = fabs(vs->Draft.TpPrice - refDraftPx);
                 if (riskDist > 1e-9)
                 {
                     const f64 rr = rewDist / riskDist;
@@ -467,7 +471,7 @@ namespace Trade::Charts::Internal
                 const i32 slY = (i32)roundf(PriceToY(f, vs->Draft.SlPrice));
                 DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, slY, redLine, 3, 2);
 
-                const f64 slPnl = (isBuy ? (vs->Draft.SlPrice - entryPx) : (entryPx - vs->Draft.SlPrice)) * vs->Draft.Quantity;
+                const f64 slPnl = (isBuy ? (vs->Draft.SlPrice - refDraftPx) : (refDraftPx - vs->Draft.SlPrice)) * vs->Draft.Quantity;
                 SChar slPxS[24], pnlS[24], slLbl[96];
                 FormatPrice(slPxS, 24, vs->Draft.SlPrice, spec.TickSize);
                 FormatSignedUsdt(pnlS, 24, slPnl);
@@ -481,7 +485,25 @@ namespace Trade::Charts::Internal
                 RegisterDraggableLineHit(LineDragKind::DraftSl, 0, vs->Draft.SlPrice, slY, tagR);
             }
 
-            if (entryPx >= f.MinPx && entryPx <= f.MaxPx)
+            if (isStopDraft && vs->Draft.TriggerPrice > 0.0 && vs->Draft.TriggerPrice >= f.MinPx && vs->Draft.TriggerPrice <= f.MaxPx)
+            {
+                const i32 trY = (i32)roundf(PriceToY(f, vs->Draft.TriggerPrice));
+                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, trY, Obsidian::Tokens::Cyan, 5, 3);
+                SChar tPxS[24], tQtyS[24], tLbl[104];
+                FormatPrice(tPxS, 24, vs->Draft.TriggerPrice, spec.TickSize);
+                FormatQty(tQtyS, 24, vs->Draft.Quantity);
+                if (vs->UseChinese)
+                    SStr_Format(tLbl, S(" ⇅ 计划触发 %s @ %s "), tQtyS, tPxS);
+                else
+                    SStr_Format(tLbl, S(" ⇅ STOP %s @ %s "), tQtyS, tPxS);
+                const InlineBtnAction trDismiss =
+                    (vs->Draft.Type == OrderType::Market) ? InlineBtnAction::DismissDraft : InlineBtnAction::None;
+                const Rect32 tagR = DrawInteractiveLineTag(f.PricePlot, trY, Obsidian::Tokens::Cyan, Obsidian::Tokens::Cyan, tLbl, refFont,
+                                                           lineDrag.Kind == LineDragKind::DraftTrigger, tracker, trDismiss, 0);
+                RegisterDraggableLineHit(LineDragKind::DraftTrigger, 0, vs->Draft.TriggerPrice, trY, tagR);
+            }
+
+            if ((!isStopDraft || vs->Draft.Type == OrderType::Limit) && entryPx >= f.MinPx && entryPx <= f.MaxPx)
             {
                 const i32 dY = (i32)roundf(PriceToY(f, entryPx));
                 DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, dY, yellowLine, 3, 2);
@@ -582,19 +604,19 @@ namespace Trade::Charts::Internal
             i32 PrefDir = -1;
         };
 
-        PendingDraftPill draftPills[3] = {};
+        PendingDraftPill draftPills[4] = {};
         u32 draftPillCount = 0;
 
         if (simDraftActive)
         {
             const bool isBuy = (vs->Draft.Side == OrderSide::Buy);
-            const bool allowDraftTpSl = !(spec.Type == InstType::Spot && !isBuy);
+            const bool allowDraftTpSl = !vs->Draft.ReduceOnly && !(spec.Type == InstType::Spot && !isBuy);
             const i32 minCenterY = f.PricePlot.Top + 8;
             const i32 maxCenterY = MaxI32(minCenterY, f.PricePlot.Bottom - 8);
 
             auto enqueueDraftPill = [&](LineDragKind kind, f64 px, Color bgCol, Color fgCol, Color ringCol, i32 prefDir)
             {
-                if (px <= 0.0 || px < f.MinPx || px > f.MaxPx || draftPillCount >= 3u) return;
+                if (px <= 0.0 || px < f.MinPx || px > f.MaxPx || draftPillCount >= 4u) return;
                 const i32 rawY = ClampI32((i32)roundf(PriceToY(f, px)), minCenterY, maxCenterY);
                 i32 bestY = rawY;
                 Rect32 candR = {f.PricePlot.Right + 2, bestY - 8, f.Box.Right - 3, bestY + 8};
@@ -632,9 +654,15 @@ namespace Trade::Charts::Internal
                 };
             };
 
-            const f64 draftAxisPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
-            enqueueDraftPill(LineDragKind::DraftEntry, draftAxisPx, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Yellow,
-                             Obsidian::Tokens::Yellow, -1);
+            if (vs->Draft.IsStopOrder && vs->Draft.TriggerPrice > 0.0)
+                enqueueDraftPill(LineDragKind::DraftTrigger, vs->Draft.TriggerPrice, Obsidian::Tokens::ObsidianBezel,
+                                 Obsidian::Tokens::Cyan, Obsidian::Tokens::Cyan, -1);
+            if (!vs->Draft.IsStopOrder || vs->Draft.Type == OrderType::Limit)
+            {
+                const f64 draftAxisPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
+                enqueueDraftPill(LineDragKind::DraftEntry, draftAxisPx, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Yellow,
+                                 Obsidian::Tokens::Yellow, -1);
+            }
             if (allowDraftTpSl)
             {
                 enqueueDraftPill(LineDragKind::DraftTp, vs->Draft.TpPrice, Obsidian::Tokens::Green, Obsidian::Tokens::NearBlack,

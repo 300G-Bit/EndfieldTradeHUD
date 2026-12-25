@@ -20,7 +20,13 @@ namespace Trade::Charts
         bool Active;
         OrderSide Side;
         OrderType Type;
+        TimeInForce Tif;
+        TriggerPriceBasis TriggerBasis;
+        TriggerPriceBasis TpSlBasis;
+        bool IsStopOrder;
+        bool ReduceOnly;
         f64 Price;
+        f64 TriggerPrice;
         f64 Quantity;
         f64 Leverage;
         f64 TpPrice;

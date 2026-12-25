@@ -52,6 +52,12 @@ namespace Trade::Charts::Internal
                 SStr_Format(out, cap, S("%02d:%02d"), t.Hour, t.Minute);
         }
 
+        struct DepthOwnOrderPin
+        {
+            f64 Price;
+            bool IsTrigger;
+        };
+
         struct DepthViewFrameState
         {
             SChar InstId[32] = {};
@@ -59,6 +65,8 @@ namespace Trade::Charts::Internal
             BookLevel Asks[MaxBookLevels] = {};
             u32 BidCount = 0;
             u32 AskCount = 0;
+            DepthOwnOrderPin OwnPins[32] = {};
+            u32 OwnPinCount = 0;
             f64 TickSize = 0.01;
             f64 LastPrice = 0.0;
             f64 MidPrice = 0.0;
@@ -254,6 +262,17 @@ namespace Trade::Charts::Internal
 
                 DrawLayeredAreaFill(pbAskArea.View(), {midX - 1, plot.Top, plot.Right, plot.Bottom}, askCol, 0.30f, 0.03f, true, 14);
                 Renderer::DrawPath(pbAsk.View(), Renderer::PathStyle{}.Stroke(askCol, 1.65f).Join(Renderer::PathStrokeJoin::Miter));
+            }
+
+            // Own resting Limit (#FFFA00) & conditional Stop (#15CEDE) vertical fiducial pins inside depth plot
+            for (u32 pi = 0; pi < g_depthFrame.OwnPinCount; pi++)
+            {
+                const DepthOwnOrderPin& pin = g_depthFrame.OwnPins[pi];
+                if (pin.Price < leftPx || pin.Price > rightPx) continue;
+                const i32 pinX = (i32)roundf(pxToX(pin.Price));
+                const Color pinCol = pin.IsTrigger ? Obsidian::Tokens::Cyan : Obsidian::Tokens::Yellow;
+                DrawDashedVertRule(pinX, plot.Top + 2, plot.Bottom, pinCol.WithOpacity(0.85f), 3, 2);
+                Obsidian::DrawDiamondFiducial((f32)pinX, floorY - 6.0f, 3.0f, Obsidian::Tokens::ObsidianBezel, pinCol);
             }
 
             SChar peakStr[24];
@@ -519,7 +538,8 @@ namespace Trade::Charts::Internal
         UI::RequestFrameAfter((toBoundaryMs + 20ull) * 1000ull);
     }
 
-    f64 BuildOrderBookDepthView(const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook, bool useChinese)
+    f64 BuildOrderBookDepthView(const EngineState* eng, const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook,
+                                bool useChinese)
     {
         f64 clickedPrice = 0.0;
         const Font::Family labelFont = useChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
@@ -610,6 +630,18 @@ namespace Trade::Charts::Internal
         g_depthFrame.Mouse = UI::GetMousePosition();
         g_depthFrame.AwaitingLive = awaitingLiveBook;
         g_depthFrame.UseChinese = useChinese;
+        if (eng && eng->Mode == TradingMode::Sim)
+        {
+            const PaperLedger& ledger = ActiveLedger(eng);
+            for (u32 oi = 0; oi < ledger.OpenOrderCount && g_depthFrame.OwnPinCount < 32u; oi++)
+            {
+                const PaperOrder& o = ledger.OpenOrders[oi];
+                if (o.Status != OrderStatus::Open || SStr_CompareIgnoreCaseAscii(o.InstId, spec.InstId) != 0) continue;
+                const f64 ordPx = o.IsTriggerOrder ? o.TriggerPrice : (o.OrdType == OrderType::Limit ? o.Price : 0.0);
+                if (ordPx <= 0.0) continue;
+                g_depthFrame.OwnPins[g_depthFrame.OwnPinCount++] = {ordPx, o.IsTriggerOrder};
+            }
+        }
 
         UI::Element& depthEl = UI::MakeElement(S("ob_depth_canvas"), UI::ElementOptions{}
                                                                          .Width(UI::SizeFill())

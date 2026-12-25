@@ -665,7 +665,26 @@ namespace Trade::Charts::Internal
 
     void DrawOverlayReadoutStrip(const ChartPlotFrame& f)
     {
-        if (!f.HistoryLoading) return;
+        if (!f.HistoryLoading)
+        {
+            if (f.Eng->CandleHistoryExhausted[f.InstIdx] && f.VisStart == 0 && f.TotalBars > 0)
+            {
+                SChar endTxt[48];
+                if (f.Vs->UseChinese)
+                    SStr_Format(endTxt, S(" ◄ 历史起点 · %u 根 "), f.TotalBars);
+                else
+                    SStr_Format(endTxt, S(" ◄ HIST START · %u BARS "), f.TotalBars);
+                const Font::Family lFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
+                const SString sEnd = FrameText(endTxt);
+                const Renderer::FontSpec endSpec = TabularFont(lFont, 9);
+                const Size16 esz = Renderer::MeasureString(sEnd, endSpec);
+                const i32 topY = f.PricePlot.Top + 4;
+                const Rect32 eRect = {f.PricePlot.Left + 6, topY, f.PricePlot.Left + 12 + (i32)esz.Width, topY + 15};
+                Obsidian::DrawClosedChamferTag(eRect, 4.0f, 0, Obsidian::Tokens::ObsidianBezel, Color(0x363C39));
+                Renderer::DrawString(sEnd, eRect, f.AxisTextCol, endSpec, Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
+            }
+            return;
+        }
 
         const SChar* loadTxt = f.Vs->UseChinese ? S(" ◄ 加载历史K线... ") : S(" ◄ LOADING HISTORY... ");
         const Font::Family lFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();

@@ -284,6 +284,23 @@ namespace Trade::Panels
         ExecutePendingMasterDeckCommands(state);
     }
 
+    void SyncMasterSatellitesEndFrame(AppState* state)
+    {
+        if (!state) return;
+        u32 masterHoverIdx = 0u;
+        const bool masterHoverActive = ComputeMasterHoverBar(state->Engine, state->ChartView, &masterHoverIdx);
+        const u32 preActiveMask = state->Engine.Prefs.SubIndicatorActiveMask;
+        const u32 preDetachedMask = state->Engine.Prefs.DetachedIndicatorMask;
+        Trade::Satellite::SyncMasterFrame(
+            &state->Engine, Obsidian::IsDark(), &state->ChartView.VisibleBarsF, &state->ChartView.TargetVisibleBarsF,
+            &state->ChartView.PanBarsF, &state->ChartView.TargetPanBarsF, masterHoverIdx, masterHoverActive,
+            &state->ChartView.RemoteHoverInspectIdx, &state->ChartView.RemoteHoverActive, Trade::Bridge::IsOkxSyncInFlight());
+        if (state->Engine.Prefs.SubIndicatorActiveMask != preActiveMask || state->Engine.Prefs.DetachedIndicatorMask != preDetachedMask)
+        {
+            SyncChartSubIndicatorsFromPrefs(state);
+        }
+    }
+
     // =========================================================================
     // 1. Industrial Top AppBar (Master Terminal)
     // =========================================================================

@@ -406,6 +406,133 @@ namespace
         Harness::Platform::RemoveTree(tempDir);
         SArena_EndScratch(scratch);
     }
+
+    void TestPreTradePreviewEffectiveBookAndToastRing(MatchCtx& ctx)
+    {
+        SArenaTemp scratch = SArena_BeginScratch();
+        Trade::EngineState* eng = MakeEng(scratch.Arena);
+        Trade::ResetSimLedger(eng, 200000.0, 1735000000ull);
+        const Trade::BookLevel asks[2] = {{100000.0, 1.0, 0.0}, {100100.0, 4.0, 0.0}};
+        const Trade::BookLevel bids[2] = {{99990.0, 2.0, 0.0}, {99900.0, 4.0, 0.0}};
+        const u64 t0Ms = 1735000000000ull;
+        SetCustomBook(eng, 0, 99995.0, 99995.0, asks, 2, bids, 2, t0Ms);
+
+        // 1. Market buy 2.0 walks 1.0 @ 100000 + 1.0 @ 100100 -> VWAP 100050, slip 5.0 bps
+        Trade::OrderSubmitParams p = {};
+        p.InstIdx = 0;
+        p.Side = Trade::OrderSide::Buy;
+        p.OrdType = Trade::OrderType::Market;
+        p.Tif = Trade::TimeInForce::GTC;
+        p.Quantity = 2.0;
+        p.Leverage = 10.0;
+        p.Source = Trade::OrderSource::Manual;
+        p.NowSec = 1735000000ull;
+        Trade::OrderExecutionPreview prev = {};
+        Trade::PreviewOrderExecution(eng, p, t0Ms, &prev);
+        MM_CHECK(prev.Valid);
+        MM_NEAR(prev.EstAvgFillPx, 100050.0, 1e-4);
+        MM_NEAR(prev.SlippageBps, 5.0, 0.05);
+        MM_CHECK(prev.EstLiqPrice > 85000.0 && prev.EstLiqPrice < 95000.0);
+        MM_CHECK(!prev.TierLeverageExceeded);
+
+        // Execute the market order and verify post-trade EstLiqPrice matches preview exactly
+        const f64 previewLiq = prev.EstLiqPrice;
+        MM_CHECK(Trade::ExecuteOrderNowEx(eng, p));
+        MM_CHECK(eng->SimLedger.PositionCount == 1);
+        MM_NEAR(eng->SimLedger.Positions[0].EstLiqPrice, previewLiq, 0.5);
+
+        // 2. Effective book immediately reflects depletion of level 0 (100000) & recovers fully after 800ms
+        Trade::OrderBookSnapshot effNow = {};
+        bool activeDep = false;
+        Trade::BuildEffectiveOrderBook(eng, 0, t0Ms, &effNow, &activeDep);
+        MM_CHECK(activeDep);
+        MM_CHECK(effNow.AskCount == 1);
+        MM_NEAR(effNow.Asks[0].Price, 100100.0, 1e-4);
+        MM_NEAR(effNow.Asks[0].Size, 3.0, 1e-4);
+
+        Trade::OrderBookSnapshot effRecovered = {};
+        Trade::BuildEffectiveOrderBook(eng, 0, t0Ms + 850ull, &effRecovered, &activeDep);
+        MM_CHECK(!activeDep);
+        MM_CHECK(effRecovered.AskCount == 2);
+        MM_NEAR(effRecovered.Asks[0].Size, 1.0, 1e-4);
+
+        // 3. Post-Only crossing spread, FOK insufficient liquidity, and 5-tier leverage exceeded flags
+        p.OrdType = Trade::OrderType::Limit;
+        p.LimitPrice = 100000.0;
+        p.Quantity = 2.0;
+        p.PostOnly = true;
+        Trade::PreviewOrderExecution(eng, p, t0Ms + 900ull, &prev);
+        MM_CHECK(prev.PostOnlyWouldCross);
+
+        p.PostOnly = false;
+        p.Tif = Trade::TimeInForce::FOK;
+        Trade::PreviewOrderExecution(eng, p, t0Ms + 900ull, &prev);
+        MM_CHECK(prev.FokInsufficientLiquidity);
+
+        p.Tif = Trade::TimeInForce::GTC;
+        Trade::PreviewOrderExecution(eng, p, t0Ms + 900ull, &prev);
+        MM_NEAR(prev.ImmediateTakerQty, 1.0, 1e-6);
+        MM_NEAR(prev.RestingMakerQty, 1.0, 1e-6);
+
+        // 4. Multi-slot ToastRing preserves consecutive notifications without overwriting
+        const u32 seqBefore = eng->ToastWriteSeq;
+        Trade::EngineDetail::PushToast(eng, 1, S("T1"), S("M1"));
+        Trade::EngineDetail::PushToast(eng, 2, S("T2"), S("M2"));
+        Trade::EngineDetail::PushToast(eng, 3, S("T3"), S("M3"));
+        MM_CHECK(eng->ToastWriteSeq == seqBefore + 3u);
+        MM_CHECK(SStr_Compare(eng->ToastRing[(eng->ToastWriteSeq - 3u) % Trade::MaxToastSlots].Title, S("T1")) == 0);
+        MM_CHECK(SStr_Compare(eng->ToastRing[(eng->ToastWriteSeq - 2u) % Trade::MaxToastSlots].Title, S("T2")) == 0);
+        MM_CHECK(SStr_Compare(eng->ToastRing[(eng->ToastWriteSeq - 1u) % Trade::MaxToastSlots].Title, S("T3")) == 0);
+
+        SArena_EndScratch(scratch);
+    }
+
+    void TestPositionTpSlBasisAndTriggerZeroReservation(MatchCtx& ctx)
+    {
+        SArenaTemp scratch = SArena_BeginScratch();
+        Trade::EngineState* eng = MakeEng(scratch.Arena);
+        Trade::ResetSimLedger(eng, 200000.0, 1735000000ull);
+        const Trade::BookLevel asks[1] = {{100000.0, 5.0, 0.0}};
+        const Trade::BookLevel bids[1] = {{99990.0, 5.0, 0.0}};
+        SetCustomBook(eng, 0, 99995.0, 99995.0, asks, 1, bids, 1, 1735000000000ull);
+
+        // 1. Open SWAP Long with Mark-based TP/SL and verify editing preserves TriggerPriceBasis::Mark
+        Trade::OrderSubmitParams p = {};
+        p.InstIdx = 0;
+        p.Side = Trade::OrderSide::Buy;
+        p.OrdType = Trade::OrderType::Market;
+        p.Quantity = 0.5;
+        p.Leverage = 10.0;
+        p.TpPrice = 104000.0;
+        p.SlPrice = 96000.0;
+        p.TpSlBasis = Trade::TriggerPriceBasis::Mark;
+        p.Source = Trade::OrderSource::Manual;
+        p.NowSec = 1735000001ull;
+        MM_CHECK(Trade::ExecuteOrderNowEx(eng, p));
+        MM_CHECK(eng->SimLedger.PositionCount == 1);
+        const Trade::PaperPosition& pos = eng->SimLedger.Positions[0];
+        MM_CHECK(pos.TpSlBasis == Trade::TriggerPriceBasis::Mark);
+        MM_CHECK(Trade::UpdatePositionTpSl(eng, pos.Id, 105000.0, pos.SlPrice, pos.TpSlBasis));
+        MM_CHECK(eng->SimLedger.Positions[0].TpSlBasis == Trade::TriggerPriceBasis::Mark);
+
+        // 2. Untriggered Reduce-Only Stop order leaves ReservedSwapReduceOnlyQty == 0.0
+        Trade::OrderSubmitParams st = {};
+        st.InstIdx = 0;
+        st.Side = Trade::OrderSide::Sell;
+        st.OrdType = Trade::OrderType::Market;
+        st.Quantity = 0.5;
+        st.Leverage = 10.0;
+        st.TriggerPrice = 95000.0;
+        st.TriggerBasis = Trade::TriggerPriceBasis::Mark;
+        st.ReduceOnly = true;
+        st.Source = Trade::OrderSource::Manual;
+        st.NowSec = 1735000002ull;
+        MM_CHECK(Trade::ExecuteOrderNowEx(eng, st));
+        MM_CHECK(eng->SimLedger.OpenOrderCount == 1);
+        MM_NEAR(Trade::EngineDetail::ReservedSwapReduceOnlyQty(eng->SimLedger, S("BTC-USDT-SWAP"), Trade::OrderSide::Sell), 0.0, 1e-8);
+
+        SArena_EndScratch(scratch);
+    }
 } // namespace
 
 u32 RunMatchingMicrostructureTests(SArena* arena, u32* ioChecks, u32* ioFailures)
@@ -424,6 +551,8 @@ u32 RunMatchingMicrostructureTests(SArena* arena, u32* ioChecks, u32* ioFailures
         {"ConditionalStopMarketStopLimit_AndOcoCleanup", TestConditionalStopAndOcoCleanup},
         {"TieredMmr_ExactAlgebraicLiqPrice_AndIsolatedMarginAdjust", TestTieredMmrAndMarginAdjust},
         {"PersistentSymbolAnalyticsPastRingCap_AndRoundTrip", TestPersistentSymbolStatsAndRoundTrip},
+        {"PreTradePreview_EffectiveDepletionBook_AndToastRing", TestPreTradePreviewEffectiveBookAndToastRing},
+        {"PositionTpSlBasisPreservation_AndTriggerZeroReservation", TestPositionTpSlBasisAndTriggerZeroReservation},
     };
     u32 failed = 0;
     for (u32 i = 0; i < (u32)(sizeof(c_mmTests) / sizeof(c_mmTests[0])); i++)

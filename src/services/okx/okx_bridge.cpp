@@ -580,6 +580,21 @@ namespace Trade::Bridge
         Detail::RestRequestMarketRefresh(eng, includeCandles);
     }
 
+    void OnBarIntervalChanged(EngineState* eng)
+    {
+        if (!eng) return;
+        Detail::RestOnBarChanged(eng);
+        if (!UI::IsAutomated())
+        {
+            if (Detail::MarketPollContext* mkt = Detail::GetMarketPollContext())
+            {
+                mkt->LastPolledBar = eng->SelectedBarIndex;
+                mkt->LastCandlePollUs = UI::GetFrameTimeUs();
+            }
+        }
+        RequestMarketRefresh(eng, true);
+    }
+
     void RequestMoreHistory(EngineState* eng, u32 instIdx)
     {
         Detail::RestRequestMoreHistory(eng, instIdx);
@@ -623,14 +638,24 @@ namespace Trade::Bridge
         {
             Detail::RestRequestSelectedBook(eng);
         }
+        static u64 s_wallBaseMs = 0;
+        static u64 s_wallAnchorUs = 0;
         if (g_maxLiveMarketTsMs > 0)
         {
             eng->LastMarketUpdateMs = g_maxLiveMarketTsMs;
+            eng->LiveServerEpochMs =
+                g_maxLiveMarketTsMs + (frameTimeUs > g_maxLiveMarketAnchorUs ? (frameTimeUs - g_maxLiveMarketAnchorUs) / 1000ull : 0ull);
         }
-        eng->LiveServerEpochMs =
-            g_maxLiveMarketTsMs > 0
-                ? (g_maxLiveMarketTsMs + (frameTimeUs > g_maxLiveMarketAnchorUs ? (frameTimeUs - g_maxLiveMarketAnchorUs) / 1000ull : 0ull))
-                : ((u64)::time(nullptr) * 1000ull);
+        else
+        {
+            const u64 secMs = (u64)::time(nullptr) * 1000ull;
+            if (s_wallBaseMs == 0 || secMs >= s_wallBaseMs + 2000ull || secMs + 2000ull < s_wallBaseMs)
+            {
+                s_wallBaseMs = secMs;
+                s_wallAnchorUs = frameTimeUs;
+            }
+            eng->LiveServerEpochMs = s_wallBaseMs + (frameTimeUs > s_wallAnchorUs ? (frameTimeUs - s_wallAnchorUs) / 1000ull : 0ull);
+        }
 
         // Seamless read-only Live mode initial auto-connect + 30s background account refresh
         MaybeAutoSyncLiveAccount(eng, frameTimeUs);

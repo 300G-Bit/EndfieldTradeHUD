@@ -44,6 +44,8 @@ namespace Trade
         SChar LastToastTitle[80];
         SChar LastToastMsg[180];
         u8 PendingToastKind; // 0=none, 1=info, 2=success, 3=warn, 4=danger
+        EngineToastItem ToastRing[MaxToastSlots];
+        u32 ToastWriteSeq;
         bool AutomationMode;
         u64 LastPersistSaveUs;
         bool PersistDirty;
@@ -70,6 +72,27 @@ namespace Trade
         u64 NowSec;
     };
     static_assert(__is_trivially_destructible(OrderSubmitParams), "OrderSubmitParams must stay trivially destructible");
+
+    struct OrderExecutionPreview
+    {
+        bool Valid;
+        bool TierLeverageExceeded;
+        bool FokInsufficientLiquidity;
+        bool PostOnlyWouldCross;
+        bool InsufficientCashOrHoldings;
+        f64 EstAvgFillPx;
+        f64 ContraTopPx;
+        f64 SlippageBps;
+        f64 ImmediateTakerQty;
+        f64 RestingMakerQty;
+        f64 EstNotionalUsdt;
+        f64 EstMarginUsdt;
+        f64 EstFeeUsdt;
+        f64 EstLiqPrice;
+        f64 TierMmr;
+        f64 TierMaxLeverage;
+    };
+    static_assert(__is_trivially_destructible(OrderExecutionPreview), "OrderExecutionPreview must stay trivially destructible");
 
     void InitializeEngine(EngineState* eng, const SChar* appDataDir = nullptr, bool automationMode = false);
     inline void InitializeEngine(EngineState* eng, bool automationMode)
@@ -121,9 +144,12 @@ namespace Trade
     bool CloseSimPositionMarket(EngineState* eng, u64 posId, u64 nowSec);
     bool CloseSimPositionPartial(EngineState* eng, u64 posId, f64 fraction, u64 nowSec);
 
-    // Intra-batch market extreme tracking & microstructure hooks
+    // Intra-batch market extreme tracking, effective depletion book & read-only pre-trade preview
     void NoteMarketPriceSample(EngineState* eng, u32 instIdx, f64 lastPx, f64 markPx);
     void NoteOrderBookUpdated(EngineState* eng, u32 instIdx, u64 updatedMs);
+    void BuildEffectiveOrderBook(const EngineState* eng, u32 instIdx, u64 nowMs, OrderBookSnapshot* outBook,
+                                 bool* outHasActiveDepletion = nullptr);
+    void PreviewOrderExecution(const EngineState* eng, const OrderSubmitParams& p, u64 nowMs, OrderExecutionPreview* outPreview);
 
     // Public trade tape & portfolio analytics
     void PushRecentMarketTrade(EngineState* eng, u32 instIdx, f64 price, f64 sizeBase, OrderSide side, u64 tsMs);

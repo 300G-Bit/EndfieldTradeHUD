@@ -136,7 +136,16 @@ namespace Trade::Panels
         bool SatRedockRequested;
         bool SatThemeInitialized;
         bool SatAppliedThemeDark;
+        bool SatToastSeqInitialized;
         u32 SatObservedSelectedInst;
+
+        // Multi-toast cursor & Build()->End() frame-mutation snapshot for zero-lag reconciliation
+        u32 LastFlushedToastSeq;
+        u64 FrameStartLedgerRev;
+        u32 FrameStartSelectedInst;
+        u32 FrameStartSelectedBar;
+        u32 FrameStartToastSeq;
+        Trade::TradingMode FrameStartMode;
 
         // Symbol-switch scrambleRecombine timer, horizontal Top-Chart / Bottom-Deck splitter & CAD junction geometry
         u32 ScrambleInstIdx;
@@ -185,6 +194,7 @@ namespace Trade::Panels
         UI::NumberField::State* SlField;
 
         UI::NumberField::State* ChartPriceField;
+        UI::NumberField::State* ChartTriggerField;
         UI::NumberField::State* ChartQtyField;
         UI::NumberField::State* ChartTpField;
         UI::NumberField::State* ChartSlField;
@@ -239,6 +249,7 @@ namespace Trade::Panels
                                  f64* ioTpPrice, f64* ioSlPrice);
 
     void HandleGlobalChartShortcuts(AppState* state);
+    void SelectBarInterval(AppState* state, u32 barIdx);
     void SelectInstrumentByIndex(AppState* state, u32 instIdx);
     void SyncTicketToInstrument(AppState* state, u32 instIdx);
     void RefreshTicketInitialPrice(AppState* state);
@@ -270,6 +281,21 @@ namespace Trade::Panels
     void SyncSatelliteBeginFrame(SatelliteWindowState* sat);
     void SyncSatelliteDeckBeginFrame(AppState* state);
     void SyncMasterSatellitesBeginFrame(AppState* state);
+    void SyncMasterSatellitesEndFrame(AppState* state);
+
+    // Shared order price/preview & wheel-row helpers (order_preview_telemetry.cpp)
+    f64 ResolveOrderRefPrice(Trade::OrderType ordType, bool isStopOrder, f64 limitPrice, f64 triggerPrice, f64 lastPrice);
+    void BuildOrderExecutionPreviewBox(AppState* state, const Trade::OrderSubmitParams& params, bool compactCard);
+    UI::Element& BeginWheelRow(const SChar* id, u16 gap = 4);
+    void EndWheelRow(UI::Element& el);
+    i32 ConsumeUnfocusedWheelSteps(UI::Element& rowEl, bool active, const UI::NumberField::State* fieldState);
+    void StepDraftPriceByWheel(AppState* state, const Trade::InstrumentSpec& spec, f64 pxStep, bool allowTpSl, i32 wheelSteps);
+    void StepDraftTriggerByWheel(AppState* state, const Trade::InstrumentSpec& spec, f64 pxStep, i32 wheelSteps);
+    void StepDraftTpSlByWheel(AppState* state, const Trade::InstrumentSpec& spec, bool isTp, f64 curRefPx, f64 tpSlStep, f64 tickGuard,
+                              i32 wheelSteps);
+    void BuildChartTpSlRow(AppState* state, const Trade::InstrumentSpec& spec, bool isTp, const SChar* rowId, const SChar* fieldId,
+                           const SChar* label, Color labelCol, UI::NumberField::State* fieldState, f64* ioValue, f64 curRefPx, f64 tpSlStep,
+                           f64 tickGuard, u8 pxDec, bool invalid, bool isLive);
 
     // Top-level HUD panel, satellite window & overlay builders
     void BuildTopAppBar(AppState* state);

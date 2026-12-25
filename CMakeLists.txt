@@ -101,6 +101,7 @@ set(OBSIDIAN_APP_SOURCES
     src/ui/chart/chart_tactical.cpp
     src/ui/chart/equity_sparkline.cpp
     src/ui/chart/orderbook_panel.cpp
+    src/ui/chart/orderbook_tape.cpp
 
     # UI layer — Panels
     src/ui/panels/app_bar.cpp
@@ -112,6 +113,7 @@ set(OBSIDIAN_APP_SOURCES
     src/ui/panels/command_palette.cpp
     src/ui/panels/deck_float_panel.cpp
     src/ui/panels/kpi_strip.cpp
+    src/ui/panels/order_preview_telemetry.cpp
     src/ui/panels/order_ticket.cpp
     src/ui/panels/overlays.cpp
     src/ui/panels/panel_helpers.cpp

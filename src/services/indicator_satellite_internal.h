@@ -6,14 +6,14 @@
 namespace Trade::Satellite::Detail
 {
     inline constexpr u32 kShmMagic = 0x45465341u; // 'EFSA'
-    inline constexpr u32 kShmVersion = 5u;
+    inline constexpr u32 kShmVersion = 6u;
     inline constexpr i32 kSatMinWidth = 360;
     inline constexpr i32 kSatMinHeight = 160;
     inline constexpr i32 kSatDefaultWidth = 720;
     inline constexpr i32 kSatDefaultHeight = 250;
     inline constexpr i32 kMagneticSnapDistPx = 14;
     inline constexpr i32 kMagneticGlueTolPx = 2;
-    inline constexpr u32 kDeckCmdRingSize = 8u;
+    inline constexpr u32 kDeckCmdRingSize = 32u;
     inline constexpr u32 kAllSatelliteSlotsMask = (1u << MaxSatelliteSlots) - 1u;
     inline constexpr u32 kDeckSlotsMask = AllDeckModulesMask << MaxSubIndicators;
 
@@ -50,6 +50,15 @@ namespace Trade::Satellite::Detail
         u8 Reserved[2];
     };
 
+    struct TopBboQuote
+    {
+        f64 BidPx;
+        f64 BidSz;
+        f64 AskPx;
+        f64 AskSz;
+        u64 UpdatedMs;
+    };
+
     struct MasterDeckPayload
     {
         u32 InstrumentCount;
@@ -64,12 +73,16 @@ namespace Trade::Satellite::Detail
         u64 LiveServerEpochMs;
         InstrumentSpec Instruments[MaxInstruments];
         bool HasLiveBook[MaxInstruments];
+        TopBboQuote InstrumentBbo[MaxInstruments];
         OrderBookSnapshot SelectedBook;
+        BookDepletionOverlay SelectedDepletion;
         MarketTradeItem SelectedTrades[MaxRecentTrades];
         TechnicalSnapshot SelectedTechnicals;
         PaperLedger SimLedger;
         OkxRealSnapshot RealOkx;
         UiPreferences Prefs;
+        u32 ToastWriteSeq;
+        EngineToastItem ToastRing[MaxToastSlots];
     };
 
     struct MasterCatalogPayload
@@ -238,6 +251,7 @@ namespace Trade::Satellite::Detail
     };
 
     static_assert(__is_trivially_destructible(SnapRect32), "SnapRect32 must stay trivially destructible");
+    static_assert(__is_trivially_destructible(TopBboQuote), "TopBboQuote must stay trivially destructible");
     static_assert(__is_trivially_destructible(MasterMarketPayload), "MasterMarketPayload must stay trivially destructible");
     static_assert(__is_trivially_destructible(MasterUiPayload), "MasterUiPayload must stay trivially destructible");
     static_assert(__is_trivially_destructible(MasterDeckPayload), "MasterDeckPayload must stay trivially destructible");

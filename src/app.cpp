@@ -113,6 +113,7 @@ namespace App
         Trade::Satellite::InitializeMaster(permanentArena, &g->Engine);
         Trade::Satellite::RestoreSavedDetachedWindows(&g->Engine);
         Trade::Panels::SyncChartSubIndicatorsFromPrefs(g);
+        g->LastFlushedToastSeq = g->Engine.ToastWriteSeq;
     }
 
     void Begin()
@@ -139,6 +140,11 @@ namespace App
         }
         Trade::Panels::SyncMasterSatellitesBeginFrame(g);
         Trade::Panels::FlushEngineToast(g);
+        g->FrameStartLedgerRev = g->Engine.SimLedger.TableRevision;
+        g->FrameStartSelectedInst = g->Engine.SelectedInstrument;
+        g->FrameStartSelectedBar = g->Engine.SelectedBarIndex;
+        g->FrameStartToastSeq = g->Engine.ToastWriteSeq;
+        g->FrameStartMode = g->Engine.Mode;
     }
 
     void Build()
@@ -198,11 +204,19 @@ namespace App
         Trade::Panels::BuildConfirmBandOverlay(g);
         Trade::Panels::BuildCommandPaletteOverlay(g);
         Trade::Panels::BuildDeckDragPreviewOverlay(g);
+        Trade::Panels::FlushEngineToast(g);
         Trade::Panels::BuildToastHost(g);
     }
 
     void End()
     {
+        if (!g || Trade::Satellite::IsSatelliteProcess()) return;
+        const bool stateMutated = (g->Engine.SimLedger.TableRevision != g->FrameStartLedgerRev) ||
+                                  (g->Engine.SelectedInstrument != g->FrameStartSelectedInst) ||
+                                  (g->Engine.SelectedBarIndex != g->FrameStartSelectedBar) || (g->Engine.Mode != g->FrameStartMode);
+        const bool toastMutated = (g->Engine.ToastWriteSeq != g->FrameStartToastSeq);
+        if (stateMutated || toastMutated) Trade::Panels::SyncMasterSatellitesEndFrame(g);
+        if (stateMutated) UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
     void Shutdown()

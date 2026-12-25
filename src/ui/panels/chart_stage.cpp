@@ -404,9 +404,7 @@ namespace Trade::Panels
                                 const bool sel = (state->Engine.SelectedBarIndex == b);
                                 if (BuildBezelPill(UI::CopyFrameText(bid), Trade::BarIntervalName(b), sel, false, 18, 5, 10))
                                 {
-                                    state->Engine.SelectedBarIndex = b;
-                                    Trade::Bridge::RequestMarketRefresh(&state->Engine, true);
-                                    Trade::SaveEngineState(&state->Engine);
+                                    SelectBarInterval(state, b);
                                 }
                             }
 

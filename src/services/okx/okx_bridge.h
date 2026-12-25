@@ -11,6 +11,7 @@ namespace Trade::Bridge
 
     // Triggers an immediate public market refresh (tickers + 12-level orderbook + trades + 300 candles + SWAP funding/OI)
     void RequestMarketRefresh(EngineState* eng, bool includeCandles = true);
+    void OnBarIntervalChanged(EngineState* eng);
 
     // Paginates older historical K-line bars prepended jump-free at Candles[instIdx][0] up to MaxCandles (2048).
     // Under UI::IsAutomated(), deterministically synthesizes 160 contiguous older bars with zero network I/O.

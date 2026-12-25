@@ -96,6 +96,7 @@ namespace Trade::Panels
     {
         if (!state) return;
         ResetNumberFieldState(state->PriceField);
+        ResetNumberFieldState(state->TicketTriggerField);
         ResetNumberFieldState(state->QtyField);
         ResetNumberFieldState(state->TpField);
         ResetNumberFieldState(state->SlField);
@@ -105,6 +106,7 @@ namespace Trade::Panels
     {
         if (!state) return;
         ResetNumberFieldState(state->ChartPriceField);
+        ResetNumberFieldState(state->ChartTriggerField);
         ResetNumberFieldState(state->ChartQtyField);
         ResetNumberFieldState(state->ChartTpField);
         ResetNumberFieldState(state->ChartSlField);
@@ -429,7 +431,8 @@ namespace Trade::Panels
                 if (evt->Key == ::Input::Keys::Escape)
                 {
                     if (state->SettingsOpen || state->ChartView.RulerModeActive || state->ChartView.Draft.Active || state->WatchAddOpen ||
-                        state->EditingTpSlPosId != 0 || state->EditingAmendOrderId != 0 || state->ChartView.ChartMaximized)
+                        state->EditingTpSlPosId != 0 || state->EditingMarginPosId != 0 || state->EditingAmendOrderId != 0 ||
+                        state->ChartView.ChartMaximized)
                     {
                         escTriggered = true;
                         UI::ConsumeEvent(evt);
@@ -497,9 +500,10 @@ namespace Trade::Panels
                 state->WatchAddOpen = false;
                 UI::TextInput::Clear(state->WatchSearchInput);
             }
-            else if (state->EditingTpSlPosId != 0 || state->EditingAmendOrderId != 0)
+            else if (state->EditingTpSlPosId != 0 || state->EditingMarginPosId != 0 || state->EditingAmendOrderId != 0)
             {
                 state->EditingTpSlPosId = 0;
+                state->EditingMarginPosId = 0;
                 state->EditingAmendOrderId = 0;
             }
             else if (state->ChartView.ChartMaximized)
@@ -513,9 +517,7 @@ namespace Trade::Panels
         }
         if (pickedBarIdx >= 0 && !state->SettingsOpen && state->Engine.SelectedBarIndex != (u32)pickedBarIdx)
         {
-            state->Engine.SelectedBarIndex = (u32)pickedBarIdx;
-            Trade::Bridge::RequestMarketRefresh(&state->Engine, true);
-            Trade::SaveEngineState(&state->Engine);
+            SelectBarInterval(state, (u32)pickedBarIdx);
         }
         if (rulerToggled && !state->SettingsOpen) state->ChartView.RulerModeActive = !state->ChartView.RulerModeActive;
         if (spaceTriggered && !state->SettingsOpen)
@@ -559,6 +561,15 @@ namespace Trade::Panels
             }
         }
     } // namespace
+
+    void SelectBarInterval(AppState* state, u32 barIdx)
+    {
+        if (!state || barIdx >= Trade::MaxBarIntervals) return;
+        if (state->Engine.SelectedBarIndex == barIdx) return;
+        state->Engine.SelectedBarIndex = barIdx;
+        Trade::Bridge::OnBarIntervalChanged(&state->Engine);
+        Trade::SaveEngineState(&state->Engine);
+    }
 
     void SelectInstrumentByIndex(AppState* state, u32 instIdx)
     {
@@ -655,8 +666,8 @@ namespace Trade::Panels
                 for (u32 i = 0; i < ledger.OpenOrderCount; i++)
                 {
                     const Trade::PaperOrder& o = ledger.OpenOrders[i];
-                    if (o.Status == Trade::OrderStatus::Open && o.Type == Trade::InstType::Spot && o.Side == Trade::OrderSide::Sell &&
-                        SStr_Compare(o.InstId, spec.InstId) == 0)
+                    if (o.Status == Trade::OrderStatus::Open && !o.IsTriggerOrder && o.Type == Trade::InstType::Spot &&
+                        o.Side == Trade::OrderSide::Sell && SStr_Compare(o.InstId, spec.InstId) == 0)
                         openLocked += o.Quantity;
                 }
             }
@@ -684,8 +695,8 @@ namespace Trade::Panels
                 for (u32 i = 0; i < ledger.OpenOrderCount; i++)
                 {
                     const Trade::PaperOrder& o = ledger.OpenOrders[i];
-                    if (o.Status == Trade::OrderStatus::Open && o.Type == Trade::InstType::Swap && o.ReduceOnly && o.Side == side &&
-                        SStr_Compare(o.InstId, spec.InstId) == 0)
+                    if (o.Status == Trade::OrderStatus::Open && !o.IsTriggerOrder && o.Type == Trade::InstType::Swap && o.ReduceOnly &&
+                        o.Side == side && SStr_Compare(o.InstId, spec.InstId) == 0)
                         reservedRo += o.Quantity;
                 }
             }
@@ -716,7 +727,8 @@ namespace Trade::Panels
         if (!state) return;
         UI::ClearKeyboardFocus();
         const Trade::InstrumentSpec& spec = Trade::ActiveInstrument(&state->Engine);
-        const f64 px = (state->TicketType == Trade::OrderType::Limit && state->TicketPrice > 0.0) ? state->TicketPrice : spec.LastPrice;
+        const f64 px = ResolveOrderRefPrice(state->TicketType, state->TicketIsStopOrder, state->TicketPrice, state->TicketTriggerPrice,
+                                            spec.LastPrice);
         if (px <= 0.0) return;
         state->TicketQty = ComputePercentOrderQty(state, spec, state->TicketSide, state->TicketType, px, state->TicketLeverage, fraction,
                                                   state->TicketReduceOnly);

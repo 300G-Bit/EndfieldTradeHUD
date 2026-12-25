@@ -377,53 +377,35 @@ namespace Trade
             f64 remBuyMatchVol = (aggSide == OrderSide::Sell) ? baseSize : 0.0;
             f64 remSellMatchVol = (aggSide == OrderSide::Buy) ? baseSize : 0.0;
 
+            auto drainSide = [&](PaperOrder& ord, f64& remVol, bool isBuy)
+            {
+                const bool through = isBuy ? (tradePx < ord.Price - eps) : (tradePx > ord.Price + eps);
+                if (through)
+                {
+                    ord.QueueAheadQty = 0.0;
+                    ord.PendingTradeFillQty = ord.Quantity;
+                }
+                else if (Abs64(tradePx - ord.Price) <= eps && remVol > 1e-12)
+                {
+                    const f64 qDrain = Min64(ord.QueueAheadQty, remVol);
+                    ord.QueueAheadQty = Max64(0.0, ord.QueueAheadQty - qDrain);
+                    remVol -= qDrain;
+                    if (remVol > 1e-12)
+                    {
+                        const f64 fillAdd = Min64(Max64(0.0, ord.Quantity - ord.PendingTradeFillQty), remVol);
+                        ord.PendingTradeFillQty += fillAdd;
+                        remVol -= fillAdd;
+                    }
+                }
+            };
             for (u32 k = 0; k < workCount; k++)
             {
                 PaperOrder& ord = ledger.OpenOrders[orderIdx[k]];
                 if (SStr_CompareIgnoreCaseAscii(ord.InstId, spec.InstId) != 0) continue;
-
                 if (ord.Side == OrderSide::Buy)
-                {
-                    if (tradePx < ord.Price - eps)
-                    {
-                        ord.QueueAheadQty = 0.0;
-                        ord.PendingTradeFillQty = ord.Quantity;
-                    }
-                    else if (Abs64(tradePx - ord.Price) <= eps && remBuyMatchVol > 1e-12)
-                    {
-                        const f64 qDrain = Min64(ord.QueueAheadQty, remBuyMatchVol);
-                        ord.QueueAheadQty = Max64(0.0, ord.QueueAheadQty - qDrain);
-                        remBuyMatchVol -= qDrain;
-                        if (remBuyMatchVol > 1e-12)
-                        {
-                            const f64 room = Max64(0.0, ord.Quantity - ord.PendingTradeFillQty);
-                            const f64 fillAdd = Min64(room, remBuyMatchVol);
-                            ord.PendingTradeFillQty += fillAdd;
-                            remBuyMatchVol -= fillAdd;
-                        }
-                    }
-                }
+                    drainSide(ord, remBuyMatchVol, true);
                 else
-                {
-                    if (tradePx > ord.Price + eps)
-                    {
-                        ord.QueueAheadQty = 0.0;
-                        ord.PendingTradeFillQty = ord.Quantity;
-                    }
-                    else if (Abs64(tradePx - ord.Price) <= eps && remSellMatchVol > 1e-12)
-                    {
-                        const f64 qDrain = Min64(ord.QueueAheadQty, remSellMatchVol);
-                        ord.QueueAheadQty = Max64(0.0, ord.QueueAheadQty - qDrain);
-                        remSellMatchVol -= qDrain;
-                        if (remSellMatchVol > 1e-12)
-                        {
-                            const f64 room = Max64(0.0, ord.Quantity - ord.PendingTradeFillQty);
-                            const f64 fillAdd = Min64(room, remSellMatchVol);
-                            ord.PendingTradeFillQty += fillAdd;
-                            remSellMatchVol -= fillAdd;
-                        }
-                    }
-                }
+                    drainSide(ord, remSellMatchVol, false);
             }
         }
 
@@ -524,6 +506,282 @@ namespace Trade
         const f64 tick = SafeTick(eng->Instruments[instIdx]);
         EngineDetail::OnLiveBookSnapshotReplenish(&eng->BookDepletion[instIdx], eng->Books[instIdx], tick, updatedMs);
         EngineDetail::OnBookUpdatedQueueAdvance(eng, instIdx, updatedMs);
+    }
+
+    void BuildEffectiveOrderBook(const EngineState* eng, u32 instIdx, u64 nowMs, OrderBookSnapshot* outBook, bool* outHasActiveDepletion)
+    {
+        if (outHasActiveDepletion) *outHasActiveDepletion = false;
+        if (!eng || instIdx >= eng->InstrumentCount || !outBook) return;
+        const OrderBookSnapshot& src = eng->Books[instIdx];
+        const BookDepletionOverlay& ov = eng->BookDepletion[instIdx];
+        if (ov.AskCount == 0 && ov.BidCount == 0)
+        {
+            *outBook = src;
+            return;
+        }
+
+        const f64 tick = SafeTick(eng->Instruments[instIdx]);
+        const u64 effNowMs = nowMs > 0 ? nowMs : (eng->LiveServerEpochMs > 0 ? eng->LiveServerEpochMs : src.UpdatedMs);
+        memset(outBook, 0, sizeof(*outBook));
+        SStr_Copy(outBook->InstId, src.InstId);
+        outBook->UpdatedMs = src.UpdatedMs;
+
+        bool anyDep = false;
+        auto filterSide = [&](const BookLevel* srcLvls, u32 srcCnt, BookLevel* dstLvls, u32* outCnt, bool isAsk) -> f64
+        {
+            f64 cum = 0.0;
+            u32 w = 0;
+            for (u32 i = 0; i < srcCnt && w < MaxBookLevels; i++)
+            {
+                if (srcLvls[i].Price <= 0.0 || srcLvls[i].Size <= 0.0) continue;
+                const f64 dep = EngineDetail::QueryDepletedQty(ov, isAsk, srcLvls[i].Price, tick, effNowMs);
+                if (dep > 1e-9) anyDep = true;
+                const f64 avail = EngineDetail::Max64(0.0, srcLvls[i].Size - dep);
+                if (avail <= 1e-9) continue;
+                cum += avail;
+                dstLvls[w++] = {srcLvls[i].Price, avail, cum};
+            }
+            *outCnt = w;
+            return cum;
+        };
+        const f64 cumAsk = filterSide(src.Asks, src.AskCount, outBook->Asks, &outBook->AskCount, true);
+        const f64 cumBid = filterSide(src.Bids, src.BidCount, outBook->Bids, &outBook->BidCount, false);
+
+        if (outBook->AskCount > 0 && outBook->BidCount > 0)
+        {
+            outBook->Spread = EngineDetail::Max64(0.0, outBook->Asks[0].Price - outBook->Bids[0].Price);
+            const f64 mid = (outBook->Asks[0].Price + outBook->Bids[0].Price) * 0.5;
+            outBook->SpreadBps = mid > 0.0 ? (outBook->Spread / mid) * 10000.0 : 0.0;
+        }
+        outBook->ImbalancePct = (cumBid + cumAsk) > 1e-9 ? ((cumBid - cumAsk) / (cumBid + cumAsk)) * 100.0 : 0.0;
+        if (outHasActiveDepletion) *outHasActiveDepletion = anyDep;
+    }
+
+    void PreviewOrderExecution(const EngineState* eng, const OrderSubmitParams& p, u64 nowMs, OrderExecutionPreview* outPreview)
+    {
+        if (!outPreview) return;
+        *outPreview = {};
+        if (!eng || p.InstIdx >= eng->InstrumentCount || !std::isfinite(p.Quantity) || p.Quantity <= 0.0) return;
+
+        const InstrumentSpec& spec = eng->Instruments[p.InstIdx];
+        const f64 tick = SafeTick(spec);
+        const f64 lot = (std::isfinite(spec.LotSize) && spec.LotSize > 0.0) ? spec.LotSize : 0.0;
+        const f64 snappedQty = lot > 0.0 ? SnapQtyToLot(p.Quantity, lot) : p.Quantity;
+        if (!std::isfinite(snappedQty) || snappedQty <= 0.0) return;
+
+        const f64 cleanTrigPx = (std::isfinite(p.TriggerPrice) && p.TriggerPrice > 0.0) ? SnapPriceToTick(p.TriggerPrice, tick) : 0.0;
+        const bool isTrigger = (cleanTrigPx > 0.0);
+        const f64 limPx = (p.OrdType == OrderType::Limit && std::isfinite(p.LimitPrice) && p.LimitPrice > 0.0)
+                              ? SnapPriceToTick(p.LimitPrice, tick)
+                              : 0.0;
+        if (p.OrdType == OrderType::Limit && limPx <= 0.0) return;
+        const f64 refPx = (p.OrdType == OrderType::Limit) ? limPx : (isTrigger ? cleanTrigPx : spec.LastPrice);
+        if (!std::isfinite(refPx) || refPx <= 0.0) return;
+
+        const u64 effNowMs = nowMs > 0 ? nowMs : (eng->LiveServerEpochMs > 0 ? eng->LiveServerEpochMs : eng->Books[p.InstIdx].UpdatedMs);
+        OrderBookSnapshot effBook = {};
+        BuildEffectiveOrderBook(eng, p.InstIdx, effNowMs, &effBook, nullptr);
+        const bool isBuy = (p.Side == OrderSide::Buy);
+        f64 contraTop = isBuy ? (effBook.AskCount > 0 ? effBook.Asks[0].Price : spec.LastPrice)
+                              : (effBook.BidCount > 0 ? effBook.Bids[0].Price : spec.LastPrice);
+        if (!std::isfinite(contraTop) || contraTop <= 0.0) contraTop = refPx;
+
+        const bool effPostOnly = !isTrigger && (p.OrdType == OrderType::Limit) && p.PostOnly;
+        const TimeInForce effTif = (p.OrdType == OrderType::Limit && !effPostOnly) ? p.Tif : TimeInForce::GTC;
+        const bool marketableLimit =
+            !isTrigger && (p.OrdType == OrderType::Limit) && (isBuy ? (limPx >= contraTop - 1e-12) : (limPx <= contraTop + 1e-12));
+
+        const f64 maxInstLev =
+            (spec.Type == InstType::Spot)
+                ? 1.0
+                : ((std::isfinite(spec.MaxLeverage) && spec.MaxLeverage >= 1.0) ? EngineDetail::Min64(100.0, spec.MaxLeverage) : 20.0);
+        const f64 lev = (spec.Type == InstType::Spot)
+                            ? 1.0
+                            : ((!std::isfinite(p.Leverage) || p.Leverage < 1.0) ? 1.0 : EngineDetail::Min64(maxInstLev, p.Leverage));
+
+        const PaperLedger& ledger = ActiveLedger(eng);
+        f64 effQty = snappedQty;
+        if (!isTrigger && spec.Type == InstType::Swap && p.ReduceOnly && p.OrdType == OrderType::Market)
+        {
+            const i32 posIdx = EngineDetail::FindLedgerPositionIndex(ledger, spec.InstId, InstType::Swap);
+            const PosSide reqSide = isBuy ? PosSide::Short : PosSide::Long;
+            if (posIdx >= 0 && ledger.Positions[posIdx].Side == reqSide && ledger.Positions[posIdx].Quantity > 1e-7)
+                effQty = EngineDetail::Min64(effQty, ledger.Positions[posIdx].Quantity);
+        }
+
+        const f64 takerFeeRate = EngineDetail::Max64(0.0, EngineDetail::LookupFeeRate(eng, spec.Type, false));
+        const f64 makerFeeRate = EngineDetail::Max64(0.0, EngineDetail::LookupFeeRate(eng, spec.Type, true));
+
+        outPreview->Valid = true;
+        outPreview->ContraTopPx = contraTop;
+        outPreview->PostOnlyWouldCross = effPostOnly && marketableLimit;
+
+        const bool immediateExec = !isTrigger && ((p.OrdType == OrderType::Market) || marketableLimit);
+        EngineDetail::BookWalkResult walk = {};
+        if (isTrigger)
+        {
+            outPreview->EstAvgFillPx = refPx;
+            outPreview->ImmediateTakerQty = (p.OrdType == OrderType::Market) ? effQty : 0.0;
+            outPreview->RestingMakerQty = (p.OrdType == OrderType::Limit) ? effQty : 0.0;
+            outPreview->EstNotionalUsdt = refPx * effQty;
+            outPreview->EstFeeUsdt = outPreview->EstNotionalUsdt * ((p.OrdType == OrderType::Market) ? takerFeeRate : makerFeeRate);
+        }
+        else if (p.OrdType == OrderType::Market)
+        {
+            EngineDetail::WalkOrderBookLiquidity(const_cast<EngineState*>(eng), p.InstIdx, p.Side, effQty, 0.0, effNowMs, false, &walk);
+            outPreview->ImmediateTakerQty = walk.FilledQty;
+            outPreview->EstAvgFillPx = walk.AvgFillPx > 0.0 ? walk.AvgFillPx : contraTop;
+            outPreview->EstNotionalUsdt = walk.TotalNotional > 0.0 ? walk.TotalNotional : (outPreview->EstAvgFillPx * effQty);
+            outPreview->EstFeeUsdt = outPreview->EstNotionalUsdt * takerFeeRate;
+        }
+        else if (marketableLimit)
+        {
+            EngineDetail::WalkOrderBookLiquidity(const_cast<EngineState*>(eng), p.InstIdx, p.Side, effQty, limPx, effNowMs, false, &walk);
+            const f64 takeQty = walk.FilledQty;
+            const f64 remQty = EngineDetail::Max64(0.0, effQty - takeQty);
+            outPreview->FokInsufficientLiquidity = (effTif == TimeInForce::FOK) && (remQty > (lot > 0.0 ? lot * 0.5 : 1e-7));
+            outPreview->ImmediateTakerQty = takeQty;
+            outPreview->RestingMakerQty = (effTif == TimeInForce::GTC) ? remQty : 0.0;
+            if (effTif == TimeInForce::GTC && remQty > 1e-12)
+            {
+                outPreview->EstNotionalUsdt = walk.TotalNotional + remQty * limPx;
+                outPreview->EstAvgFillPx = outPreview->EstNotionalUsdt / effQty;
+                outPreview->EstFeeUsdt = walk.TotalNotional * takerFeeRate + remQty * limPx * makerFeeRate;
+            }
+            else
+            {
+                outPreview->EstNotionalUsdt = walk.TotalNotional;
+                outPreview->EstAvgFillPx = takeQty > 1e-12 ? (walk.TotalNotional / takeQty) : limPx;
+                outPreview->EstFeeUsdt = walk.TotalNotional * takerFeeRate;
+            }
+        }
+        else
+        {
+            outPreview->RestingMakerQty = effQty;
+            outPreview->EstAvgFillPx = limPx;
+            outPreview->EstNotionalUsdt = limPx * effQty;
+            outPreview->EstFeeUsdt = outPreview->EstNotionalUsdt * makerFeeRate;
+        }
+
+        if (immediateExec && outPreview->ImmediateTakerQty > 1e-12 && contraTop > 0.0)
+        {
+            const f64 takerAvg = walk.FilledQty > 1e-12 ? walk.AvgFillPx : contraTop;
+            const f64 slip = isBuy ? ((takerAvg - contraTop) / contraTop) * 10000.0 : ((contraTop - takerAvg) / contraTop) * 10000.0;
+            outPreview->SlippageBps = slip > 0.0 ? slip : 0.0;
+        }
+
+        const f64 execAnchorPx = outPreview->EstAvgFillPx > 0.0 ? outPreview->EstAvgFillPx : refPx;
+        outPreview->EstMarginUsdt = p.ReduceOnly ? 0.0 : (outPreview->EstNotionalUsdt / lev);
+
+        if (spec.Type == InstType::Swap && !p.ReduceOnly)
+        {
+            const PosSide orderDir = isBuy ? PosSide::Long : PosSide::Short;
+            const i32 posIdx = EngineDetail::FindLedgerPositionIndex(ledger, spec.InstId, InstType::Swap);
+            f64 totalNotional = refPx * effQty;
+            if (posIdx >= 0 && ledger.Positions[posIdx].Side == orderDir)
+            {
+                const PaperPosition& cur = ledger.Positions[posIdx];
+                totalNotional += cur.Quantity * (cur.MarkPrice > 0.0 ? cur.MarkPrice : cur.AvgEntry);
+            }
+            outPreview->TierMmr = EngineDetail::LookupSwapTierMmr(totalNotional, maxInstLev);
+            outPreview->TierMaxLeverage = EngineDetail::Min64(maxInstLev, 1.0 / EngineDetail::Max64(0.01, 2.0 * outPreview->TierMmr));
+            outPreview->TierLeverageExceeded = (lev > outPreview->TierMaxLeverage + 1e-6);
+
+            f64 posQty = 0.0;
+            f64 posAvg = execAnchorPx;
+            f64 posMargin = 0.0;
+            if (posIdx >= 0 && ledger.Positions[posIdx].Side == orderDir)
+            {
+                const PaperPosition& cur = ledger.Positions[posIdx];
+                posQty = cur.Quantity + effQty;
+                posAvg = (cur.AvgEntry * cur.Quantity + execAnchorPx * effQty) / posQty;
+                posMargin = cur.MarginUsed + (execAnchorPx * effQty) / lev;
+            }
+            else if (posIdx >= 0)
+            {
+                const PaperPosition& cur = ledger.Positions[posIdx];
+                if (effQty > cur.Quantity + 1e-9)
+                {
+                    posQty = effQty - cur.Quantity;
+                    posAvg = execAnchorPx;
+                    posMargin = (execAnchorPx * posQty) / lev;
+                }
+            }
+            else
+            {
+                posQty = effQty;
+                posAvg = execAnchorPx;
+                posMargin = (execAnchorPx * effQty) / lev;
+            }
+
+            if (posQty > 1e-12 && posMargin > 0.0)
+            {
+                const f64 posNotional = posQty * posAvg;
+                const f64 posLev = EngineDetail::Max64(1.0, posNotional / posMargin);
+                const f64 posRawMmr = EngineDetail::LookupSwapTierMmr(posNotional, maxInstLev);
+                const f64 mmr = (posNotional <= 250000.0) ? EngineDetail::Min64(posRawMmr, (1.0 / posLev) * 0.5) : posRawMmr;
+                const f64 marginPerUnit = posMargin / posQty;
+                if (orderDir == PosSide::Long)
+                {
+                    const f64 num = posAvg - marginPerUnit;
+                    outPreview->EstLiqPrice = (num <= 0.0) ? 0.0 : (num / EngineDetail::Max64(0.05, 1.0 - mmr - takerFeeRate));
+                }
+                else
+                {
+                    const f64 num = posAvg + marginPerUnit;
+                    outPreview->EstLiqPrice = num / (1.0 + mmr + takerFeeRate);
+                }
+            }
+        }
+
+        if (!isTrigger)
+        {
+            if (spec.Type == InstType::Spot && !isBuy)
+            {
+                const f64 held = EngineDetail::HeldSpotQty(ledger, spec.InstId);
+                const f64 reserved =
+                    (p.OrdType == OrderType::Market && p.ReduceOnly) ? 0.0 : EngineDetail::ReservedSpotSellQty(ledger, spec.InstId);
+                outPreview->InsufficientCashOrHoldings = (EngineDetail::Max64(0.0, held - reserved) + 1e-7 < effQty);
+            }
+            else if (spec.Type == InstType::Swap && p.ReduceOnly)
+            {
+                const i32 posIdx = EngineDetail::FindLedgerPositionIndex(ledger, spec.InstId, InstType::Swap);
+                const PosSide reqSide = isBuy ? PosSide::Short : PosSide::Long;
+                if (posIdx < 0 || ledger.Positions[posIdx].Side != reqSide)
+                    outPreview->InsufficientCashOrHoldings = true;
+                else if (p.OrdType == OrderType::Limit)
+                {
+                    const f64 reservedRo = EngineDetail::ReservedSwapReduceOnlyQty(ledger, spec.InstId, p.Side);
+                    outPreview->InsufficientCashOrHoldings =
+                        (EngineDetail::Max64(0.0, ledger.Positions[posIdx].Quantity - reservedRo) + 1e-7 < effQty);
+                }
+                else
+                    outPreview->InsufficientCashOrHoldings = (ledger.Positions[posIdx].Quantity <= 1e-7);
+            }
+            else
+            {
+                f64 reqCash = 0.0;
+                if (immediateExec)
+                {
+                    reqCash = EngineDetail::ComputeImmediateCashNeeded(ledger, spec.Type, spec.InstId, p.Side, execAnchorPx, effQty, lev,
+                                                                       outPreview->EstFeeUsdt, p.ReduceOnly);
+                }
+                else
+                {
+                    PaperOrder probe = {};
+                    SStr_Copy(probe.InstId, spec.InstId);
+                    probe.Type = spec.Type;
+                    probe.Side = p.Side;
+                    probe.OrdType = p.OrdType;
+                    probe.Price = refPx;
+                    probe.Quantity = effQty;
+                    probe.Leverage = lev;
+                    probe.ReduceOnly = p.ReduceOnly;
+                    reqCash = EngineDetail::ComputeRestingOrderLock(const_cast<EngineState*>(eng), ledger, probe);
+                }
+                outPreview->InsufficientCashOrHoldings = (reqCash > ledger.CashUsdt + 1e-6);
+            }
+        }
     }
 
     void FlushDirtyEngineStateIfDue(EngineState* eng, u64 nowUs, bool forceNow)

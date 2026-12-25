@@ -20,7 +20,43 @@ namespace Trade::Panels
     // =========================================================================
     void FlushEngineToast(AppState* state)
     {
-        if (!state || state->Engine.PendingToastKind == 0) return;
+        if (!state) return;
+        const u32 writeSeq = state->Engine.ToastWriteSeq;
+        if (writeSeq != state->LastFlushedToastSeq)
+        {
+            const u32 delta = writeSeq - state->LastFlushedToastSeq;
+            const u32 count = delta > Trade::MaxToastSlots ? Trade::MaxToastSlots : delta;
+            const Trade::EngineToastItem* latest = nullptr;
+            for (u32 k = 0; k < count; k++)
+            {
+                const u32 seq = writeSeq - (count - 1u - k);
+                if (seq == 0u) continue;
+                const Trade::EngineToastItem& item = state->Engine.ToastRing[(seq - 1u) % Trade::MaxToastSlots];
+                if (item.Seq == seq && item.Kind != 0u) latest = &item;
+            }
+            state->LastFlushedToastSeq = writeSeq;
+            state->Engine.PendingToastKind = 0;
+            if (latest)
+            {
+                UI::Toast::Kind kind = UI::Toast::Kind::Info;
+                if (latest->Kind == 2)
+                    kind = UI::Toast::Kind::Success;
+                else if (latest->Kind == 3)
+                    kind = UI::Toast::Kind::Warning;
+                else if (latest->Kind == 4)
+                    kind = UI::Toast::Kind::Danger;
+                SChar titleBuf[96];
+                if (count > 1u)
+                    SStr_Format(titleBuf, 96, S("%s (+%u)"), latest->Title, count - 1u);
+                else
+                    SStr_Copy(titleBuf, 96, latest->Title);
+                UI::Toast::Clear(state->Toasts);
+                UI::Toast::Show(state->Toasts,
+                                {.Title = FrameText(titleBuf), .Message = FrameText(latest->Message), .Kind = kind, .DurationMs = 2200});
+            }
+            return;
+        }
+        if (state->Engine.PendingToastKind == 0) return;
         UI::Toast::Kind kind = UI::Toast::Kind::Info;
         if (state->Engine.PendingToastKind == 2)
             kind = UI::Toast::Kind::Success;
@@ -161,6 +197,54 @@ namespace Trade::Panels
                         else if (c.OrdType == Trade::OrderType::Limit && c.Tif == Trade::TimeInForce::FOK)
                         {
                             SStr_Append(desc, 288, S("  [FOK]"));
+                        }
+                        if (cInstIdx >= 0)
+                        {
+                            Trade::OrderSubmitParams pvP = {};
+                            pvP.InstIdx = (u32)cInstIdx;
+                            pvP.Side = c.Side;
+                            pvP.OrdType = c.OrdType;
+                            pvP.Tif = c.Tif;
+                            pvP.LimitPrice = c.Price;
+                            pvP.Quantity = c.Quantity;
+                            pvP.Leverage = c.Leverage;
+                            pvP.TpPrice = c.TpPrice;
+                            pvP.SlPrice = c.SlPrice;
+                            pvP.TpSlBasis = c.TpSlBasis;
+                            pvP.TriggerPrice = c.IsTriggerOrder ? c.TriggerPrice : 0.0;
+                            pvP.TriggerBasis = c.TriggerBasis;
+                            pvP.ReduceOnly = c.ReduceOnly;
+                            pvP.PostOnly = c.PostOnly;
+                            pvP.Source = c.Source;
+                            Trade::OrderExecutionPreview prev = {};
+                            Trade::PreviewOrderExecution(&state->Engine, pvP, 0, &prev);
+                            if (prev.Valid)
+                            {
+                                SChar extra[128] = {};
+                                if (!c.IsTriggerOrder && prev.ImmediateTakerQty > 1e-12 && prev.SlippageBps >= 0.05)
+                                {
+                                    SChar vwapS[28];
+                                    Trade::FormatPrice(vwapS, 28, prev.EstAvgFillPx, cTick);
+                                    SStr_Format(extra, Trade::IsZh(lang) ? S("  [均价 %s / 滑点 %.1fbps]") : S("  [VWAP %s / +%.1fbps]"),
+                                                vwapS, prev.SlippageBps);
+                                    SStr_Append(desc, 288, extra);
+                                }
+                                if (!c.IsTriggerOrder && prev.ImmediateTakerQty > 1e-12 && prev.RestingMakerQty > 1e-12)
+                                {
+                                    SChar tS[24], mS[24];
+                                    Trade::FormatQty(tS, 24, prev.ImmediateTakerQty);
+                                    Trade::FormatQty(mS, 24, prev.RestingMakerQty);
+                                    SStr_Format(extra, Trade::IsZh(lang) ? S("  [吃 %s / 挂 %s]") : S("  [T %s / M %s]"), tS, mS);
+                                    SStr_Append(desc, 288, extra);
+                                }
+                                if (prev.EstLiqPrice > 0.0)
+                                {
+                                    SChar liqS[28];
+                                    Trade::FormatPrice(liqS, 28, prev.EstLiqPrice, cTick);
+                                    SStr_Format(extra, Trade::IsZh(lang) ? S("  [强平 %s]") : S("  [LIQ %s]"), liqS);
+                                    SStr_Append(desc, 288, extra);
+                                }
+                            }
                         }
                         UI::Text(S("d"), FrameText(desc),
                                  UI::TextOptions{}

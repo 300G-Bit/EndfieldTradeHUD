@@ -150,13 +150,32 @@ query --diagnostics
 click tab_ob_book --wait
 click kline_canvas --button right --offset 220,150 --wait
 wait chart_ord_card
+wait co_preview_box
 assert chart_ord_card geometry.border.x == 236
+wait chart_tif_ioc
+click chart_tif_ioc --wait
+click chart_tif_fok --wait
+click chart_tif_gtc --wait
+click chart_chk_reduce_only --wait
+click chart_chk_reduce_only --wait
 click chart_ord_mkt --wait
 assert chart_ord_card geometry.border.x == 236
 click chart_ord_limit --wait
 assert chart_ord_card geometry.border.x == 236
-click chart_ord_close --wait
+click chart_ord_stop --wait
+assert chart_ord_card geometry.border.x == 236
+wait chart_ord_trig_px
+click chart_stop_basis_mark --wait
+click chart_ord_trig_px --wait
+key Primary+a --wait
+type 106000 --wait
+click chart_ord_submit --wait
 assert chart_ord_card missing
+click tab_orders --wait
+wait ord_row_0
+assert --id txt --in ord_row_0 text contains "计划"
+click cancel_ord_0 --wait
+wait empty_ord
 query --diagnostics
 
 test "Paper (Light) theme hardening: indicators, subpanes, chart modes, ruler, Command Palette, Watchlist existing-symbol jump & Live read-only mode" --size 1480x920 --theme light --reduced-motion

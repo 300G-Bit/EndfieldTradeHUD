@@ -48,6 +48,7 @@ namespace Trade::Charts::Internal
     {
         None = 0,
         DraftEntry,
+        DraftTrigger,
         DraftTp,
         DraftSl,
         OpenOrderLimit,
@@ -706,7 +707,14 @@ namespace Trade::Charts::Internal
     void DrawBarLockedTimeGridAndAxis(const ChartPlotFrame& f);
     void DrawCrosshairTimePill(const ChartPlotFrame& f);
     void DrawLiveCandleCountdownBadge(const ChartPlotFrame& f);
-    f64 BuildOrderBookDepthView(const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook, bool useChinese);
+    f64 BuildOrderBookDepthView(const EngineState* eng, const InstrumentSpec& spec, const OrderBookSnapshot& book, bool awaitingLiveBook,
+                                bool useChinese);
+
+    // OrderBook recessed terminal tape & own-order row markers (orderbook_tape.cpp)
+    void ResetOrderBookTapeAnim(u32 instIdx);
+    u8 ClassifyOwnOrdersAtBookRow(const EngineState* eng, const InstrumentSpec& spec, bool isAskRow, f64 rowPrice, f64 prevCloserPrice);
+    f64 BuildOrderBookTradesView(const EngineState* eng, const InstrumentSpec& spec, u32 instIdx, i32 effH, bool compact,
+                                 bool awaitingLiveBook, bool useChinese);
 
     // Historical trade fill markers & tactical price/time ruler (chart_ruler_fills.cpp)
     void DrawHistoricalFillMarkers(const ChartPlotFrame& f);

@@ -81,6 +81,7 @@ namespace Trade::Panels
         state->TpField = UI::NumberField::MakeState();
         state->SlField = UI::NumberField::MakeState();
         state->ChartPriceField = UI::NumberField::MakeState();
+        state->ChartTriggerField = UI::NumberField::MakeState();
         state->ChartQtyField = UI::NumberField::MakeState();
         state->ChartTpField = UI::NumberField::MakeState();
         state->ChartSlField = UI::NumberField::MakeState();
@@ -110,6 +111,7 @@ namespace Trade::Panels
         UI::NumberField::ReleaseState(state->TpField);
         UI::NumberField::ReleaseState(state->SlField);
         UI::NumberField::ReleaseState(state->ChartPriceField);
+        UI::NumberField::ReleaseState(state->ChartTriggerField);
         UI::NumberField::ReleaseState(state->ChartQtyField);
         UI::NumberField::ReleaseState(state->ChartTpField);
         UI::NumberField::ReleaseState(state->ChartSlField);
@@ -517,6 +519,11 @@ namespace Trade::Panels
             state->CatalogCacheValid = false;
             state->SatObservedSelectedInst = state->Engine.SelectedInstrument;
         }
+        if (!state->SatToastSeqInitialized)
+        {
+            state->LastFlushedToastSeq = state->Engine.ToastWriteSeq;
+            state->SatToastSeqInitialized = true;
+        }
         FlushEngineToast(state);
     }
 
@@ -679,6 +686,7 @@ namespace Trade::Panels
         }
         UI::EndContainer();
 
+        FlushEngineToast(state);
         BuildToastHost(state);
     }
 } // namespace Trade::Panels
