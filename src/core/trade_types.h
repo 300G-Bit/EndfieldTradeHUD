@@ -529,31 +529,30 @@ namespace Trade
 
     struct UiPreferences
     {
-        bool ShowRightOrderRail;    // Default false: right order panel hidden, chart-direct order entry active
-        bool UseConfirmBand;        // Default true: show confirmation bar before executing side-ticket order
-        bool UseChartOrderConfirm;  // Default false: show confirmation bar before executing chart quick order
-        bool ShowExtremes;          // Default true: annotate visible K-line high/low prices
-        bool ShowPositionLines;     // Default true: draw active entry, open limit & TP/SL lines on chart
-        bool ShowCrosshair;         // Default true: show cursor crosshair & hover OHLC card
-        bool ShowFillMarkers;       // Default true: draw historical simulated fill markers on chart candles
-        bool ShowEma;               // Default true: EMA 9/21/55 main-chart overlay
-        bool ShowMa;                // Default false: MA 20/60/120 main-chart overlay
-        bool ShowBoll;              // Default false: Bollinger Bands main-chart overlay
-        bool ShowVwap;              // Default false: cumulative VWAP main-chart overlay
-        bool ShowSar;               // Default false: Parabolic SAR main-chart overlay
-        bool ShowSubVol;            // Default true: Volume sub-pane (synced with bit 0)
-        bool ShowSubMacd;           // Default true: MACD sub-pane (synced with bit 1)
-        bool ShowSubRsi;            // Default false: RSI sub-pane (synced with bit 2)
-        bool ShowSubKdj;            // Default false: KDJ sub-pane (synced with bit 3)
-        bool ShowSubAtr;            // Default false: ATR sub-pane (synced with bit 4)
-        bool LightChartPaperWell;   // Default false: #0B0D0C recessed oscilloscope well in Light mode; true = #E2E1E2 mineral paper
-        bool MagneticWindowSnap;    // Default true: magnetic 0px-gap edge snapping & glued follow for detached indicator windows
-        bool ShowPopoutButtons;     // Default false: hide top-right [↗] quick pop-out buttons; drag headers directly to float
-        bool UseBundledFonts;       // Default false: Argus-grade Windows ClearType stack; true = bundled HarmonyOS/Noto fonts
-        u8 PrimaryChartMode;        // Default 1 (HollowCandle): 0=Candle..5=Baseline
-        u8 DetachedDeckMask;        // Default 0u: bits 0..2 (Watchlist, Blotter, OrderBook) detached into native OS windows
-        u32 SubIndicatorActiveMask; // Bits 0..9 active sub-chart indicators (default VOL | MACD)
-        u32 DetachedIndicatorMask;  // Bits 0..9 active indicators detached into native OS windows
+        bool ShowRightOrderRail;              // Default false: right order panel hidden, chart-direct order entry active
+        bool UseConfirmBand;                  // Default true: show confirmation bar before executing side-ticket order
+        bool UseChartOrderConfirm;            // Default false: show confirmation bar before executing chart quick order
+        bool ShowExtremes;                    // Default true: annotate visible K-line high/low prices
+        bool ShowPositionLines;               // Default true: draw active entry, open limit & TP/SL lines on chart
+        bool ShowCrosshair;                   // Default true: show cursor crosshair & hover OHLC card
+        bool ShowFillMarkers;                 // Default true: draw historical simulated fill markers on chart candles
+        bool ShowEma;                         // Default true: EMA 9/21/55 main-chart overlay
+        bool ShowMa;                          // Default false: MA 20/60/120 main-chart overlay
+        bool ShowBoll;                        // Default false: Bollinger Bands main-chart overlay
+        bool ShowVwap;                        // Default false: cumulative VWAP main-chart overlay
+        bool ShowSar;                         // Default false: Parabolic SAR main-chart overlay
+        bool ShowSubVol;                      // Default true: Volume sub-pane (synced with bit 0)
+        bool ShowSubMacd;                     // Default true: MACD sub-pane (synced with bit 1)
+        bool ShowSubRsi;                      // Default false: RSI sub-pane (synced with bit 2)
+        bool ShowSubKdj;                      // Default false: KDJ sub-pane (synced with bit 3)
+        bool ShowSubAtr;                      // Default false: ATR sub-pane (synced with bit 4)
+        bool MagneticWindowSnap;              // Default true: magnetic 0px-gap edge snapping & glued follow for detached indicator windows
+        bool ShowPopoutButtons;               // Default false: hide top-right [↗] quick pop-out buttons; drag headers directly to float
+        bool UseBundledFonts;                 // Default false: Argus-grade Windows ClearType stack; true = bundled HarmonyOS/Noto fonts
+        u8 PrimaryChartMode;                  // Default 1 (HollowCandle): 0=Candle..5=Baseline
+        u8 DetachedDeckMask;                  // Default 0u: bits 0..2 (Watchlist, Blotter, OrderBook) detached into native OS windows
+        u32 SubIndicatorActiveMask;           // Bits 0..9 active sub-chart indicators (default VOL | MACD)
+        u32 DetachedIndicatorMask;            // Bits 0..9 active indicators detached into native OS windows
         f32 SubPaneWeights[MaxSubIndicators]; // Relative sub-pane height weights [0.35f..3.0f]
         f32 ChartDeckRatio;                   // Vertical fraction [0.42f..0.80f] allocated to Top Full-Width Chart Stage (default 0.60f)
         f64 SimInitialUsdt;                   // Default 100000.0; user-configurable arbitrary simulation capital

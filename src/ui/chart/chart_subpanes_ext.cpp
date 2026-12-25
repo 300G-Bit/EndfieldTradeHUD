@@ -3,10 +3,9 @@
 namespace Trade::Charts::Internal
 {
     void RenderExtSubIndicatorBody(SArena* scratch, SubPaneKind kind, Rect32 bodyRect, Rect32 hdrRect, const f32* xs, u32 drawStart,
-                                   u32 drawEnd, u32 sStart, u32 sEnd, u32 inspectIdx, f32 stepX, bool subpixelHoriz, bool darkWell,
-                                   bool useChinese, const InstrumentSpec& spec, const CandleBar* bars, const IndicatorBank& ind,
-                                   Color bullCol, Color bearCol, Color gridCol, SubPaneScaleLatch* scaleLatch, f64* outPaneMin,
-                                   f64* outPaneMax)
+                                   u32 drawEnd, u32 sStart, u32 sEnd, u32 inspectIdx, f32 stepX, bool subpixelHoriz, bool useChinese,
+                                   const InstrumentSpec& spec, const CandleBar* bars, const IndicatorBank& ind, Color bullCol,
+                                   Color bearCol, Color gridCol, SubPaneScaleLatch* scaleLatch, f64* outPaneMin, f64* outPaneMax)
     {
         (void)spec;
         (void)bars;
@@ -17,9 +16,9 @@ namespace Trade::Charts::Internal
         if (dCount == 0) return;
 
         const Font::Family hdrFont = useChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
-        const Color ghostCol = Obsidian::GhostTrackColor(darkWell);
-        const Color capBull = darkWell ? Obsidian::Tokens::PeakBullDark : Obsidian::Tokens::PeakBullLight;
-        const Color capBear = darkWell ? Obsidian::Tokens::PeakBearDark : Obsidian::Tokens::PeakBearLight;
+        const Color ghostCol = Obsidian::GhostTrackColor();
+        const Color capBull = Obsidian::Tokens::PeakBullDark;
+        const Color capBear = Obsidian::Tokens::PeakBearDark;
 
         f64 paneMin = 0.0;
         f64 paneMax = 1.0;
@@ -51,8 +50,8 @@ namespace Trade::Charts::Internal
                 yMa[k] = mapO(ind.ObvMa20[idx]);
             }
 
-            const Color obvCol = WellMintText(darkWell);
-            const Color maCol = WellAccentText(darkWell);
+            const Color obvCol = WellMintText();
+            const Color maCol = WellAccentText();
             DrawSmoothSeriesLine(scratch, xs, yMa, dCount, maCol.WithOpacity(0.88f), 1.15f);
             DrawSmoothSeriesLine(scratch, xs, yObv, dCount, obvCol, 1.35f);
 
@@ -85,7 +84,7 @@ namespace Trade::Charts::Internal
             const i32 yP100 = (i32)roundf(mapC(100.0));
             const i32 yZero = (i32)roundf(mapC(0.0));
             const i32 yM100 = (i32)roundf(mapC(-100.0));
-            Renderer::FillRect({bodyRect.Left, yP100, bodyRect.Right, yM100}, WellCyanText(darkWell).WithOpacity(0.045f));
+            Renderer::FillRect({bodyRect.Left, yP100, bodyRect.Right, yM100}, WellCyanText().WithOpacity(0.045f));
             Renderer::FillRect({bodyRect.Left, yZero, bodyRect.Right, yZero + 1}, gridCol.WithOpacity(0.6f));
             DrawDashedHorizRule(bodyRect.Left, bodyRect.Right, yP100, gridCol, 3, 2);
             DrawDashedHorizRule(bodyRect.Left, bodyRect.Right, yM100, gridCol, 3, 2);
@@ -94,7 +93,7 @@ namespace Trade::Charts::Internal
             for (u32 k = 0; k < dCount; k++)
                 yCci[k] = mapC(ind.Cci20[drawStart + k]);
 
-            const Color cciCol = WellCyanText(darkWell);
+            const Color cciCol = WellCyanText();
             DrawSmoothSeriesLine(scratch, xs, yCci, dCount, cciCol, 1.30f);
 
             SChar cVal[24];
@@ -114,7 +113,7 @@ namespace Trade::Charts::Internal
             const i32 y20 = (i32)roundf(mapW(-20.0));
             const i32 y50 = (i32)roundf(mapW(-50.0));
             const i32 y80 = (i32)roundf(mapW(-80.0));
-            Renderer::FillRect({bodyRect.Left, y20, bodyRect.Right, y80}, WellAccentText(darkWell).WithOpacity(0.04f));
+            Renderer::FillRect({bodyRect.Left, y20, bodyRect.Right, y80}, WellAccentText().WithOpacity(0.04f));
             Renderer::FillRect({bodyRect.Left, y50, bodyRect.Right, y50 + 1}, gridCol.WithOpacity(0.55f));
             DrawDashedHorizRule(bodyRect.Left, bodyRect.Right, y20, gridCol, 3, 2);
             DrawDashedHorizRule(bodyRect.Left, bodyRect.Right, y80, gridCol, 3, 2);
@@ -123,7 +122,7 @@ namespace Trade::Charts::Internal
             for (u32 k = 0; k < dCount; k++)
                 yWr[k] = mapW(ind.Wr14[drawStart + k]);
 
-            const Color wrCol = WellAccentText(darkWell);
+            const Color wrCol = WellAccentText();
             DrawSmoothSeriesLine(scratch, xs, yWr, dCount, wrCol, 1.30f);
 
             SChar wVal[24];
@@ -194,8 +193,8 @@ namespace Trade::Charts::Internal
             }
 
             Renderer::FillRect({bodyRect.Left, zeroY, bodyRect.Right, zeroY + 1}, gridCol);
-            const Color cvdCol = WellMintText(darkWell);
-            const Color maCol = WellAccentText(darkWell);
+            const Color cvdCol = WellMintText();
+            const Color maCol = WellAccentText();
             DrawSmoothSeriesLine(scratch, xs, yMa14, dCount, maCol.WithOpacity(0.88f), 1.15f);
             DrawSmoothSeriesLine(scratch, xs, yCvd, dCount, cvdCol, 1.35f);
 
@@ -211,7 +210,7 @@ namespace Trade::Charts::Internal
             hBuf.Append(S("   "));
             hBuf.Append(sMa, maCol);
             hBuf.Append(S("   "));
-            hBuf.Append(sDel, ind.CvdDelta[inspectIdx] >= 0.0 ? WellPositiveText(darkWell) : WellNegativeText(darkWell));
+            hBuf.Append(sDel, ind.CvdDelta[inspectIdx] >= 0.0 ? WellPositiveText() : WellNegativeText());
             DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 10));
         }
         else if (kind == SubPaneKind::Roc)
@@ -251,14 +250,14 @@ namespace Trade::Charts::Internal
             }
 
             Renderer::FillRect({bodyRect.Left, zeroY, bodyRect.Right, zeroY + 1}, gridCol);
-            const Color rocCol = WellCyanText(darkWell);
+            const Color rocCol = WellCyanText();
             DrawSmoothSeriesLine(scratch, xs, yRoc, dCount, rocCol, 1.25f);
 
             SChar rS[24];
             SStr_Format(rS, 24, S("%s%.2f%%"), ind.Roc12[inspectIdx] >= 0.0 ? S("+") : S(""), ind.Roc12[inspectIdx]);
             ColoredTextBuf hBuf = {};
             hBuf.Append(useChinese ? S("⠿ 变动率 ROC(12)   ") : S("⠿ ROC(12)   "));
-            hBuf.Append(rS, ind.Roc12[inspectIdx] >= 0.0 ? WellPositiveText(darkWell) : WellNegativeText(darkWell), true);
+            hBuf.Append(rS, ind.Roc12[inspectIdx] >= 0.0 ? WellPositiveText() : WellNegativeText(), true);
             DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 10));
         }
 
@@ -311,14 +310,13 @@ namespace Trade::Charts
             const CandleBar* bars = g_detRt.Bars;
             const u32 totalBars = g_detRt.CandleCount;
 
-            const bool darkWell = Obsidian::IsChartWellDark();
-            const Color bg = darkWell ? Obsidian::Tokens::ChartWellDark : Obsidian::Tokens::ChartWellPaper;
-            const Color gridCol = darkWell ? Color(155, 164, 160, 29) : Color(72, 78, 76, 42);
-            const Color minorGridCol = darkWell ? Color(155, 164, 160, 14) : Color(72, 78, 76, 20);
-            const Color sepCol = darkWell ? Color(0x262B29) : Color(0xAEB4B2);
-            const Color axisTextCol = darkWell ? Color(0x8E9591) : Color(0x484D4A);
-            const Color bullCol = darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight;
-            const Color bearCol = darkWell ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight;
+            const Color bg = Obsidian::Tokens::ChartWellDark;
+            const Color gridCol = Color(155, 164, 160, 29);
+            const Color minorGridCol = Color(155, 164, 160, 14);
+            const Color sepCol = Color(0x262B29);
+            const Color axisTextCol = Color(0x8E9591);
+            const Color bullCol = Obsidian::Tokens::Green;
+            const Color bearCol = Obsidian::Tokens::Red;
 
             Renderer::FillRect(box, bg);
             Renderer::DrawRect(box, sepCol, 1);
@@ -344,7 +342,7 @@ namespace Trade::Charts
             if (!bars || totalBars < 2)
             {
                 g_detRt.LocalHoverActive = false;
-                DrawSyncingCandlesStatusPlate(box, fullPlot, gridCol, darkWell, vs->UseChinese);
+                DrawSyncingCandlesStatusPlate(box, fullPlot, gridCol, vs->UseChinese);
                 return;
             }
 
@@ -438,7 +436,6 @@ namespace Trade::Charts
             frame.AxisTextCol = axisTextCol;
             frame.BullCol = bullCol;
             frame.BearCol = bearCol;
-            frame.Dark = darkWell;
             frame.SubpixelHoriz = g_detRt.HorizMoving;
             frame.HoverVisible = hoverVisible;
 
@@ -469,18 +466,18 @@ namespace Trade::Charts
             if ((u8)kind <= (u8)SubPaneKind::Atr)
             {
                 RenderBaseSubIndicatorBody(scratch.Arena(), kind, bodyRect, hdrRect, xs, drawStart, drawEnd, visStart, visEnd, inspectIdx,
-                                           stepX, g_detRt.HorizMoving, darkWell, vs->UseChinese, spec, bars, ind, bullCol, bearCol, gridCol,
+                                           stepX, g_detRt.HorizMoving, vs->UseChinese, spec, bars, ind, bullCol, bearCol, gridCol,
                                            &g_detRt.ScaleLatch, &paneMin, &paneMax);
             }
             else
             {
                 RenderExtSubIndicatorBody(scratch.Arena(), kind, bodyRect, hdrRect, xs, drawStart, drawEnd, visStart, visEnd, inspectIdx,
-                                          stepX, g_detRt.HorizMoving, darkWell, vs->UseChinese, spec, bars, ind, bullCol, bearCol, gridCol,
+                                          stepX, g_detRt.HorizMoving, vs->UseChinese, spec, bars, ind, bullCol, bearCol, gridCol,
                                           &g_detRt.ScaleLatch, &paneMin, &paneMax);
             }
             Renderer::PopClipRect();
 
-            DrawOpticalAxisRulers(fullPlot, timeGutter, darkWell);
+            DrawOpticalAxisRulers(fullPlot, timeGutter);
 
             // Multi-level right Y-axis labels for standalone indicator window
             const i32 yLevels = ClampI32(plotH / 38, 3, 6);
@@ -500,7 +497,7 @@ namespace Trade::Charts
             if (hoverVisible)
             {
                 const i32 hcx = (i32)roundf(vs->AnimCrossX);
-                const Color chCol = darkWell ? Color(220, 228, 224, 96) : Color(20, 24, 22, 108);
+                const Color chCol = Color(220, 228, 224, 96);
                 Renderer::PushClipRect(fullPlot);
                 if (hcx >= fullPlot.Left && hcx <= fullPlot.Right) DrawDashedVertRule(hcx, fullPlot.Top, fullPlot.Bottom, chCol, 3, 2);
                 if (insideLocal) DrawDashedHorizRule(fullPlot.Left, fullPlot.Right, mouse.Y, chCol, 3, 2);

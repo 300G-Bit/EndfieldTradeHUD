@@ -51,22 +51,21 @@ namespace Trade::Panels
             Timeframe1H = 3,
             Timeframe4H = 4,
             Timeframe1D = 5,
-            ToggleTheme = 6,
-            ToggleLang = 7,
-            SwitchSim = 8,
-            SwitchLive = 9,
-            ToggleExpandChart = 10,
-            ToggleRuler = 11,
-            ToggleFillMarkers = 12,
-            ToggleOrderRail = 13,
-            DockAllIndicators = 14,
-            ToggleSubObv = 15,
-            ToggleSubCci = 16,
-            ToggleSubWr = 17,
-            ToggleSubCvd = 18,
-            ToggleSubRoc = 19,
-            ToggleSettings = 20,
-            Count = 21
+            ToggleLang = 6,
+            SwitchSim = 7,
+            SwitchLive = 8,
+            ToggleExpandChart = 9,
+            ToggleRuler = 10,
+            ToggleFillMarkers = 11,
+            ToggleOrderRail = 12,
+            DockAllIndicators = 13,
+            ToggleSubObv = 14,
+            ToggleSubCci = 15,
+            ToggleSubWr = 16,
+            ToggleSubCvd = 17,
+            ToggleSubRoc = 18,
+            ToggleSettings = 19,
+            Count = 20
         };
 
         struct QuickActionDef
@@ -93,8 +92,6 @@ namespace Trade::Panels
              S("4h hour timeframe bar 周期 四小时")},
             {CmdActionId::Timeframe1D, S("cmd_act_tf_1d"), S("切换 K 线周期 · 1D"), S("Switch Timeframe · 1D"), S("快捷键 6"), S("KEY 6"),
              S("1d day daily timeframe bar 周期 日线")},
-            {CmdActionId::ToggleTheme, S("cmd_act_theme"), S("切换视觉主题 · 墨黑 / 纸白"), S("Switch Visual Theme · Ink / Paper"),
-             S("外观"), S("THEME"), S("theme dark light ink paper 主题 墨黑 纸白 深色 浅色")},
             {CmdActionId::ToggleLang, S("cmd_act_lang"), S("切换界面语言 · 中文 / English"), S("Switch Language · 中文 / English"),
              S("语言"), S("LANG"), S("lang language zh en chinese english 语言 中文 英文")},
             {CmdActionId::SwitchSim, S("cmd_act_sim"), S("切换至模拟盘交易模式"), S("Switch Mode · Paper Simulation"), S("模拟盘"),
@@ -294,9 +291,6 @@ namespace Trade::Panels
 
             switch (action)
             {
-            case CmdActionId::ToggleTheme:
-                UI::Settings::SetTheme(Obsidian::IsDark() ? UI::Theme::Light : UI::Theme::Dark);
-                break;
             case CmdActionId::ToggleLang:
             {
                 const bool nextZh = !Trade::IsZh(state->Engine.Language);

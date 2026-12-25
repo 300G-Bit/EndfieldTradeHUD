@@ -166,14 +166,6 @@ namespace Trade::Panels
         Trade::WindowPlacement::TrackLive(&sat->Placement, 360, 160);
         if (!Trade::Satellite::ReadClientSnapshot(&sat->Snapshot, &sat->Placement)) return;
 
-        const bool wantDark = sat->Snapshot.DarkTheme;
-        if (!sat->ThemeInitialized || sat->AppliedThemeDark != wantDark)
-        {
-            UI::Settings::SetTheme(wantDark ? UI::Theme::Dark : UI::Theme::Light);
-            sat->AppliedThemeDark = wantDark;
-            sat->ThemeInitialized = true;
-        }
-        Obsidian::SetLightChartPaperWell(sat->Snapshot.LightPaperWell);
         const bool isZh = Trade::IsZh(sat->Snapshot.Language);
         sat->ChartView.UseChinese = isZh;
         Obsidian::SetTypographyConfig(isZh, sat->Snapshot.UseBundledFonts);
@@ -232,10 +224,10 @@ namespace Trade::Panels
         const bool masterHoverActive = ComputeMasterHoverBar(state->Engine, state->ChartView, &masterHoverIdx);
         const u32 preActiveMask = state->Engine.Prefs.SubIndicatorActiveMask;
         const u32 preDetachedMask = state->Engine.Prefs.DetachedIndicatorMask;
-        Trade::Satellite::SyncMasterFrame(
-            &state->Engine, Obsidian::IsDark(), &state->ChartView.VisibleBarsF, &state->ChartView.TargetVisibleBarsF,
-            &state->ChartView.PanBarsF, &state->ChartView.TargetPanBarsF, masterHoverIdx, masterHoverActive,
-            &state->ChartView.RemoteHoverInspectIdx, &state->ChartView.RemoteHoverActive, Trade::Bridge::IsOkxSyncInFlight());
+        Trade::Satellite::SyncMasterFrame(&state->Engine, &state->ChartView.VisibleBarsF, &state->ChartView.TargetVisibleBarsF,
+                                          &state->ChartView.PanBarsF, &state->ChartView.TargetPanBarsF, masterHoverIdx, masterHoverActive,
+                                          &state->ChartView.RemoteHoverInspectIdx, &state->ChartView.RemoteHoverActive,
+                                          Trade::Bridge::IsOkxSyncInFlight());
         if (state->Engine.Prefs.SubIndicatorActiveMask != preActiveMask || state->Engine.Prefs.DetachedIndicatorMask != preDetachedMask)
         {
             SyncChartSubIndicatorsFromPrefs(state);
@@ -250,10 +242,10 @@ namespace Trade::Panels
         const bool masterHoverActive = ComputeMasterHoverBar(state->Engine, state->ChartView, &masterHoverIdx);
         const u32 preActiveMask = state->Engine.Prefs.SubIndicatorActiveMask;
         const u32 preDetachedMask = state->Engine.Prefs.DetachedIndicatorMask;
-        Trade::Satellite::SyncMasterFrame(
-            &state->Engine, Obsidian::IsDark(), &state->ChartView.VisibleBarsF, &state->ChartView.TargetVisibleBarsF,
-            &state->ChartView.PanBarsF, &state->ChartView.TargetPanBarsF, masterHoverIdx, masterHoverActive,
-            &state->ChartView.RemoteHoverInspectIdx, &state->ChartView.RemoteHoverActive, Trade::Bridge::IsOkxSyncInFlight());
+        Trade::Satellite::SyncMasterFrame(&state->Engine, &state->ChartView.VisibleBarsF, &state->ChartView.TargetVisibleBarsF,
+                                          &state->ChartView.PanBarsF, &state->ChartView.TargetPanBarsF, masterHoverIdx, masterHoverActive,
+                                          &state->ChartView.RemoteHoverInspectIdx, &state->ChartView.RemoteHoverActive,
+                                          Trade::Bridge::IsOkxSyncInFlight());
         if (state->Engine.Prefs.SubIndicatorActiveMask != preActiveMask || state->Engine.Prefs.DetachedIndicatorMask != preDetachedMask)
         {
             SyncChartSubIndicatorsFromPrefs(state);

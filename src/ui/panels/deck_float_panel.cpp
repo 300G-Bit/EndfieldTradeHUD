@@ -490,25 +490,15 @@ namespace Trade::Panels
 
         const u32 prevCatCount = state->Engine.CatalogCount;
         const u32 prevInstCount = state->Engine.InstrumentCount;
-        bool wantDark = true;
-        bool lightPaperWell = false;
         bool magSnap = state->SatMagneticSnap;
         bool okxSyncInFlight = false;
-        if (!Trade::Satellite::ReadDeckClientEngine(&state->Engine, &wantDark, &lightPaperWell, &magSnap, &okxSyncInFlight,
-                                                    &state->SatellitePlacement))
+        if (!Trade::Satellite::ReadDeckClientEngine(&state->Engine, &magSnap, &okxSyncInFlight, &state->SatellitePlacement))
         {
             return;
         }
 
         state->SatMagneticSnap = magSnap;
         state->SatOkxSyncInFlight = okxSyncInFlight;
-        if (!state->SatThemeInitialized || state->SatAppliedThemeDark != wantDark)
-        {
-            UI::Settings::SetTheme(wantDark ? UI::Theme::Dark : UI::Theme::Light);
-            state->SatAppliedThemeDark = wantDark;
-            state->SatThemeInitialized = true;
-        }
-        Obsidian::SetLightChartPaperWell(lightPaperWell);
         const bool isZh = Trade::IsZh(state->Engine.Language);
         state->ChartView.UseChinese = isZh;
         Obsidian::SetTypographyConfig(isZh, state->Engine.Prefs.UseBundledFonts);

@@ -11,7 +11,6 @@ namespace Obsidian
         bool g_hasNotoSc = false;
         bool g_chineseTypographyActive = true;
         bool g_useBundledFonts = false;
-        bool g_lightChartPaperWell = false;
         SArena* g_permArena = nullptr;
         SChar g_exeDir[FileSystem::MaxPathLength] = {};
 
@@ -65,26 +64,6 @@ namespace Obsidian
         }
     } // namespace
 
-    bool IsDark()
-    {
-        return UI::Settings::IsEffectiveThemeDark();
-    }
-
-    void SetLightChartPaperWell(bool enabled)
-    {
-        g_lightChartPaperWell = enabled;
-    }
-
-    bool IsLightChartPaperWell()
-    {
-        return g_lightChartPaperWell;
-    }
-
-    bool IsChartWellDark()
-    {
-        return IsDark() || !g_lightChartPaperWell;
-    }
-
     Color AccentFill()
     {
         return Tokens::Yellow;
@@ -92,122 +71,122 @@ namespace Obsidian
 
     Color AccentInk()
     {
-        return IsDark() ? Tokens::Yellow : Tokens::LightPlateInk;
+        return Tokens::Yellow;
     }
 
     Color AccentText()
     {
-        return IsDark() ? Tokens::Yellow : Tokens::AmberInkLight;
+        return Tokens::Yellow;
     }
 
     Color AccentBorder()
     {
-        return IsDark() ? Tokens::Yellow : Tokens::AmberBorderLight;
+        return Tokens::Yellow;
     }
 
     Color PositiveInk()
     {
-        return IsDark() ? Tokens::Green : Tokens::GreenInkLight;
+        return Tokens::Green;
     }
 
     Color PositiveText()
     {
-        return IsDark() ? Tokens::Green : Tokens::PositiveTextLight;
+        return Tokens::Green;
     }
 
     Color PositiveBorder()
     {
-        return IsDark() ? Tokens::Green : Tokens::GreenInkLight;
+        return Tokens::Green;
     }
 
     Color NegativeInk()
     {
-        return IsDark() ? Tokens::Red : Tokens::RedInkLight;
+        return Tokens::Red;
     }
 
     Color NegativeText()
     {
-        return IsDark() ? Tokens::NegativeTextDark : Tokens::NegativeTextLight;
+        return Tokens::NegativeTextDark;
     }
 
     Color NegativeBorder()
     {
-        return IsDark() ? Tokens::Red : Tokens::RedInkLight;
+        return Tokens::Red;
     }
 
     Color CyanInk()
     {
-        return IsDark() ? Tokens::Cyan : Tokens::CyanInkLight;
+        return Tokens::Cyan;
     }
 
     Color CyanText()
     {
-        return IsDark() ? Tokens::Cyan : Tokens::TealInkLight;
+        return Tokens::Cyan;
     }
 
     Color InfoText()
     {
-        return IsDark() ? Tokens::Cyan : Tokens::TealInkLight;
+        return Tokens::Cyan;
     }
 
     Color CyanBorder()
     {
-        return IsDark() ? Tokens::Cyan : Tokens::CyanInkLight;
+        return Tokens::Cyan;
     }
 
     Color WarningInk()
     {
-        return IsDark() ? Tokens::Orange : Tokens::OrangeInkLight;
+        return Tokens::Orange;
     }
 
     Color WarningText()
     {
-        return IsDark() ? Tokens::Orange : Tokens::WarningTextLight;
+        return Tokens::Orange;
     }
 
     Color MintText()
     {
-        return IsDark() ? Tokens::TriMint : Tokens::MintInkLight;
+        return Tokens::TriMint;
     }
 
     Color ModalScrim()
     {
-        return IsDark() ? Color(6, 8, 7, 168) : Color(16, 18, 16, 122);
+        return Color(6, 8, 7, 168);
     }
 
     Color ChartBg()
     {
-        return IsChartWellDark() ? Tokens::ChartWellDark : Tokens::ChartWellPaper;
+        return Tokens::ChartWellDark;
     }
 
     Color ChartBadgeBg()
     {
-        return IsChartWellDark() ? Tokens::ObsidianBezel : Color(0xECEEEA);
+        return Tokens::ObsidianBezel;
     }
 
     Color ChartBadgeText()
     {
-        return IsChartWellDark() ? Tokens::MicroTagText : Tokens::LightTitle;
+        return Tokens::MicroTagText;
     }
 
     Color AppBarBg()
     {
-        return IsDark() ? Tokens::DarkAppBar : Tokens::LightAppBar;
+        return Tokens::DarkAppBar;
     }
 
     Color PanelBg()
     {
-        return IsDark() ? Tokens::DarkPanel : Tokens::LightPanel;
+        return Tokens::DarkPanel;
     }
 
     Color WellBg()
     {
-        return IsDark() ? Tokens::DarkWell : Tokens::LightWell;
+        return Tokens::DarkWell;
     }
 
     Color SunkenBg()
     {
-        return IsDark() ? Tokens::DarkField : Color(0xD3D5D5);
+        return Tokens::DarkField;
     }
 
     Color TapeWellBg()
@@ -215,99 +194,99 @@ namespace Obsidian
         return Tokens::TapeWellDark;
     }
 
-    Color GhostTrackColor(bool darkWell)
+    Color GhostTrackColor()
     {
-        return darkWell ? Tokens::GhostTrackDark : Tokens::GhostTrackLight;
+        return Tokens::GhostTrackDark;
     }
 
     Color ElevatedBg()
     {
-        return IsDark() ? Tokens::DarkControl : Tokens::LightField;
+        return Tokens::DarkControl;
     }
 
     Color RingColor()
     {
-        return IsDark() ? Tokens::DarkRing : Tokens::LightRing;
+        return Tokens::DarkRing;
     }
 
     Color SubtleRingColor()
     {
-        return IsDark() ? Tokens::DarkSep : Tokens::LightSep;
+        return Tokens::DarkSep;
     }
 
     Color StrongRingColor()
     {
-        return IsDark() ? Tokens::DarkRingFld : Tokens::LightRingFld;
+        return Tokens::DarkRingFld;
     }
 
     Color CadLineColor()
     {
-        return IsDark() ? Tokens::CadLineDark : Tokens::CadLineLight;
+        return Tokens::CadLineDark;
     }
 
     Color CadCrossColor()
     {
-        return IsDark() ? Tokens::CadCrossDark : Tokens::CadCrossLight;
+        return Tokens::CadCrossDark;
     }
 
     Color GridColor()
     {
-        return IsDark() ? Tokens::DarkGrid : Tokens::LightGrid;
+        return Tokens::DarkGrid;
     }
 
     Color SteelText()
     {
-        return IsDark() ? Tokens::DarkSteel : Tokens::LightSteel;
+        return Tokens::DarkSteel;
     }
 
     Color SecondaryText()
     {
-        return IsDark() ? Tokens::DarkSecondary : Tokens::LightSecondary;
+        return Tokens::DarkSecondary;
     }
 
     Color TitleText()
     {
-        return IsDark() ? Tokens::DarkTitle : Tokens::LightTitle;
+        return Tokens::DarkTitle;
     }
 
     Color BodyText()
     {
-        return IsDark() ? Tokens::DarkText : Tokens::LightText;
+        return Tokens::DarkText;
     }
 
     Color SpecularHairline()
     {
-        return IsDark() ? Color(255, 255, 255, 16) : Color(255, 255, 255, 190);
+        return Color(255, 255, 255, 16);
     }
 
     Color ActivePlateText()
     {
-        return IsDark() ? Tokens::PlateInk : Tokens::BraunPlateInk;
+        return Tokens::PlateInk;
     }
 
     Color ActivePlateSubText()
     {
-        return IsDark() ? Tokens::PlateSub : Tokens::BraunPlateSub;
+        return Tokens::PlateSub;
     }
 
     Color ActivePlatePositiveText()
     {
-        return IsDark() ? Tokens::PositiveTextLight : Tokens::Green;
+        return Tokens::PlatePositiveInk;
     }
 
     Color ActivePlateNegativeText()
     {
-        return IsDark() ? Tokens::NegativeTextLight : Tokens::PeakBearDark;
+        return Tokens::PlateNegativeInk;
     }
 
     Color ActivePlateAccentText()
     {
-        return IsDark() ? Tokens::LightPlateInk : Tokens::Yellow;
+        return Tokens::PlateAccentInk;
     }
 
     Color ActivePlateCyanText()
     {
-        return IsDark() ? Tokens::CyanInkLight : Tokens::Cyan;
+        return Tokens::PlateCyanInk;
     }
 
     const UI::Theme::Definition& DarkThemeDefinition()
@@ -367,69 +346,6 @@ namespace Obsidian
             };
             d.Shadows[(u8)El::Floating] = {
                 .Ambient = {Color(0, 0, 0, 152), 0.0f, 8.0f, 8.0f, 0.0f},
-            };
-            return d;
-        }();
-        return def;
-    }
-
-    const UI::Theme::Definition& LightThemeDefinition()
-    {
-        static const UI::Theme::Definition def = []()
-        {
-            UI::Theme::Definition d = {};
-            SStr_Copy(d.Name, S("Obsidian Mineral Blueprint"));
-            d.Appearance = UI::Theme::Appearance::Light;
-            d.FontSize = 13;
-            d.FontFamily = Font::FamilyOf(S("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"));
-            d.MonoFontFamily = Font::FamilyOf(S("Cascadia Mono, Cascadia Code, Consolas, Microsoft YaHei UI"));
-            d.Radii = {0, 0};
-            d.FollowsAccent = false;
-
-            using CT = UI::Theme::ColorToken;
-            d.Colors[(u8)CT::Background] = Tokens::LightBg;
-            d.Colors[(u8)CT::SurfaceSunken] = Color(0xD3D5D5);
-            d.Colors[(u8)CT::Surface] = Tokens::LightPanel;
-            d.Colors[(u8)CT::SurfaceSubtle] = Tokens::LightWell;
-            d.Colors[(u8)CT::SurfaceControl] = Tokens::LightControl;
-            d.Colors[(u8)CT::SurfaceRaised] = Tokens::LightField;
-            d.Colors[(u8)CT::Text] = Tokens::LightText;
-            d.Colors[(u8)CT::TextSecondary] = Tokens::LightSecondary;
-            d.Colors[(u8)CT::TextMuted] = Tokens::LightSteel;
-            d.Colors[(u8)CT::BorderSubtle] = Tokens::LightSep;
-            d.Colors[(u8)CT::Border] = Tokens::LightRing;
-            d.Colors[(u8)CT::BorderHover] = Tokens::LightRingFld;
-            d.Colors[(u8)CT::BorderFocus] = Tokens::NearBlack;
-            d.Colors[(u8)CT::BorderStrong] = Color(0x7C8180);
-            d.Colors[(u8)CT::BorderHighlight] = Color(0, 0, 0, 0);
-            d.Colors[(u8)CT::Accent] = Tokens::ObsidianBezel;
-            d.Colors[(u8)CT::AccentSubtle] = Color(0xE9, 0xCF, 0x12, 42);
-            d.Colors[(u8)CT::AccentForeground] = Tokens::Yellow;
-            d.Colors[(u8)CT::Success] = Tokens::GreenInkLight;
-            d.Colors[(u8)CT::SuccessSubtle] = Color(0x2D, 0x7D, 0x14, 24);
-            d.Colors[(u8)CT::Warning] = Tokens::OrangeInkLight;
-            d.Colors[(u8)CT::WarningSubtle] = Color(0xC4, 0x52, 0x00, 24);
-            d.Colors[(u8)CT::Danger] = Tokens::RedInkLight;
-            d.Colors[(u8)CT::DangerSubtle] = Color(0xC8, 0x28, 0x2C, 24);
-            d.Colors[(u8)CT::Info] = Tokens::CyanInkLight;
-            d.Colors[(u8)CT::InfoSubtle] = Color(0x07, 0x5E, 0x68, 24);
-            // Must stay translucent (< 255 alpha) per LoopUI theme validation contract
-            d.Colors[(u8)CT::Hover] = Color(16, 18, 16, 14);
-            d.Colors[(u8)CT::Pressed] = Color(16, 18, 16, 25);
-            d.Colors[(u8)CT::Selection] = Color(0x18, 0x1A, 0x19, 36);
-            d.Colors[(u8)CT::FocusRing] = Tokens::NearBlack;
-            d.Colors[(u8)CT::Scrim] = Color(16, 18, 16, 142);
-            d.Colors[(u8)CT::ControlTrack] = Color(0xC8CBCB);
-            d.Colors[(u8)CT::ControlThumb] = Color(0x5E6361);
-
-            using El = UI::Theme::Elevation;
-            d.Shadows[(u8)El::None] = {};
-            d.Shadows[(u8)El::Control] = {};
-            d.Shadows[(u8)El::Raised] = {
-                .Ambient = {Color(16, 18, 16, 54), 0.0f, 4.0f, 4.0f, 0.0f},
-            };
-            d.Shadows[(u8)El::Floating] = {
-                .Ambient = {Color(16, 18, 16, 78), 0.0f, 7.0f, 7.0f, 0.0f},
             };
             return d;
         }();

@@ -148,9 +148,8 @@ namespace Trade::Charts::Internal
             const i32 bx = f.HasHoverCard ? f.HoverCardRect.Left : MaxI32(f.PricePlot.Left + 8, f.PricePlot.Right - bw - 8);
             const i32 by = f.HasHoverCard ? MinI32(f.PricePlot.Bottom - 21, f.HoverCardRect.Bottom + 3) : (f.PricePlot.Top + 8);
             const Rect32 bRect = {bx, by, MinI32(f.PricePlot.Right - 6, bx + bw), by + 18};
-            const Color accent = isBuy ? (f.Dark ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight)
-                                       : (f.Dark ? Obsidian::Tokens::RedTextDark : Obsidian::Tokens::RedInkLight);
-            const Color tagBg = f.Dark ? Obsidian::Tokens::ObsidianBezel : Obsidian::Tokens::LightField;
+            const Color accent = isBuy ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark;
+            const Color tagBg = Obsidian::Tokens::ObsidianBezel;
 
             Renderer::PushOpacity(f.Vs->CrosshairAlpha);
             Obsidian::DrawClosedChamferTag(bRect, 3.0f, 0, tagBg, isBuy ? f.BullCol : f.BearCol);
@@ -180,10 +179,9 @@ namespace Trade::Charts::Internal
         const f64 dPx = rul.EndPx - rul.StartPx;
         const bool up = (dPx >= 0.0);
         const Color col = up ? f.BullCol : f.BearCol;
-        const Color brightCol = up ? (f.Dark ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight)
-                                   : (f.Dark ? Obsidian::Tokens::RedTextDark : Obsidian::Tokens::RedInkLight);
+        const Color brightCol = up ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark;
 
-        Renderer::FillRect(boxR, col.WithOpacity(f.Dark ? 0.14f : 0.11f));
+        Renderer::FillRect(boxR, col.WithOpacity(0.14f));
         Renderer::DrawRect(boxR, col.WithOpacity(0.85f), 1);
         Obsidian::DrawLCorner(boxR, col, 7, true);
 
@@ -247,8 +245,8 @@ namespace Trade::Charts::Internal
         i32 ct = (ry0 - cardH - 6 >= f.PricePlot.Top + 4) ? (ry0 - cardH - 6) : (ry1 + 6);
         ct = ClampI32(ct, f.PricePlot.Top + 4, MaxI32(f.PricePlot.Top + 4, f.PricePlot.Bottom - cardH - 4));
         const Rect32 cardR = {cl, ct, cl + cardW, ct + cardH};
-        const Color cardBg = f.Dark ? Obsidian::Tokens::ObsidianBezel : Obsidian::Tokens::LightField;
-        const Color subTextCol = f.Dark ? Obsidian::Tokens::MicroTagText : Obsidian::Tokens::LightMuted;
+        const Color cardBg = Obsidian::Tokens::ObsidianBezel;
+        const Color subTextCol = Obsidian::Tokens::MicroTagText;
 
         Obsidian::DrawClosedChamferTag(cardR, 4.0f, 0, cardBg, col);
         Renderer::FillRect({cardR.Left, cardR.Top, cardR.Left + 3, cardR.Bottom}, brightCol);

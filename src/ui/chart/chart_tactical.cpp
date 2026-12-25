@@ -113,11 +113,10 @@ namespace Trade::Charts::Internal
             const i32 h = box.Bottom - box.Top;
             if (w < 40 || h < 36) return;
 
-            const bool darkWell = Obsidian::IsChartWellDark();
-            const Color bg = darkWell ? Obsidian::Tokens::ChartWellDark : Obsidian::Tokens::ChartWellPaper;
-            const Color gridCol = darkWell ? Color(155, 164, 160, 29) : Color(72, 78, 76, 42);
-            const Color sepCol = darkWell ? Color(0x262B29) : Color(0xAEB4B2);
-            const Color axisCol = darkWell ? Color(0x8E9591) : Color(0x484D4A);
+            const Color bg = Obsidian::Tokens::ChartWellDark;
+            const Color gridCol = Color(155, 164, 160, 29);
+            const Color sepCol = Color(0x262B29);
+            const Color axisCol = Color(0x8E9591);
 
             Renderer::FillRect(box, bg);
             Renderer::DrawRect(box, sepCol, 1);
@@ -198,8 +197,8 @@ namespace Trade::Charts::Internal
 
             const f32 floorY = (f32)plot.Bottom;
             const f32 usableH = (f32)(ph - 4);
-            const Color bidCol = darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight;
-            const Color askCol = darkWell ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight;
+            const Color bidCol = Obsidian::Tokens::Green;
+            const Color askCol = Obsidian::Tokens::Red;
             auto pxToX = [&](f64 px) -> f32 { return (f32)plot.Left + (f32)pw * (f32)ClampF64((px - leftPx) / fullSpan, 0.0, 1.0); };
             auto cumToY = [&](f64 cum) -> f32 { return floorY - usableH * (f32)ClampF64(cum / animMaxCum, 0.0, 1.0); };
 
@@ -330,18 +329,18 @@ namespace Trade::Charts::Internal
             const Renderer::FontSpec axSpec = TabularFont(Obsidian::MonoFontFamily(), 10);
             const i32 ay0 = plot.Bottom + 1;
             const i32 ay1 = box.Bottom - 1;
-            Renderer::DrawString(FrameText(lLbl), {box.Left + 4, ay0, midX - 24, ay1}, WellPositiveText(darkWell), axSpec,
+            Renderer::DrawString(FrameText(lLbl), {box.Left + 4, ay0, midX - 24, ay1}, WellPositiveText(), axSpec,
                                  Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Hidden);
             Renderer::DrawString(FrameText(mLbl), {midX - 34, ay0, midX + 34, ay1}, axisCol, axSpec, Renderer::TextAlign::Center,
                                  Renderer::TextOverflow::Hidden);
-            Renderer::DrawString(FrameText(rLbl), {midX + 24, ay0, box.Right - 4, ay1}, WellNegativeText(darkWell), axSpec,
+            Renderer::DrawString(FrameText(rLbl), {midX + 24, ay0, box.Right - 4, ay1}, WellNegativeText(), axSpec,
                                  Renderer::TextAlign::MiddleRight, Renderer::TextOverflow::Hidden);
 
             if (depthMoving) UI::RequestNextFrame(UI::FrameReason::Animation);
         }
     } // namespace
 
-    void DrawSyncingCandlesStatusPlate(Rect32 box, Rect32 fullPlot, Color gridCol, bool dark, bool useChinese)
+    void DrawSyncingCandlesStatusPlate(Rect32 box, Rect32 fullPlot, Color gridCol, bool useChinese)
     {
         const i32 pw = fullPlot.Right - fullPlot.Left;
         const i32 ph = fullPlot.Bottom - fullPlot.Top;
@@ -364,8 +363,7 @@ namespace Trade::Charts::Internal
         const i32 cy = (box.Top + box.Bottom) / 2;
         const Rect32 cardR = {cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2};
 
-        Obsidian::DrawClosedChamferTag(cardR, 7.0f, 0, Obsidian::Tokens::ObsidianBezel,
-                                       dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::NearBlack);
+        Obsidian::DrawClosedChamferTag(cardR, 7.0f, 0, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Yellow);
         Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, Obsidian::Tokens::Yellow);
 
         const SChar* txt = useChinese ? S("正在同步 OKX 实时 K 线...") : S("SYNCING OKX LIVE K-LINE...");

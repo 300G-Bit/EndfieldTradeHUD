@@ -45,8 +45,6 @@ namespace Trade::Satellite
     struct ClientSnapshot
     {
         bool Ready;
-        bool DarkTheme;
-        bool LightPaperWell;
         bool MagneticSnap;
         bool UseBundledFonts;
         UiLang Language;
@@ -92,16 +90,16 @@ namespace Trade::Satellite
 
     // Master-side per-frame sync: pushes candle/viewport/hover/theme/deck diffs to open satellites & reads back satellite
     // zoom/pan/hover/redock/close/placement updates. Returns true if Master viewport was updated by a satellite.
-    bool SyncMasterFrame(EngineState* eng, bool darkTheme, f32* ioVisibleBarsF, f32* ioTargetVisibleBarsF, f32* ioPanBarsF,
-                         f32* ioTargetPanBarsF, u32 masterHoverIdx, bool masterHoverActive, u32* outRemoteHoverIdx,
-                         bool* outRemoteHoverActive, bool okxSyncInFlight = false);
+    bool SyncMasterFrame(EngineState* eng, f32* ioVisibleBarsF, f32* ioTargetVisibleBarsF, f32* ioPanBarsF, f32* ioTargetPanBarsF,
+                         u32 masterHoverIdx, bool masterHoverActive, u32* outRemoteHoverIdx, bool* outRemoteHoverActive,
+                         bool okxSyncInFlight = false);
     void ShutdownMaster(EngineState* eng);
 
     // Satellite-side lifecycle
     void InitializeClient(SArena* permanentArena, WindowPlacementState* outInitialPlacement);
     bool ReadClientSnapshot(ClientSnapshot* outSnap, WindowPlacementState* ioLivePlacement);
-    bool ReadDeckClientEngine(EngineState* ioClientEng, bool* outDarkTheme, bool* outLightPaperWell, bool* outMagneticSnap,
-                              bool* outOkxSyncInFlight, WindowPlacementState* ioLivePlacement);
+    bool ReadDeckClientEngine(EngineState* ioClientEng, bool* outMagneticSnap, bool* outOkxSyncInFlight,
+                              WindowPlacementState* ioLivePlacement);
     void PushClientViewport(f32 targetVisibleBarsF, f32 targetPanBarsF);
     void PushClientHover(u32 inspectIdx, bool active);
     void PushClientDeckCommand(const SatelliteDeckCmd& cmd);

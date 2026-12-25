@@ -18,8 +18,6 @@ namespace Trade::Panels
         f32 LastObservedMasterPanF;
         bool ViewportInitialized;
         bool RedockRequested;
-        bool AppliedThemeDark;
-        bool ThemeInitialized;
     };
     static_assert(__is_trivially_destructible(SatelliteWindowState),
                   "SatelliteWindowState is allocated via SArena_Push and must remain trivially destructible");
@@ -134,8 +132,6 @@ namespace Trade::Panels
         bool SatMagneticSnap;
         Trade::WindowPlacementState SatellitePlacement;
         bool SatRedockRequested;
-        bool SatThemeInitialized;
-        bool SatAppliedThemeDark;
         bool SatToastSeqInitialized;
         u32 SatObservedSelectedInst;
 

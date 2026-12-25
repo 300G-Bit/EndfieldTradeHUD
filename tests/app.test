@@ -493,7 +493,7 @@ assert confirm_band missing
 wait close_pos_0
 click close_pos_0 --wait
 
-# 8. Settings: OKX Auth (CLI OAuth device code + API Key sync), Chart toggles, Lang & Theme
+# 8. Settings: OKX Auth (CLI OAuth device code + API Key sync), Chart toggles & Lang
 click btn_open_settings --wait
 wait settings_page
 assert btn_set_tab_watchlist missing
@@ -512,8 +512,7 @@ click chk_chart_extremes --wait
 click chk_chart_extremes --wait
 click chk_chart_fill_markers --wait
 click chk_chart_fill_markers --wait
-click chk_chart_light_paper_well --wait
-click chk_chart_light_paper_well --wait
+assert card_light_paper_well missing
 wait chk_magnetic_window_snap
 click chk_magnetic_window_snap --wait
 click chk_magnetic_window_snap --wait
@@ -533,8 +532,7 @@ assert --id settings_ver_tag text == "VER v0.2.0 · SIM-ONLY"
 click btn_set_lang_zh --wait
 assert --id brand text == "黑曜石 // 图纸"
 assert --id settings_ver_tag text == "版本 v0.2.0 · 本地模拟只读"
-click btn_set_theme_light --wait
-click btn_set_theme_dark --wait
+assert card_theme missing
 
 # 8B. Verify chk_show_popout_buttons (default OFF -> ON shows [↗] buttons + click float/redock -> OFF hides [↗] buttons)
 click btn_set_tab_chart --wait

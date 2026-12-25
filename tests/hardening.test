@@ -1,4 +1,4 @@
-test "Ink (Dark) theme hardening: ConfirmBand Esc FocusScope symmetry, SWAP same-side leverage add, ReduceOnly % sizing, TP/SL & Limit Amend/Cancel" --size 1480x920 --theme dark --reduced-motion
+test "Order & execution hardening: ConfirmBand Esc FocusScope symmetry, SWAP same-side leverage add, ReduceOnly % sizing, TP/SL & Limit Amend/Cancel" --size 1480x920 --theme dark --reduced-motion
 wait kline_canvas
 
 # 0. Zero-drawdown fresh-account Analytics tab regression guard (MaxDrawdownPct == 0.0)
@@ -178,10 +178,10 @@ click cancel_ord_0 --wait
 wait empty_ord
 query --diagnostics
 
-test "Paper (Light) theme hardening: indicators, subpanes, chart modes, ruler, Command Palette, Watchlist existing-symbol jump & Live read-only mode" --size 1480x920 --theme light --reduced-motion
+test "Workspace & Live-guard hardening: indicators, subpanes, chart modes, ruler, font stacks, Command Palette, Watchlist existing-symbol jump & Live read-only mode" --size 1480x920 --theme dark --reduced-motion
 wait kline_canvas
 
-# 1. Indicator & subpane toggles, chart modes, tactical ruler toggle, and synchronized Settings indicators in Paper theme
+# 1. Indicator & subpane toggles, chart modes, tactical ruler toggle, and synchronized Settings indicators
 click btn_toggle_boll --wait
 click btn_sub_rsi --wait
 click btn_sub_kdj --wait
@@ -197,12 +197,13 @@ key escape --wait
 
 click btn_open_settings --wait
 wait settings_page
-click btn_set_theme_light --wait
+assert card_theme missing
 click btn_set_font_bundled --wait
 query --diagnostics
 click btn_set_font_native --wait
 query --diagnostics
 click btn_set_tab_chart --wait
+assert card_light_paper_well missing
 wait card_chart_indicators
 wait set_ov_boll
 wait set_sub_rsi

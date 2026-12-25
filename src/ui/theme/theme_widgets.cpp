@@ -52,21 +52,16 @@ namespace Obsidian
             const i32 h = r.Bottom - r.Top;
             if (w <= 20 || h <= 0) return;
 
-            const bool dark = IsDark();
             const Color lineCol = RingColor();
-            const Color tickCol = dark ? Color(255, 255, 255, 78) : Color(18, 18, 18, 82);
+            const Color tickCol = Color(255, 255, 255, 78);
             const i32 midY = r.Top + h / 2;
 
             Renderer::FillRect({r.Left, midY, r.Right, midY + 1}, lineCol);
 
-            // 56x3 Signal Yellow lead bar with 1px #101210 containment in both polarities
+            // 56x3 Signal Yellow lead bar
             const i32 leadW = w < 96 ? (w / 3) : 56;
             const Rect32 leadR = {r.Left, midY - 1, r.Left + leadW, midY + 2};
             Renderer::FillRect(leadR, Tokens::Yellow);
-            if (!dark)
-            {
-                Renderer::DrawRect({leadR.Left, leadR.Top - 1, leadR.Right, leadR.Bottom + 1}, Tokens::NearBlack, 1);
-            }
 
             const SChar* counter = S("");
             for (u32 k = 0; k < kMaxRulePayloads; ++k)
@@ -109,8 +104,7 @@ namespace Obsidian
         void RenderHatchTailFg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const Color c = IsDark() ? Color(160, 168, 164, 42) : Color(40, 44, 42, 36);
-            DrawDiagonalHatch(r, c, 4.5f);
+            DrawDiagonalHatch(r, Color(160, 168, 164, 42), 4.5f);
             Renderer::DrawRect(r, RingColor(), 1);
         }
 
@@ -146,8 +140,7 @@ namespace Obsidian
         {
             const Rect32 r = el->Geometry.BorderRect;
             const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
-            const Color restCol = IsDark() ? Color(0x646A67) : Color(0x6E7370);
-            const Color cornerCol = Color::Lerp(restCol, AccentInk(), hot * 0.65f);
+            const Color cornerCol = Color::Lerp(Color(0x646A67), AccentInk(), hot * 0.65f);
             const i32 len = 7 + (i32)roundf(hot * 2.0f);
             DrawLCorner(r, cornerCol, len, false);
         }
@@ -196,7 +189,6 @@ namespace Obsidian
         const Rect32 r = el->Geometry.BorderRect;
         if (r.Right - r.Left <= 4 || r.Bottom - r.Top <= 4) return;
 
-        const bool dark = IsDark();
         const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         bool focused = Detail::Clamp01(el->State.SampleFocusT()) > 0.15f || el->State.IsKeyboardHot() || el->State.IsKeyboardActive();
         for (const UI::Element* child = UI::FirstChildOf(el); child != nullptr && !focused; child = UI::NextSiblingOf(child))
@@ -206,7 +198,7 @@ namespace Obsidian
         }
 
         Renderer::FillRect(r, SunkenBg());
-        const Color ring = focused ? (dark ? Tokens::Yellow : Tokens::NearBlack) : Color::Lerp(RingColor(), StrongRingColor(), hot);
+        const Color ring = focused ? Tokens::Yellow : Color::Lerp(RingColor(), StrongRingColor(), hot);
         Renderer::DrawRect(r, ring, 1);
 
         const Color spineCol = (focused || hot > 0.35f) ? Tokens::Yellow : RingColor();
@@ -216,26 +208,19 @@ namespace Obsidian
     void RenderToolbarPillBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
-        const bool dark = IsDark();
         const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
-        const Color restFill = dark ? Color(255, 255, 255, 6) : Color(16, 18, 16, 6);
-        const Color hoverFill = dark ? Color(0x222625) : Color(0xE0E2E2);
-        const Color pressFill = dark ? Color(0x181B1A) : Color(0xD4D7D7);
+        Color fill = Color::Lerp(Color(255, 255, 255, 6), Color(0x222625), hot);
+        if (act > 0.01f) fill = Color::Lerp(fill, Color(0x181B1A), act);
 
-        Color fill = Color::Lerp(restFill, hoverFill, hot);
-        if (act > 0.01f) fill = Color::Lerp(fill, pressFill, act);
-
-        const Color restBorder = dark ? Color(155, 160, 158, 40) : Color(16, 18, 16, 30);
-        const Color border = Color::Lerp(restBorder, StrongRingColor(), hot);
+        const Color border = Color::Lerp(Color(155, 160, 158, 40), StrongRingColor(), hot);
         Detail::DrawChamferPlateInternal(r, fill, fill, border, 4.0f, Color(0, 0, 0, 0));
     }
 
     void RenderToolbarPillAnimatedBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
-        const bool dark = IsDark();
         const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
         f32 activeT = 0.0f;
@@ -248,12 +233,9 @@ namespace Obsidian
         }
         activeT = Detail::Clamp01(activeT);
 
-        const Color idleFill = dark ? Color(255, 255, 255, 6) : Color(16, 18, 16, 6);
-        const Color idleHover = dark ? Color(0x222625) : Color(0xE0E2E2);
-        const Color idlePress = dark ? Color(0x181B1A) : Color(0xD4D7D7);
-        Color idleCol = Color::Lerp(idleFill, idleHover, hot);
-        if (act > 0.01f) idleCol = Color::Lerp(idleCol, idlePress, act);
-        const Color idleBorder = Color::Lerp(dark ? Color(155, 160, 158, 40) : Color(16, 18, 16, 30), StrongRingColor(), hot);
+        Color idleCol = Color::Lerp(Color(255, 255, 255, 6), Color(0x222625), hot);
+        if (act > 0.01f) idleCol = Color::Lerp(idleCol, Color(0x181B1A), act);
+        const Color idleBorder = Color::Lerp(Color(155, 160, 158, 40), StrongRingColor(), hot);
 
         if (activeT <= 0.005f)
         {
@@ -261,19 +243,14 @@ namespace Obsidian
             return;
         }
 
-        Color actTop =
-            overlayAccent ? (dark ? Color::Lerp(Color(0x1E2627), Color(0x253032), hot) : Color::Lerp(Color(0xE3EEEE), Color(0xEAF4F4), hot))
-                          : (dark ? Color::Lerp(Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.45f)
-                                  : Color::Lerp(Tokens::BraunPlateTop, Color(0x272B29), hot * 0.45f));
-        Color actBot =
-            overlayAccent ? (dark ? Color::Lerp(Color(0x161D1E), Color(0x1C2526), hot) : Color::Lerp(Color(0xD7E6E7), Color(0xCFE0E1), hot))
-                          : (dark ? Color::Lerp(Tokens::PlateLow, Tokens::PlateMid, hot * 0.45f)
-                                  : Color::Lerp(Tokens::BraunPlateBot, Color(0x1D201F), hot * 0.45f));
+        Color actTop = overlayAccent ? Color::Lerp(Color(0x1E2627), Color(0x253032), hot)
+                                     : Color::Lerp(Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.45f);
+        Color actBot = overlayAccent ? Color::Lerp(Color(0x161D1E), Color(0x1C2526), hot)
+                                     : Color::Lerp(Tokens::PlateLow, Tokens::PlateMid, hot * 0.45f);
         if (act > 0.01f) actTop = Color::Lerp(actTop, actBot, act * 0.55f);
 
-        const Color actBorder = overlayAccent ? CyanBorder() : (dark ? Tokens::PlateBorder : Tokens::BraunPlateBorder);
-        const Color actSpec = overlayAccent ? (dark ? Color(255, 255, 255, 18) : Color(255, 255, 255, 175))
-                                            : (dark ? Color(255, 255, 255, 200) : Color(255, 255, 255, 20));
+        const Color actBorder = overlayAccent ? CyanBorder() : Tokens::PlateBorder;
+        const Color actSpec = overlayAccent ? Color(255, 255, 255, 18) : Color(255, 255, 255, 200);
         const Color top = Color::Lerp(idleCol, actTop, activeT);
         const Color bot = Color::Lerp(idleCol, actBot, activeT);
         const Color border = Color::Lerp(idleBorder, actBorder, activeT);
@@ -347,24 +324,19 @@ namespace Obsidian
     void RenderAnodizedMineralRowBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
-        const bool dark = IsDark();
         const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
-        // Dark mode: #E4E5E0->#D3D4CF Anodized Mineral Plate | Light mode Braun flip: #1E2120->#141615 Obsidian Plate
-        Color top = dark ? Color::Lerp(Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.45f)
-                         : Color::Lerp(Tokens::BraunPlateTop, Color(0x262A28), hot * 0.45f);
-        Color bot = dark ? Color::Lerp(Tokens::PlateLow, Tokens::PlateMid, hot * 0.45f)
-                         : Color::Lerp(Tokens::BraunPlateBot, Color(0x1C201E), hot * 0.45f);
+        // Anodized Mineral active plate (#E4E5E0->#D3D4CF)
+        Color top = Color::Lerp(Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.45f);
+        Color bot = Color::Lerp(Tokens::PlateLow, Tokens::PlateMid, hot * 0.45f);
         if (act > 0.01f)
         {
             top = Color::Lerp(top, bot, act * 0.55f);
         }
 
-        const Color border = dark ? Tokens::PlateBorder : Tokens::BraunPlateBorder;
-        const Color spec = dark ? Color(255, 255, 255, 210) : Color(255, 255, 255, 22);
         const f32 cut = (r.Bottom - r.Top) >= 28 ? 8.0f : 5.0f;
-        Detail::DrawChamferPlateInternal(r, top, bot, border, cut, spec);
+        Detail::DrawChamferPlateInternal(r, top, bot, Tokens::PlateBorder, cut, Color(255, 255, 255, 210));
 
         // 3px Signal Yellow active spine
         if (r.Bottom - r.Top > 6)
@@ -373,27 +345,21 @@ namespace Obsidian
         }
 
         // Outset 6-rect corner selection brackets
-        const Color bracketCol = dark ? Tokens::Yellow : Tokens::NearBlack;
-        Detail::DrawOutsetSelectionBrackets(r, bracketCol, (r.Bottom - r.Top) >= 28 ? 2 : 1, (r.Bottom - r.Top) >= 28 ? 6 : 4);
+        Detail::DrawOutsetSelectionBrackets(r, Tokens::Yellow, (r.Bottom - r.Top) >= 28 ? 2 : 1, (r.Bottom - r.Top) >= 28 ? 6 : 4);
     }
 
     void RenderActiveModeBtnBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
-        const bool dark = IsDark();
         const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
-        // Physical Anodized Mineral Cell Plate (#E4E5E0->#D3D4CF dark / #1E2120->#141615 Braun light flip) + 2px #FFFA00 bottom bar
-        Color top = dark ? Color::Lerp(Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.45f)
-                         : Color::Lerp(Tokens::BraunPlateTop, Color(0x272B29), hot * 0.45f);
-        Color bot = dark ? Color::Lerp(Tokens::PlateLow, Tokens::PlateMid, hot * 0.45f)
-                         : Color::Lerp(Tokens::BraunPlateBot, Color(0x1D201F), hot * 0.45f);
+        // Physical Anodized Mineral Cell Plate (#E4E5E0->#D3D4CF) + 2px #FFFA00 bottom bar
+        Color top = Color::Lerp(Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.45f);
+        Color bot = Color::Lerp(Tokens::PlateLow, Tokens::PlateMid, hot * 0.45f);
         if (act > 0.01f) top = Color::Lerp(top, bot, act * 0.55f);
 
-        const Color border = dark ? Tokens::PlateBorder : Tokens::BraunPlateBorder;
-        const Color spec = dark ? Color(255, 255, 255, 200) : Color(255, 255, 255, 20);
-        Detail::DrawChamferPlateInternal(r, top, bot, border, 4.5f, spec);
+        Detail::DrawChamferPlateInternal(r, top, bot, Tokens::PlateBorder, 4.5f, Color(255, 255, 255, 200));
 
         if (r.Right - r.Left > 6 && r.Bottom - r.Top > 6)
         {
@@ -404,17 +370,14 @@ namespace Obsidian
     void RenderActiveOverlayBtnBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
-        const bool dark = IsDark();
         const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
-        Color top = dark ? Color::Lerp(Color(0x1E2627), Color(0x253032), hot) : Color::Lerp(Color(0xE3EEEE), Color(0xEAF4F4), hot);
-        Color bot = dark ? Color::Lerp(Color(0x161D1E), Color(0x1C2526), hot) : Color::Lerp(Color(0xD7E6E7), Color(0xCFE0E1), hot);
+        Color top = Color::Lerp(Color(0x1E2627), Color(0x253032), hot);
+        Color bot = Color::Lerp(Color(0x161D1E), Color(0x1C2526), hot);
         if (act > 0.01f) top = Color::Lerp(top, bot, act * 0.5f);
 
-        const Color border = CyanBorder();
-        const Color spec = dark ? Color(255, 255, 255, 18) : Color(255, 255, 255, 175);
-        Detail::DrawChamferPlateInternal(r, top, bot, border, 4.5f, spec);
+        Detail::DrawChamferPlateInternal(r, top, bot, CyanBorder(), 4.5f, Color(255, 255, 255, 18));
 
         if (r.Right - r.Left > 6 && r.Bottom - r.Top > 6)
         {
@@ -425,12 +388,11 @@ namespace Obsidian
     void RenderWatchlistRowBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
-        const bool dark = IsDark();
         const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
-        Color top = dark ? Color::Lerp(Color(0x151817), Color(0x1D2120), hot) : Color::Lerp(Color(0xEAEBEB), Color(0xF3F4F4), hot);
-        Color bot = dark ? Color::Lerp(Color(0x121413), Color(0x181B1A), hot) : Color::Lerp(Color(0xE1E3E3), Color(0xEAECEC), hot);
+        Color top = Color::Lerp(Color(0x151817), Color(0x1D2120), hot);
+        Color bot = Color::Lerp(Color(0x121413), Color(0x181B1A), hot);
         if (act > 0.01f) top = Color::Lerp(top, WellBg(), act * 0.6f);
 
         const Color border = Color::Lerp(SubtleRingColor(), RingColor(), hot);
@@ -439,8 +401,7 @@ namespace Obsidian
         if (hot > 0.06f)
         {
             const u8 brA = (u8)roundf(hot * 165.0f);
-            const Color brCol = dark ? Color(255, 250, 0, brA) : Color(16, 18, 16, brA);
-            Detail::DrawOutsetSelectionBrackets(r, brCol, 2, 5);
+            Detail::DrawOutsetSelectionBrackets(r, Color(255, 250, 0, brA), 2, 5);
         }
     }
 

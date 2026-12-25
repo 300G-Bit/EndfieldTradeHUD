@@ -255,7 +255,6 @@ namespace Trade::Charts::Internal
         Color BullCol;
         Color BearCol;
 
-        bool Dark;
         bool SubpixelHoriz;
         bool HoverVisible;
         bool HasHoverPriceBadge;
@@ -609,29 +608,29 @@ namespace Trade::Charts::Internal
         return Trade::BarDurationMs((i32)barIdx);
     }
 
-    inline Color WellAccentText(bool darkWell)
+    inline Color WellAccentText()
     {
-        return darkWell ? Obsidian::Tokens::Yellow : Obsidian::Tokens::AmberInkLight;
+        return Obsidian::Tokens::Yellow;
     }
-    inline Color WellCyanText(bool darkWell)
+    inline Color WellCyanText()
     {
-        return darkWell ? Obsidian::Tokens::Cyan : Obsidian::Tokens::CyanInkLight;
+        return Obsidian::Tokens::Cyan;
     }
-    inline Color WellMintText(bool darkWell)
+    inline Color WellMintText()
     {
-        return darkWell ? Obsidian::Tokens::TriMint : Obsidian::Tokens::MintInkLight;
+        return Obsidian::Tokens::TriMint;
     }
-    inline Color WellPositiveText(bool darkWell)
+    inline Color WellPositiveText()
     {
-        return darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::PositiveTextLight;
+        return Obsidian::Tokens::Green;
     }
-    inline Color WellNegativeText(bool darkWell)
+    inline Color WellNegativeText()
     {
-        return darkWell ? Obsidian::Tokens::RedTextDark : Obsidian::Tokens::NegativeTextLight;
+        return Obsidian::Tokens::RedTextDark;
     }
-    inline Color WellWarningText(bool darkWell)
+    inline Color WellWarningText()
     {
-        return darkWell ? Obsidian::Tokens::Orange : Obsidian::Tokens::WarningTextLight;
+        return Obsidian::Tokens::Orange;
     }
 
     inline void DrawColoredSpans(const ColoredTextBuf& buf, Rect32 rect, Color defaultCol, const Renderer::FontSpec& font,
@@ -666,7 +665,7 @@ namespace Trade::Charts::Internal
                              i32 stripCount = 10);
     void DrawDashedHorizRule(i32 x0, i32 x1, i32 y, Color col, i32 dashLen = 3, i32 gapLen = 2);
     void DrawDashedVertRule(i32 x, i32 y0, i32 y1, Color col, i32 dashLen = 3, i32 gapLen = 2);
-    void DrawOpticalAxisRulers(Rect32 plotRect, Rect32 timeGutter, bool darkWell);
+    void DrawOpticalAxisRulers(Rect32 plotRect, Rect32 timeGutter);
     void FormatTimestampShort(SChar* out, u32 cap, u64 tsMs);
     void FormatCompactVolume(SChar* out, u32 cap, f64 vol);
     void DrawChartGridAndAxis(const ChartPlotFrame& f);
@@ -685,15 +684,13 @@ namespace Trade::Charts::Internal
     void DrawGhostTrackBarColumn(i32 left, i32 width, i32 trackTop, i32 trackBot, i32 barTop, i32 barBot, Color bodyCol, Color capCol,
                                  Color ghostCol, bool capAbove);
     void RenderBaseSubIndicatorBody(SArena* scratch, SubPaneKind kind, Rect32 bodyRect, Rect32 hdrRect, const f32* xs, u32 drawStart,
-                                    u32 drawEnd, u32 sStart, u32 sEnd, u32 inspectIdx, f32 stepX, bool subpixelHoriz, bool darkWell,
-                                    bool useChinese, const InstrumentSpec& spec, const CandleBar* bars, const IndicatorBank& ind,
-                                    Color bullCol, Color bearCol, Color gridCol, SubPaneScaleLatch* scaleLatch, f64* outPaneMin,
-                                    f64* outPaneMax);
+                                    u32 drawEnd, u32 sStart, u32 sEnd, u32 inspectIdx, f32 stepX, bool subpixelHoriz, bool useChinese,
+                                    const InstrumentSpec& spec, const CandleBar* bars, const IndicatorBank& ind, Color bullCol,
+                                    Color bearCol, Color gridCol, SubPaneScaleLatch* scaleLatch, f64* outPaneMin, f64* outPaneMax);
     void RenderExtSubIndicatorBody(SArena* scratch, SubPaneKind kind, Rect32 bodyRect, Rect32 hdrRect, const f32* xs, u32 drawStart,
-                                   u32 drawEnd, u32 sStart, u32 sEnd, u32 inspectIdx, f32 stepX, bool subpixelHoriz, bool darkWell,
-                                   bool useChinese, const InstrumentSpec& spec, const CandleBar* bars, const IndicatorBank& ind,
-                                   Color bullCol, Color bearCol, Color gridCol, SubPaneScaleLatch* scaleLatch, f64* outPaneMin,
-                                   f64* outPaneMax);
+                                   u32 drawEnd, u32 sStart, u32 sEnd, u32 inspectIdx, f32 stepX, bool subpixelHoriz, bool useChinese,
+                                   const InstrumentSpec& spec, const CandleBar* bars, const IndicatorBank& ind, Color bullCol,
+                                   Color bearCol, Color gridCol, SubPaneScaleLatch* scaleLatch, f64* outPaneMin, f64* outPaneMax);
     void FormatSubPaneAxisValue(SChar* out, u32 cap, SubPaneKind kind, f64 val, f64 tickSize, bool headerPeak);
     void RenderSubChartPane(const ChartPlotFrame& f, const SubPaneLayout& pane, bool hoverInPane);
 
@@ -705,7 +702,7 @@ namespace Trade::Charts::Internal
                                        i32 priceH, Point32 mouse, LineDragKind* outKind, u64* outId, f64* outPx);
 
     // Tactical overlays: syncing plate, dense bar-locked time axis, live countdown & depth curve (chart_tactical.cpp)
-    void DrawSyncingCandlesStatusPlate(Rect32 box, Rect32 fullPlot, Color gridCol, bool dark, bool useChinese);
+    void DrawSyncingCandlesStatusPlate(Rect32 box, Rect32 fullPlot, Color gridCol, bool useChinese);
     void DrawBarLockedTimeGridAndAxis(const ChartPlotFrame& f);
     void DrawCrosshairTimePill(const ChartPlotFrame& f);
     void DrawLiveCandleCountdownBadge(const ChartPlotFrame& f);

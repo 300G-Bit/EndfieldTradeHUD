@@ -149,7 +149,6 @@ namespace Trade
             Json::ObjectSet(a, &prefs, S("subPaneWeights"), weightsArr);
             Json::ObjectSet(a, &prefs, S("chartDeckRatio"),
                             Json::MakeNumber((f64)StorageClampF32(eng->Prefs.ChartDeckRatio, 0.42f, 0.80f, 0.60f)));
-            Json::ObjectSet(a, &prefs, S("lightChartPaperWell"), Json::MakeBool(eng->Prefs.LightChartPaperWell));
             Json::ObjectSet(a, &prefs, S("magneticWindowSnap"), Json::MakeBool(eng->Prefs.MagneticWindowSnap));
             Json::ObjectSet(a, &prefs, S("showPopoutButtons"), Json::MakeBool(eng->Prefs.ShowPopoutButtons));
             Json::ObjectSet(a, &prefs, S("useBundledFonts"), Json::MakeBool(eng->Prefs.UseBundledFonts));
@@ -204,7 +203,6 @@ namespace Trade
                     const f64 ratio = Json::AsNumber(jRatio, (f64)eng->Prefs.ChartDeckRatio);
                     if (std::isfinite(ratio)) eng->Prefs.ChartDeckRatio = StorageClampF32((f32)ratio, 0.42f, 0.80f, 0.60f);
                 }
-                eng->Prefs.LightChartPaperWell = Json::AsBool(Json::Get(prefs, S("lightChartPaperWell")), eng->Prefs.LightChartPaperWell);
                 eng->Prefs.MagneticWindowSnap = Json::AsBool(Json::Get(prefs, S("magneticWindowSnap")), true);
                 eng->Prefs.ShowPopoutButtons = Json::AsBool(Json::Get(prefs, S("showPopoutButtons")), false);
                 eng->Prefs.UseBundledFonts = Json::AsBool(Json::Get(prefs, S("useBundledFonts")), false);

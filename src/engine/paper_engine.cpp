@@ -552,7 +552,6 @@ namespace Trade
         eng->Prefs.ShowSubRsi = false;
         eng->Prefs.ShowSubKdj = false;
         eng->Prefs.ShowSubAtr = false;
-        eng->Prefs.LightChartPaperWell = false;
         eng->Prefs.MagneticWindowSnap = true;
         eng->Prefs.ShowPopoutButtons = false;
         eng->Prefs.UseBundledFonts = false;

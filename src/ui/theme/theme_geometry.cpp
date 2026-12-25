@@ -251,9 +251,8 @@ namespace Obsidian
         const i32 h = box.Bottom - box.Top;
         if (w < 24 || h < 20) return;
 
-        const bool dark = IsDark();
         Renderer::FillRect(box, SunkenBg());
-        DrawDiagonalHatch(box, dark ? Color(160, 168, 164, 34) : Color(40, 44, 42, 28), 4.5f);
+        DrawDiagonalHatch(box, Color(160, 168, 164, 34), 4.5f);
 
         // Corner-to-corner X wireframe diagonals
         Renderer::PushClipRect(box);
@@ -261,15 +260,14 @@ namespace Obsidian
             Renderer::PathBuilder xPb(UI::GetArena(), 6);
             xPb.MoveTo((f32)box.Left, (f32)box.Top).LineTo((f32)box.Right, (f32)box.Bottom);
             xPb.MoveTo((f32)box.Right, (f32)box.Top).LineTo((f32)box.Left, (f32)box.Bottom);
-            const Color diagCol = dark ? Color(145, 152, 148, 60) : Color(70, 76, 74, 54);
-            Renderer::DrawPath(xPb.View(), Renderer::PathStyle{}.Stroke(diagCol, 1.0f));
+            Renderer::DrawPath(xPb.View(), Renderer::PathStyle{}.Stroke(Color(145, 152, 148, 60), 1.0f));
         }
         Renderer::PopClipRect();
 
         Renderer::DrawRect(box, CadLineColor(), 1);
         if (w > 20 && h > 20)
         {
-            DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, dark ? Color(0x5A625E) : Color(0x6E7471), 7, true);
+            DrawLCorner({box.Left + 2, box.Top + 2, box.Right - 2, box.Bottom - 2}, Color(0x5A625E), 7, true);
         }
 
         if (chipText && chipText[0] != u'\0')
@@ -296,31 +294,22 @@ namespace Obsidian
 
     void RenderDarkChamferPanel(UI::Element* el)
     {
-        const bool dark = IsDark();
-        const Color top = dark ? Tokens::DarkPanel : Tokens::LightPanel;
-        const Color bot = dark ? Color(0x151716) : Tokens::LightWell;
-        const Color spec = dark ? Color(255, 255, 255, 14) : Color(255, 255, 255, 185);
-        Detail::DrawChamferPlateInternal(el->Geometry.BorderRect, top, bot, CadLineColor(), 0.0f, spec);
+        Detail::DrawChamferPlateInternal(el->Geometry.BorderRect, Tokens::DarkPanel, Color(0x151716), CadLineColor(), 0.0f,
+                                         Color(255, 255, 255, 14));
     }
 
     void RenderStatPlateBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
-        const bool dark = IsDark();
         const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
-        const Color baseTop = dark ? Tokens::DarkStatTop : Tokens::LightField;
-        const Color baseBot = dark ? Tokens::DarkStatBot : Tokens::LightWell;
-        const Color hoverTop = dark ? Color(0x232726) : Color(0xF8F9F9);
-        const Color hoverBot = dark ? Color(0x1A1D1C) : Color(0xECEEEE);
-
-        Color top = Color::Lerp(baseTop, hoverTop, hot);
-        Color bot = Color::Lerp(baseBot, hoverBot, hot);
-        if (act > 0.01f) top = Color::Lerp(top, baseBot, act * 0.45f);
+        Color top = Color::Lerp(Tokens::DarkStatTop, Color(0x232726), hot);
+        Color bot = Color::Lerp(Tokens::DarkStatBot, Color(0x1A1D1C), hot);
+        if (act > 0.01f) top = Color::Lerp(top, Tokens::DarkStatBot, act * 0.45f);
 
         const Color ring = Color::Lerp(RingColor(), StrongRingColor(), hot * 0.85f);
-        const u8 specAlpha = dark ? (u8)(15.0f + hot * 12.0f) : (u8)(175.0f + hot * 35.0f);
+        const u8 specAlpha = (u8)(15.0f + hot * 12.0f);
         Detail::DrawChamferPlateInternal(r, top, bot, ring, 8.0f, Color(255, 255, 255, specAlpha));
     }
 

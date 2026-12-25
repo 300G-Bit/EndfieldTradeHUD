@@ -507,22 +507,6 @@ namespace Trade::I18n
     {
         return ActiveTable(lang).SettingsTabChart;
     }
-    const SChar* SettingsThemeLabel(UiLang lang) noexcept
-    {
-        return ActiveTable(lang).SettingsThemeLabel;
-    }
-    const SChar* SettingsThemeDesc(UiLang lang) noexcept
-    {
-        return ActiveTable(lang).SettingsThemeDesc;
-    }
-    const SChar* SettingsThemeDark(UiLang lang) noexcept
-    {
-        return ActiveTable(lang).SettingsThemeDark;
-    }
-    const SChar* SettingsThemeLight(UiLang lang) noexcept
-    {
-        return ActiveTable(lang).SettingsThemeLight;
-    }
     const SChar* SettingsLangLabel(UiLang lang) noexcept
     {
         return ActiveTable(lang).SettingsLangLabel;
@@ -615,14 +599,6 @@ namespace Trade::I18n
     const SChar* SettingsChartCrosshairDesc(UiLang lang) noexcept
     {
         return ActiveTable(lang).SettingsChartCrosshairDesc;
-    }
-    const SChar* SettingsLightPaperWellChk(UiLang lang) noexcept
-    {
-        return ActiveTable(lang).SettingsLightPaperWellChk;
-    }
-    const SChar* SettingsLightPaperWellDesc(UiLang lang) noexcept
-    {
-        return ActiveTable(lang).SettingsLightPaperWellDesc;
     }
     const SChar* SettingsMagneticSnapChk(UiLang lang) noexcept
     {

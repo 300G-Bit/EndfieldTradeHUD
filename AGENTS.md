@@ -35,12 +35,12 @@ Follow LoopUI's strict downward layering (`app.cpp` -> `ui/` -> `services/` -> `
 src/
 ├── core/        # Pure POD types, math/formatters, i18n (.h + .cpp); zero UI/network/OS deps
 ├── engine/      # Pure paper-trading ledger, FIFO queue matching (paper_book_exec.cpp, paper_match_loop.cpp), risk, technicals, candle_vault (.obk), persistence (+ paper_storage_prefs.cpp); zero UI/network deps
-├── services/    # External I/O & platform backends (okx/ incl. okx_l2_book/okx_candle_cache/okx_engine_apply, window_placement*, indicator_satellite* IPC v7); OS headers isolated to *_win32.cpp
+├── services/    # External I/O & platform backends (okx/ incl. okx_l2_book/okx_candle_cache/okx_engine_apply, window_placement*, indicator_satellite* IPC v8); OS headers isolated to *_win32.cpp
 ├── ui/          # Modular Industrial v3 theme (theme/obsidian_theme.h, theme/theme_motion.cpp), charts/10 sub-indicators/orderbook (+ orderbook_tape.cpp)/step-wall depth (chart/), UI panels (panels/ incl. blotter_orders.cpp, order_preview_telemetry.cpp, settings_workspace.cpp)
 └── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~220-350 lines)
 tests/
 ├── app.test                      # End-to-end LoopUI automation suite (Top-Chart/Bottom-3-Deck, 10 sub-indicators, detach/dock, blotter, settings)
-├── hardening.test                # Dual-theme (Obsidian/Mineral) regression suite (ConfirmBand FocusScope, SWAP margin/ReduceOnly, TIF/Stop, indicators)
+├── hardening.test                # Execution, workspace & Live-guard regression suite (ConfirmBand FocusScope, SWAP margin/ReduceOnly, TIF/Stop, indicators, font stacks)
 ├── engine_tests.cpp              # Headless C++20 deterministic unit tests (ObsidianEngineTests via CTest)
 ├── stream_vault_tests.cpp        # L2 BBO overlay/seq-gap, UTC+8 bucketing, pyramid roll-up, gap-healing merge & .obk vault corruption tests
 └── matching_microstructure_tests.cpp # FIFO queue-ahead, partial fills, GTC/IOC/FOK, depletion, Stop-Market/Limit OCO, tiered MMR, Preview/EffectiveBook/ToastRing & SymbolStats tests
@@ -114,10 +114,12 @@ loopui stop                                # 1. Stop any active session on Windo
 loopui test                                # 2. Build Debug + run all UI tests in tests/*.test
 cmake --build build/cmake/windows-x64 --config Debug --target ObsidianEngineTests
 ctest --test-dir build/cmake/windows-x64 -C Debug -R ObsidianEngineTests --output-on-failure
-loopui start --no-build --size 1480x920    # 3. Spot-check layout diagnostics in both themes
+loopui start --no-build --size 1480x920    # 3. Spot-check layout diagnostics across workspace & settings
 loopui query --diagnostics                 #    Must return []
 loopui click btn_open_settings --wait
-loopui click btn_set_theme_light --wait
+loopui click btn_set_font_bundled --wait
+loopui query --diagnostics                 #    Must return []
+loopui click btn_set_font_native --wait
 loopui click btn_open_settings --wait
 loopui query --diagnostics                 #    Must return []
 loopui stop                                # 4. Always stop when done

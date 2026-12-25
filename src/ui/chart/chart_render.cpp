@@ -20,13 +20,12 @@ namespace Trade::Charts::Internal
         const bool reduced = IsMotionReduced();
         bool needAnim = false;
 
-        // Prototype v3 Oscilloscope Well (#0B0D0C recessed dark default, optional #E2E1E2 mineral drafting paper, zero CRT scanlines)
-        const bool darkWell = Obsidian::IsChartWellDark();
+        // Recessed Obsidian Oscilloscope Well (#0B0D0C, zero CRT scanlines)
         const Color bg = Obsidian::ChartBg();
-        const Color gridCol = darkWell ? Color(155, 164, 160, 29) : Color(72, 78, 76, 42);
-        const Color minorGridCol = darkWell ? Color(155, 164, 160, 14) : Color(72, 78, 76, 20);
-        const Color sepCol = darkWell ? Color(0x262B29) : Color(0xAEB4B2);
-        const Color axisTextCol = darkWell ? Color(0x8E9591) : Color(0x484D4A);
+        const Color gridCol = Color(155, 164, 160, 29);
+        const Color minorGridCol = Color(155, 164, 160, 14);
+        const Color sepCol = Color(0x262B29);
+        const Color axisTextCol = Color(0x8E9591);
 
         Renderer::FillRect(box, bg);
         Renderer::DrawRect(box, sepCol, 1);
@@ -57,7 +56,7 @@ namespace Trade::Charts::Internal
             vs->ScaleInitialized = false;
             rt.Splitters.InstIdx = instIdx;
             rt.Splitters.Count = 0;
-            if (awaitingLiveCandles) DrawSyncingCandlesStatusPlate(box, fullPlot, gridCol, darkWell, vs->UseChinese);
+            if (awaitingLiveCandles) DrawSyncingCandlesStatusPlate(box, fullPlot, gridCol, vs->UseChinese);
             return;
         }
 
@@ -459,9 +458,8 @@ namespace Trade::Charts::Internal
             .MinorGridCol = minorGridCol,
             .SepCol = sepCol,
             .AxisTextCol = axisTextCol,
-            .BullCol = darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight,
-            .BearCol = darkWell ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight,
-            .Dark = darkWell,
+            .BullCol = Obsidian::Tokens::Green,
+            .BearCol = Obsidian::Tokens::Red,
             .SubpixelHoriz = (rt.HorizMoving || needAnim),
             .HoverVisible = hoverVisible,
             .HasHoverPriceBadge = hasHoverPriceBadge,

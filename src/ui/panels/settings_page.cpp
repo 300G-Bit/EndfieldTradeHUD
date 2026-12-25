@@ -18,7 +18,6 @@ namespace Trade::Panels
         void RenderNavBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const bool dark = Obsidian::IsDark();
             const f32 hot = Clamp01(Obsidian::Motion::SampleHover(el));
             const f32 act = Clamp01(el->State.SampleActiveT());
             f32 activeT = 0.0f;
@@ -31,19 +30,14 @@ namespace Trade::Panels
             if (activeT <= 0.005f)
             {
                 if (hot <= 0.01f && act <= 0.01f) return;
-                const Color baseTone = dark ? Obsidian::Tokens::DarkTitle : Obsidian::Tokens::NearBlack;
-                const Color hoverFill = baseTone.WithOpacity(dark ? 0.05f : 0.045f);
-                const Color pressFill = baseTone.WithOpacity(dark ? 0.08f : 0.07f);
-                Color fill = baseTone.WithOpacity((f32)hoverFill.A / 255.0f * hot);
-                if (act > 0.01f) fill = Color::Lerp(fill, pressFill, act);
+                Color fill = Obsidian::Tokens::DarkTitle.WithOpacity(0.05f * hot);
+                if (act > 0.01f) fill = Color::Lerp(fill, Obsidian::Tokens::DarkTitle.WithOpacity(0.08f), act);
                 Renderer::FillRect(r, fill);
                 return;
             }
 
-            const Color idleBg =
-                (dark ? Obsidian::Tokens::DarkTitle : Obsidian::Tokens::NearBlack).WithOpacity((dark ? 0.05f : 0.045f) * hot);
-            const Color actBg =
-                Color::Lerp(Obsidian::PanelBg(), Obsidian::ElevatedBg(), dark ? (0.45f + hot * 0.45f) : (0.55f + hot * 0.45f));
+            const Color idleBg = Obsidian::Tokens::DarkTitle.WithOpacity(0.05f * hot);
+            const Color actBg = Color::Lerp(Obsidian::PanelBg(), Obsidian::ElevatedBg(), 0.45f + hot * 0.45f);
             Renderer::FillRect(r, Color::Lerp(idleBg, actBg, activeT));
             Renderer::DrawRect(r, Obsidian::StrongRingColor().WithOpacity(activeT), 1);
 
@@ -109,15 +103,15 @@ namespace Trade::Panels
 
         Color ToggleActiveColor()
         {
-            return Obsidian::IsDark() ? Obsidian::Tokens::Yellow : Obsidian::Tokens::NearBlack;
+            return Obsidian::Tokens::Yellow;
         }
 
         void BuildGeneralSettingsPane(AppState* state, Trade::UiLang lang)
         {
             SettingsDetail::BuildSettingSectionHeader(
                 S("hdr_gen"), I18n::SettingsTabGeneral(lang),
-                Trade::Tr(lang, S("自定义界面语言、工业深浅主题与默认下单工作区"),
-                          S("Customize display language, Ink/Paper visual theme, and default order workspace")));
+                Trade::Tr(lang, S("自定义界面语言、ClearType 字体渲染栈与默认下单工作区"),
+                          S("Customize display language, ClearType typography stack, and default order workspace")));
 
             // 1. Language Card
             SettingsDetail::BeginSettingRowCard(S("card_lang"), Icons::Id::Globe, I18n::SettingsLangLabel(lang),
@@ -145,23 +139,7 @@ namespace Trade::Panels
             }
             SettingsDetail::EndSettingRowCard();
 
-            // 2. Theme Mode Card
-            SettingsDetail::BeginSettingRowCard(S("card_theme"), Icons::Id::Brightness, I18n::SettingsThemeLabel(lang),
-                                                I18n::SettingsThemeDesc(lang));
-            {
-                const bool dark = Obsidian::IsDark();
-                if (BuildToolbarPill(S("btn_set_theme_dark"), I18n::SettingsThemeDark(lang), dark, false, 28, 12, 11))
-                {
-                    UI::Settings::SetTheme(UI::Theme::Dark);
-                }
-                if (BuildToolbarPill(S("btn_set_theme_light"), I18n::SettingsThemeLight(lang), !dark, false, 28, 12, 11))
-                {
-                    UI::Settings::SetTheme(UI::Theme::Light);
-                }
-            }
-            SettingsDetail::EndSettingRowCard();
-
-            // 2B. Font Rendering Stack Card (Argus Windows ClearType vs Bundled CAD Fonts)
+            // 2. Font Rendering Stack Card (Argus Windows ClearType vs Bundled CAD Fonts)
             SettingsDetail::BeginSettingRowCard(S("card_font_stack"), Icons::Id::Font, I18n::SettingsFontStackLabel(lang),
                                                 I18n::SettingsFontStackDesc(lang));
             {

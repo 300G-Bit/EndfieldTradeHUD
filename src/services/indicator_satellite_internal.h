@@ -6,7 +6,7 @@
 namespace Trade::Satellite::Detail
 {
     inline constexpr u32 kShmMagic = 0x45465341u; // 'EFSA'
-    inline constexpr u32 kShmVersion = 7u;
+    inline constexpr u32 kShmVersion = 8u;
     inline constexpr i32 kSatMinWidth = 360;
     inline constexpr i32 kSatMinHeight = 160;
     inline constexpr i32 kSatDefaultWidth = 720;
@@ -38,17 +38,15 @@ namespace Trade::Satellite::Detail
     struct MasterUiPayload
     {
         u8 Ready;
-        u8 DarkTheme;
-        u8 LightPaperWell;
         u8 Language;
+        u8 MagneticSnap;
+        u8 UseBundledFonts;
         f32 VisibleBarsF;
         f32 PanBarsF;
         u32 ViewportEpoch;
         u32 HoverInspectIdx;
         u8 HoverActive;
-        u8 MagneticSnap;
-        u8 UseBundledFonts;
-        u8 Reserved;
+        u8 Reserved[3];
     };
 
     struct TopBboQuote
@@ -161,8 +159,6 @@ namespace Trade::Satellite::Detail
     struct UiDiffSignature
     {
         bool Valid;
-        bool DarkTheme;
-        bool LightPaperWell;
         bool HoverActive;
         bool MagneticSnap;
         bool UseBundledFonts;

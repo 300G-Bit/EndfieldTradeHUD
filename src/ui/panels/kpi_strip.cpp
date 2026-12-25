@@ -30,8 +30,7 @@ namespace Trade::Panels
             const i32 h = r.Bottom - r.Top;
             if (w < 32 || h < 12) return;
 
-            const bool dark = Obsidian::IsDark();
-            Renderer::FillRect(r, dark ? Obsidian::Tokens::ChartWellDark : Obsidian::Tokens::LightField);
+            Renderer::FillRect(r, Obsidian::Tokens::ChartWellDark);
             Renderer::DrawRect(r, Obsidian::RingColor(), 1);
 
             if (!g_ribbonSpark.Valid || g_ribbonSpark.Count < 2 || !g_ribbonSpark.Equity) return;
@@ -87,7 +86,7 @@ namespace Trade::Panels
                     eqPb.LineTo(px, py);
             }
             const bool up = g_ribbonSpark.CurrentEq >= g_ribbonSpark.InitialEq - 0.01;
-            const Color traceCol = up ? (dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::LightPlateInk) : Obsidian::NegativeInk();
+            const Color traceCol = up ? Obsidian::Tokens::Yellow : Obsidian::NegativeInk();
             Renderer::DrawPath(eqPb.View(), Renderer::PathStyle{}.Stroke(traceCol, 1.45f).Join(Renderer::PathStrokeJoin::Round));
             Renderer::FillEllipse(mapX(n - 1), mapY(g_ribbonSpark.Equity[n - 1]), 2.0f, 2.0f, traceCol);
         }
@@ -96,10 +95,6 @@ namespace Trade::Panels
         {
             const Rect32 r = el->Geometry.BorderRect;
             Renderer::FillRect(r, Obsidian::Tokens::Yellow);
-            if (!Obsidian::IsDark())
-            {
-                Renderer::DrawRect({r.Left - 1, r.Top - 1, r.Right + 1, r.Bottom + 1}, Obsidian::Tokens::NearBlack, 1);
-            }
         }
 
         void BuildRibbonDivider(const SChar* id)
@@ -398,7 +393,6 @@ namespace Trade::Panels
             const i32 h = r.Bottom - r.Top;
             if (w <= 6 || h <= 2) return;
 
-            const bool dark = Obsidian::IsDark();
             Renderer::FillRect({r.Left, r.Top + h / 2 - 1, r.Right, r.Top + h / 2 + 2}, Obsidian::RingColor());
 
             const f32 rawFrac = el->DataAs<RangeBarElement>().Frac;
@@ -410,7 +404,7 @@ namespace Trade::Panels
                 Renderer::FillRect({r.Left, r.Top + h / 2 - 1, r.Left + fillW, r.Top + h / 2 + 2}, fillCol);
             }
             const i32 pipX = r.Left + (fillW < 2 ? 2 : (fillW > w - 3 ? w - 3 : fillW));
-            Renderer::FillRect({pipX - 1, r.Top, pipX + 2, r.Bottom}, dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::NearBlack);
+            Renderer::FillRect({pipX - 1, r.Top, pipX + 2, r.Bottom}, Obsidian::Tokens::Yellow);
         }
 
         void BuildCompactTelePair(const SChar* id, const SChar* label, const SChar* value, Color valCol, bool alignEnd = false)

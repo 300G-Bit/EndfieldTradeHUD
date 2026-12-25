@@ -31,7 +31,7 @@ namespace App
     {
         (void)frameArena;
         UI::Theme::Set(UI::Theme::Dark, Obsidian::DarkThemeDefinition(), false);
-        UI::Theme::Set(UI::Theme::Light, Obsidian::LightThemeDefinition(), false);
+        UI::Settings::SetTheme(UI::Theme::Dark);
         SChar exeDir[FileSystem::MaxPathLength] = {};
         Trade::Bridge::GetExecutableDirectory(exeDir, FileSystem::MaxPathLength);
         Obsidian::RegisterFonts(permanentArena, exeDir);
@@ -67,7 +67,6 @@ namespace App
         memset(g, 0, sizeof(*g));
         Trade::InitializeEngine(&g->Engine, appDataDirectory, UI::IsAutomated());
         Trade::WindowPlacement::ApplySaved(g->Engine.Prefs.Window);
-        Obsidian::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
 
         Trade::Charts::InitViewState(&g->ChartView);
         g->ChartView.UseChinese = Trade::IsZh(g->Engine.Language);
@@ -118,6 +117,7 @@ namespace App
 
     void Begin()
     {
+        if (UI::Settings::GetTheme() != UI::Theme::Dark) UI::Settings::SetTheme(UI::Theme::Dark);
         if (Trade::Satellite::IsDeckSatelliteProcess())
         {
             Trade::Panels::SyncSatelliteDeckBeginFrame(g_satDeck);
@@ -143,7 +143,6 @@ namespace App
         const bool isZh = Trade::IsZh(g->Engine.Language);
         g->ChartView.UseChinese = isZh;
         Obsidian::SetTypographyConfig(isZh, g->Engine.Prefs.UseBundledFonts);
-        Obsidian::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
         g->FrameStartLedgerRev = g->Engine.SimLedger.TableRevision;
         g->FrameStartSelectedInst = g->Engine.SelectedInstrument;
         g->FrameStartSelectedBar = g->Engine.SelectedBarIndex;
@@ -162,7 +161,6 @@ namespace App
         if (Trade::Satellite::IsSatelliteProcess())
         {
             if (!g_sat) return;
-            Obsidian::SetLightChartPaperWell(g_sat->Snapshot.LightPaperWell);
             Trade::Panels::BuildSatelliteIndicatorWindow(g_sat);
             return;
         }

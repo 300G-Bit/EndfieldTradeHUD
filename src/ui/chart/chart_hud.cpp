@@ -88,7 +88,7 @@ namespace Trade::Charts::Internal
 
         const ViewState* vs = f.Vs;
         const InstrumentSpec& spec = *f.Spec;
-        const Color chCol = f.Dark ? Color(220, 228, 224, 96) : Color(20, 24, 22, 112);
+        const Color chCol = Color(220, 228, 224, 96);
 
         // Fine high-density micro-grid crosshair rules (3px dash / 2px gap)
         Renderer::PushClipRect(f.FullPlot);
@@ -108,7 +108,7 @@ namespace Trade::Charts::Internal
             else if (vs->ActiveMode == ChartMode::HeikinAshi)
                 dotBull = f.Ind->HaClose[f.InspectIdx] >= f.Ind->HaOpen[f.InspectIdx];
 
-            const Color dotCol = (vs->ActiveMode == ChartMode::SmoothArea) ? WellAccentText(f.Dark) : (dotBull ? f.BullCol : f.BearCol);
+            const Color dotCol = (vs->ActiveMode == ChartMode::SmoothArea) ? WellAccentText() : (dotBull ? f.BullCol : f.BearCol);
 
             Renderer::FillEllipse(vs->AnimDotX, vs->AnimDotY, 3.8f, 3.8f, Obsidian::Tokens::NearBlack);
             Renderer::DrawEllipse(vs->AnimDotX, vs->AnimDotY, 3.9f, 3.9f, dotCol, 1.6f);
@@ -139,15 +139,15 @@ namespace Trade::Charts::Internal
             const f64 cardC = dispHa ? f.Ind->HaClose[f.InspectIdx] : hb.Close;
             const Rect32 cardR = f.HoverCardRect;
 
-            const Color cTop = f.Dark ? Color(0x181B1A) : Color(0xF3F4F3);
-            const Color cBot = f.Dark ? Color(0x121514) : Color(0xE8EAEA);
-            const Color cBorder = f.Dark ? Color(0x363C39) : Color(0xAEB4B2);
+            const Color cTop = Color(0x181B1A);
+            const Color cBot = Color(0x121514);
+            const Color cBorder = Color(0x363C39);
             Obsidian::DrawChamferPlate(cardR, cTop, cBot, cBorder, 8.0f, true);
 
             const bool hBull = cardC >= cardO;
             const Color dirCol = hBull ? f.BullCol : f.BearCol;
-            const Color dirTextCol = hBull ? WellPositiveText(f.Dark) : WellNegativeText(f.Dark);
-            const Color bodyTextCol = f.Dark ? Obsidian::Tokens::DarkText : Obsidian::Tokens::LightText;
+            const Color dirTextCol = hBull ? WellPositiveText() : WellNegativeText();
+            const Color bodyTextCol = Obsidian::Tokens::DarkText;
             Renderer::FillRect({cardR.Left, cardR.Top + 1, cardR.Left + 3, cardR.Bottom - 1}, dirCol);
 
             const Font::Family hudFont = vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
@@ -202,10 +202,10 @@ namespace Trade::Charts::Internal
                                  Renderer::TextOverflow::Ellipsis);
             Renderer::DrawString(FrameText(rowVr), {cardR.Left + 8, cardR.Top + 47, cardR.Right - 6, cardR.Top + 61}, f.AxisTextCol,
                                  TabularFont(hudFont, hcSz), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
-            Renderer::DrawString(FrameText(rowEm), {cardR.Left + 8, cardR.Top + 61, cardR.Right - 6, cardR.Top + 74},
-                                 WellAccentText(f.Dark), TabularFont(Obsidian::MonoFontFamily(), 10), Renderer::TextAlign::MiddleLeft,
+            Renderer::DrawString(FrameText(rowEm), {cardR.Left + 8, cardR.Top + 61, cardR.Right - 6, cardR.Top + 74}, WellAccentText(),
+                                 TabularFont(Obsidian::MonoFontFamily(), 10), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Ellipsis);
-            Renderer::DrawString(FrameText(rowBl), {cardR.Left + 8, cardR.Top + 74, cardR.Right - 6, cardR.Top + 88}, WellCyanText(f.Dark),
+            Renderer::DrawString(FrameText(rowBl), {cardR.Left + 8, cardR.Top + 74, cardR.Right - 6, cardR.Top + 88}, WellCyanText(),
                                  TabularFont(hudFont, hcSz), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
         }
     }
@@ -245,8 +245,8 @@ namespace Trade::Charts::Internal
         }
 
         const Renderer::FontSpec lblFont = TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold);
-        const Color inkCol = f.Dark ? Obsidian::Tokens::DarkTitle : Obsidian::Tokens::LightTitle;
-        const Color leaderCol = f.Dark ? Color(240, 242, 240, 175) : Color(18, 20, 18, 175);
+        const Color inkCol = Obsidian::Tokens::DarkTitle;
+        const Color leaderCol = Color(240, 242, 240, 175);
         const Color pillBg = f.BgCol.WithOpacity(0.88f);
 
         auto drawCallout = [&](u32 barIdx, f64 priceVal, bool isHigh)
@@ -520,8 +520,8 @@ namespace Trade::Charts::Internal
         AppendMonotoneCubicForward(pbMid, dxs, byMid, tMid, dCount, true);
         AppendMonotoneCubicForward(pbLo, dxs, byLo, tLo, dCount, true);
 
-        const Color bollEdge = WellCyanText(f.Dark);
-        const Color bollMid = WellWarningText(f.Dark);
+        const Color bollEdge = WellCyanText();
+        const Color bollMid = WellWarningText();
         Renderer::DrawPath(pbBand.View(), Renderer::PathStyle{}.Fill(bollEdge.WithOpacity(0.07f)));
         Renderer::DrawPath(pbUp.View(),
                            Renderer::PathStyle{}.Stroke(bollEdge.WithOpacity(0.66f), 1.15f).Join(Renderer::PathStrokeJoin::Round));
@@ -545,9 +545,9 @@ namespace Trade::Charts::Internal
                 ey21[k] = PriceToY(f, f.Ind->Ema21[idx]);
                 ey55[k] = PriceToY(f, f.Ind->Ema55[idx]);
             }
-            DrawSmoothSeriesLine(f.Scratch, dxs, ey55, dCount, WellWarningText(f.Dark).WithOpacity(0.84f), 1.20f);
-            DrawSmoothSeriesLine(f.Scratch, dxs, ey21, dCount, WellCyanText(f.Dark), 1.30f);
-            DrawSmoothSeriesLine(f.Scratch, dxs, ey9, dCount, WellAccentText(f.Dark), 1.45f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, ey55, dCount, WellWarningText().WithOpacity(0.84f), 1.20f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, ey21, dCount, WellCyanText(), 1.30f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, ey9, dCount, WellAccentText(), 1.45f);
         }
 
         if (f.Vs->ShowMa && dCount >= 2)
@@ -562,9 +562,9 @@ namespace Trade::Charts::Internal
                 my60[k] = PriceToY(f, f.Ind->Ma60[idx]);
                 my120[k] = PriceToY(f, f.Ind->Ma120[idx]);
             }
-            DrawSmoothSeriesLine(f.Scratch, dxs, my120, dCount, f.Dark ? Color(0xC57BFF) : Color(0x7B35B8), 1.25f);
-            DrawSmoothSeriesLine(f.Scratch, dxs, my60, dCount, WellMintText(f.Dark), 1.25f);
-            DrawSmoothSeriesLine(f.Scratch, dxs, my20, dCount, f.Dark ? Color(0xF6C844) : Color(0x886A00), 1.25f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, my120, dCount, Color(0xC57BFF), 1.25f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, my60, dCount, WellMintText(), 1.25f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, my20, dCount, Color(0xF6C844), 1.25f);
         }
 
         if (f.Vs->ShowVwap && dCount >= 2)
@@ -572,7 +572,7 @@ namespace Trade::Charts::Internal
             f32* vy = SArena_PushArray<f32>(f.Scratch, dCount);
             for (u32 k = 0; k < dCount; k++)
                 vy[k] = PriceToY(f, f.Ind->Vwap[f.DrawStart + k]);
-            DrawSmoothSeriesLine(f.Scratch, dxs, vy, dCount, WellMintText(f.Dark).WithOpacity(0.92f), 1.35f);
+            DrawSmoothSeriesLine(f.Scratch, dxs, vy, dCount, WellMintText().WithOpacity(0.92f), 1.35f);
         }
 
         if (f.Vs->ShowSar && dCount >= 1)
@@ -595,7 +595,6 @@ namespace Trade::Charts::Internal
         *outBuf = {};
         if (!f.HasOverlayStrip) return;
 
-        constexpr bool kDarkBar = true;
         auto beginGroup = [&]()
         {
             if (outBuf->Len > 0) outBuf->Append(S("  │  "), Color(0x4E5652));
@@ -611,11 +610,11 @@ namespace Trade::Charts::Internal
             SStr_Format(s9, S("EMA9 %s"), a);
             SStr_Format(s21, S("21 %s"), b);
             SStr_Format(s55, S("55 %s"), c);
-            outBuf->Append(s9, WellAccentText(kDarkBar), true);
+            outBuf->Append(s9, WellAccentText(), true);
             outBuf->Append(S("/"));
-            outBuf->Append(s21, WellCyanText(kDarkBar), true);
+            outBuf->Append(s21, WellCyanText(), true);
             outBuf->Append(S("/"));
-            outBuf->Append(s55, WellWarningText(kDarkBar));
+            outBuf->Append(s55, WellWarningText());
         }
         if (f.Vs->ShowMa)
         {
@@ -629,7 +628,7 @@ namespace Trade::Charts::Internal
             SStr_Format(s120, S("120 %s"), c);
             outBuf->Append(s20, Color(0xF6C844));
             outBuf->Append(S("/"));
-            outBuf->Append(s60, WellMintText(kDarkBar));
+            outBuf->Append(s60, WellMintText());
             outBuf->Append(S("/"));
             outBuf->Append(s120, Color(0xC57BFF));
         }
@@ -642,9 +641,9 @@ namespace Trade::Charts::Internal
             FormatPrice(l, 20, f.Ind->BollLower[f.InspectIdx], f.Spec->TickSize);
             SStr_Format(sMid, S("BOLL %s"), m);
             SStr_Format(sBand, S("[%s..%s]"), l, u);
-            outBuf->Append(sMid, WellWarningText(kDarkBar));
+            outBuf->Append(sMid, WellWarningText());
             outBuf->Append(S(" "));
-            outBuf->Append(sBand, WellCyanText(kDarkBar));
+            outBuf->Append(sBand, WellCyanText());
         }
         if (f.Vs->ShowVwap)
         {
@@ -652,7 +651,7 @@ namespace Trade::Charts::Internal
             SChar v[20], seg[36];
             FormatPrice(v, 20, f.Ind->Vwap[f.InspectIdx], f.Spec->TickSize);
             SStr_Format(seg, S("VWAP %s"), v);
-            outBuf->Append(seg, WellMintText(kDarkBar), true);
+            outBuf->Append(seg, WellMintText(), true);
         }
         if (f.Vs->ShowSar)
         {
@@ -660,7 +659,7 @@ namespace Trade::Charts::Internal
             SChar s[20], seg[36];
             FormatPrice(s, 20, f.Ind->SarVal[f.InspectIdx], f.Spec->TickSize);
             SStr_Format(seg, S("SAR %s"), s);
-            outBuf->Append(seg, f.Ind->SarBull[f.InspectIdx] != 0 ? WellPositiveText(kDarkBar) : WellNegativeText(kDarkBar));
+            outBuf->Append(seg, f.Ind->SarBull[f.InspectIdx] != 0 ? WellPositiveText() : WellNegativeText());
         }
     }
 

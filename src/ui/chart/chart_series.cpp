@@ -210,11 +210,11 @@ namespace Trade::Charts::Internal
         }
     }
 
-    void DrawOpticalAxisRulers(Rect32 plotRect, Rect32 timeGutter, bool darkWell)
+    void DrawOpticalAxisRulers(Rect32 plotRect, Rect32 timeGutter)
     {
-        const Color sepCol = darkWell ? Color(0x262B29) : Color(0xAEB4B2);
-        const Color tickMinor = darkWell ? Color(154, 164, 158, 86) : Color(70, 76, 74, 108);
-        const Color tickMajor = darkWell ? Color(0x9AA49E) : Color(0x323634);
+        const Color sepCol = Color(0x262B29);
+        const Color tickMinor = Color(154, 164, 158, 86);
+        const Color tickMajor = Color(0x9AA49E);
 
         Renderer::FillRect({plotRect.Right, plotRect.Top, plotRect.Right + 1, plotRect.Bottom}, sepCol);
         Renderer::FillRect({timeGutter.Left, timeGutter.Top, timeGutter.Right, timeGutter.Top + 1}, sepCol);
@@ -339,7 +339,7 @@ namespace Trade::Charts::Internal
                                  Renderer::TextOverflow::Hidden);
         }
 
-        DrawOpticalAxisRulers(f.FullPlot, f.TimeGutter, f.Dark);
+        DrawOpticalAxisRulers(f.FullPlot, f.TimeGutter);
     }
 
     namespace
@@ -370,7 +370,6 @@ namespace Trade::Charts::Internal
             Color BullCol;
             Color BearCol;
             Color BgCol;
-            bool Dark;
             bool SubpixelGlide;
             bool UseChinese;
             f64 TickSize;
@@ -595,10 +594,9 @@ namespace Trade::Charts::Internal
             {
                 const Renderer::PathView areaPoly = BuildFlattenedMonotoneAreaPoly(UI::GetArena(), xs, ys, tangents, count, priceFloorY);
 
-                const Color traceCol = ctx.Dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::LightPlateInk;
-                const Color fillCol = ctx.Dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::YellowLow;
-                DrawLayeredAreaFill(areaPoly, {ctx.Plot.Left, ctx.Plot.Top, ctx.Plot.Right, ctx.Plot.Top + ctx.PriceH}, fillCol,
-                                    ctx.Dark ? 0.28f : 0.30f, 0.015f, true, 20);
+                const Color traceCol = Obsidian::Tokens::Yellow;
+                DrawLayeredAreaFill(areaPoly, {ctx.Plot.Left, ctx.Plot.Top, ctx.Plot.Right, ctx.Plot.Top + ctx.PriceH},
+                                    Obsidian::Tokens::Yellow, 0.28f, 0.015f, true, 20);
 
                 Renderer::DrawPath(pbCurve.View(), Renderer::PathStyle{}
                                                        .Stroke(traceCol.WithOpacity(0.16f), 4.0f)
@@ -618,8 +616,7 @@ namespace Trade::Charts::Internal
 
                 const Renderer::PathView polyView = BuildFlattenedMonotoneAreaPoly(UI::GetArena(), xs, ys, tangents, count, baseY);
 
-                const Color baseLineCol = ctx.Dark ? Color(255, 255, 255, 92) : Color(20, 20, 20, 92);
-                DrawDashedHorizRule(ctx.Plot.Left, ctx.Plot.Right, iBaseY, baseLineCol, 3, 2);
+                DrawDashedHorizRule(ctx.Plot.Left, ctx.Plot.Right, iBaseY, Color(255, 255, 255, 92), 3, 2);
 
                 if (iBaseY > ctx.Plot.Top)
                 {
@@ -687,7 +684,6 @@ namespace Trade::Charts::Internal
             .BullCol = f.BullCol,
             .BearCol = f.BearCol,
             .BgCol = f.BgCol,
-            .Dark = f.Dark,
             .SubpixelGlide = f.SubpixelHoriz,
             .UseChinese = f.Vs->UseChinese,
             .TickSize = f.Spec->TickSize,

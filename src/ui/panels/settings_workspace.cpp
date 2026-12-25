@@ -12,7 +12,7 @@ namespace Trade::Panels::SettingsDetail
 
         Color ToggleActiveColor()
         {
-            return Obsidian::IsDark() ? Obsidian::Tokens::Yellow : Obsidian::Tokens::NearBlack;
+            return Obsidian::Tokens::Yellow;
         }
     } // namespace
 
@@ -217,20 +217,6 @@ namespace Trade::Panels::SettingsDetail
             {
                 state->ChartView.ShowFillMarkers = !state->ChartView.ShowFillMarkers;
                 state->Engine.Prefs.ShowFillMarkers = state->ChartView.ShowFillMarkers;
-                Trade::SaveEngineState(&state->Engine);
-            }
-        }
-        EndSettingRowCard();
-
-        BeginSettingRowCard(S("card_light_paper_well"), Icons::Id::Brightness, I18n::SettingsLightPaperWellChk(lang),
-                            I18n::SettingsLightPaperWellDesc(lang));
-        {
-            if (UI::Toggle::Build(S("chk_chart_light_paper_well"), state->Engine.Prefs.LightChartPaperWell,
-                                  UI::Toggle::Options{}.OnColor(ToggleActiveColor()).KeyboardFocusable(false))
-                    .Toggled)
-            {
-                state->Engine.Prefs.LightChartPaperWell = !state->Engine.Prefs.LightChartPaperWell;
-                Obsidian::SetLightChartPaperWell(state->Engine.Prefs.LightChartPaperWell);
                 Trade::SaveEngineState(&state->Engine);
             }
         }

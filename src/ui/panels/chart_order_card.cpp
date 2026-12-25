@@ -21,14 +21,11 @@ namespace Trade::Panels
         void RenderFloatingOrderCardBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const bool dark = Obsidian::IsDark();
-            const Color fill = dark ? Color(23, 25, 24, 250) : Color(239, 240, 240, 252);
-            const Color innerRing = dark ? Obsidian::Tokens::DarkRingFld : Obsidian::Tokens::LightRingFld;
-            Renderer::FillRect(r, fill);
+            Renderer::FillRect(r, Color(23, 25, 24, 250));
             Renderer::DrawRect(r, Obsidian::Tokens::NearBlack, 1);
             if (r.Right - r.Left > 4 && r.Bottom - r.Top > 4)
             {
-                Renderer::DrawRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Bottom - 1}, innerRing, 1);
+                Renderer::DrawRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Bottom - 1}, Obsidian::Tokens::DarkRingFld, 1);
                 Renderer::FillRect({r.Left + 1, r.Top + 1, r.Right - 1, r.Top + 3}, Obsidian::Tokens::Yellow);
             }
         }

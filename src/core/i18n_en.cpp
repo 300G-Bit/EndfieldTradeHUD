@@ -147,10 +147,6 @@ namespace Trade::I18nDetail
         .SettingsTabSim = S("Simulation"),
         .SettingsTabLive = S("OKX Account"),
         .SettingsTabChart = S("Chart & Trade"),
-        .SettingsThemeLabel = S("Interface Theme"),
-        .SettingsThemeDesc = S("Switch between industrial Ink dark mode and high-contrast Paper light mode"),
-        .SettingsThemeDark = S("Ink (Dark)"),
-        .SettingsThemeLight = S("Paper (Light)"),
         .SettingsLangLabel = S("Interface Language"),
         .SettingsLangDesc = S("Change display language for terminal chrome, settings, and chart labels"),
         .SettingsLangZh = S("简体中文"),
@@ -177,9 +173,6 @@ namespace Trade::I18nDetail
         .SettingsChartPosLinesDesc = S("Draw active entry lines, resting limit orders, and draggable TP/SL handles on chart"),
         .SettingsChartCrosshairChk = S("Crosshair & Hover OHLC Card"),
         .SettingsChartCrosshairDesc = S("Show synchronized cursor crosshair and bar OHLC inspection card on hover"),
-        .SettingsLightPaperWellChk = S("Mineral Drafting-Paper Chart Well in Light Mode (#E2E1E2)"),
-        .SettingsLightPaperWellDesc =
-            S("Off by default to keep the high-contrast #0B0D0C recessed oscilloscope well; enable for #E2E1E2 mineral drafting paper"),
         .SettingsMagneticSnapChk = S("Magnetic Edge Snapping for Detached Windows"),
         .SettingsMagneticSnapDesc = S("Snap detached indicator windows flush to master and peer window edges while dragging/resizing "
                                       "(hold Alt to bypass) and follow master window moves"),

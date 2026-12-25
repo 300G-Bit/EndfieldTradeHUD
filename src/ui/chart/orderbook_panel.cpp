@@ -80,8 +80,7 @@ namespace Trade::Charts
             const f32 hotT = Obsidian::Motion::SampleHover(el);
             if (hotT > 0.005f)
             {
-                const Color hoverBg = Obsidian::IsDark() ? Color(255, 255, 255, (u8)(18.0f * hotT)) : Color(16, 18, 16, (u8)(14.0f * hotT));
-                Renderer::FillRect(box, hoverBg);
+                Renderer::FillRect(box, Color(255, 255, 255, (u8)(18.0f * hotT)));
             }
 
             const f32 maxBarW = Internal::MaxF32(12.0f, (f32)w * 0.58f);

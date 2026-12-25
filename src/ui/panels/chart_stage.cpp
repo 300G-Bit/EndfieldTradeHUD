@@ -91,10 +91,6 @@ namespace Trade::Panels
             {
                 const i32 midX = (r.Left + r.Right) / 2;
                 Renderer::FillRect({midX - 18, midY - 1, midX + 18, midY + 2}, Obsidian::Tokens::Yellow);
-                if (!Obsidian::IsDark())
-                {
-                    Renderer::DrawRect({midX - 19, midY - 2, midX + 19, midY + 3}, Obsidian::Tokens::NearBlack, 1);
-                }
             }
         }
 

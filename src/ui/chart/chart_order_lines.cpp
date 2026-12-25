@@ -263,9 +263,9 @@ namespace Trade::Charts::Internal
             tracker.Reserve(f.HoverCardRect);
         }
 
-        const Color yellowLine = f.Dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::AmberBorderLight;
-        const Color greenLine = f.Dark ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight;
-        const Color redLine = f.Dark ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight;
+        const Color yellowLine = Obsidian::Tokens::Yellow;
+        const Color greenLine = Obsidian::Tokens::Green;
+        const Color redLine = Obsidian::Tokens::Red;
 
         // Active Simulated Positions (Entry + -45deg LIQ_ZONE Hatch + Draggable TP / SL) & Resting Open Limit Orders
         if (vs->ShowPositionLines && f.Eng->Mode == TradingMode::Sim)
@@ -307,7 +307,7 @@ namespace Trade::Charts::Internal
                 if (p.AvgEntry >= f.MinPx && p.AvgEntry <= f.MaxPx)
                 {
                     const i32 ly = (i32)roundf(PriceToY(f, p.AvgEntry));
-                    DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, yellowLine.WithOpacity(f.Dark ? 0.86f : 0.94f), 3, 2);
+                    DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, yellowLine.WithOpacity(0.86f), 3, 2);
                     SChar pStr[24], qStr[24], badge[72];
                     FormatPrice(pStr, 24, p.AvgEntry, spec.TickSize);
                     FormatQty(qStr, 24, p.Quantity);
@@ -330,7 +330,7 @@ namespace Trade::Charts::Internal
                     if (effTp >= f.MinPx && effTp <= f.MaxPx)
                     {
                         const i32 ly = (i32)roundf(PriceToY(f, effTp));
-                        DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, greenLine.WithOpacity(f.Dark ? 0.88f : 0.95f), 3, 2);
+                        DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, greenLine.WithOpacity(0.88f), 3, 2);
                         const bool isLong = (p.Type == InstType::Spot || p.Side == PosSide::Long);
                         const f64 estPnl = (isLong ? (effTp - p.AvgEntry) : (p.AvgEntry - effTp)) * p.Quantity;
                         SChar pStr[24], pnlStr[24], badge[84];
@@ -354,7 +354,7 @@ namespace Trade::Charts::Internal
                     if (effSl >= f.MinPx && effSl <= f.MaxPx)
                     {
                         const i32 ly = (i32)roundf(PriceToY(f, effSl));
-                        DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, redLine.WithOpacity(f.Dark ? 0.88f : 0.95f), 3, 2);
+                        DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, redLine.WithOpacity(0.88f), 3, 2);
                         const bool isLong = (p.Type == InstType::Spot || p.Side == PosSide::Long);
                         const f64 estPnl = (isLong ? (effSl - p.AvgEntry) : (p.AvgEntry - effSl)) * p.Quantity;
                         SChar pStr[24], pnlStr[24], badge[84];
@@ -389,8 +389,8 @@ namespace Trade::Charts::Internal
                 const Color ordTagCol =
                     o.IsTriggerOrder ? Obsidian::Tokens::Cyan : (isBuyOrd ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark);
                 const Color ordLineCol = o.IsTriggerOrder ? Obsidian::Tokens::Cyan : (isBuyOrd ? greenLine : redLine);
-                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, ordLineCol.WithOpacity(f.Dark ? 0.90f : 0.95f),
-                                    o.IsTriggerOrder ? 5 : 3, o.IsTriggerOrder ? 3 : 2);
+                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, ordLineCol.WithOpacity(0.90f), o.IsTriggerOrder ? 5 : 3,
+                                    o.IsTriggerOrder ? 3 : 2);
 
                 SChar qStr[24], pStr[24], badge[112];
                 FormatQty(qStr, 24, o.Quantity);
@@ -544,7 +544,7 @@ namespace Trade::Charts::Internal
             const f32 liveY = PriceToY(f, f.LivePxForAxis);
             const bool upDir = (vs->LastTickDir >= 0);
             const Color dirCol = upDir ? f.BullCol : f.BearCol;
-            const Color lineCol = dirCol.WithOpacity(f.Dark ? 0.78f : 0.88f);
+            const Color lineCol = dirCol.WithOpacity(0.78f);
             Renderer::PathBuilder pbLive(UI::GetArena(), ((u32)MaxI32(1, f.PlotW) / 4u + 4u) * 2u);
             for (f32 x = (f32)f.PricePlot.Left; x < (f32)f.PricePlot.Right; x += 4.0f)
             {

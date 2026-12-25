@@ -229,11 +229,9 @@ namespace Trade::Satellite
         return outCount;
     }
 
-    bool ReadDeckClientEngine(EngineState* ioClientEng, bool* outDarkTheme, bool* outLightPaperWell, bool* outMagneticSnap,
-                              bool* outOkxSyncInFlight, WindowPlacementState* ioLivePlacement)
+    bool ReadDeckClientEngine(EngineState* ioClientEng, bool* outMagneticSnap, bool* outOkxSyncInFlight,
+                              WindowPlacementState* ioLivePlacement)
     {
-        if (outDarkTheme) *outDarkTheme = true;
-        if (outLightPaperWell) *outLightPaperWell = false;
         if (outMagneticSnap) *outMagneticSnap = true;
         if (outOkxSyncInFlight) *outOkxSyncInFlight = false;
         void* rawHwnd = nullptr;
@@ -328,8 +326,6 @@ namespace Trade::Satellite
 
         ioClientEng->Language = st->CachedSnap.Language;
         ioClientEng->Prefs.MagneticWindowSnap = st->CachedSnap.MagneticSnap;
-        if (outDarkTheme) *outDarkTheme = st->CachedSnap.DarkTheme;
-        if (outLightPaperWell) *outLightPaperWell = st->CachedSnap.LightPaperWell;
         if (outMagneticSnap) *outMagneticSnap = st->CachedSnap.MagneticSnap;
         if (outOkxSyncInFlight) *outOkxSyncInFlight = st->CachedOkxSyncInFlight;
 

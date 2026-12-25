@@ -224,8 +224,6 @@ namespace Trade::Satellite
         {
             SatelliteSharedBlock* shm = g_client->Shm;
             g_client->CachedSnap.Ready = (shm->Ui.Ready != 0u);
-            g_client->CachedSnap.DarkTheme = (shm->Ui.DarkTheme != 0u);
-            g_client->CachedSnap.LightPaperWell = (shm->Ui.LightPaperWell != 0u);
             g_client->CachedSnap.MagneticSnap = (shm->Ui.MagneticSnap != 0u);
             g_client->CachedSnap.UseBundledFonts = (shm->Ui.UseBundledFonts != 0u);
             SAtomicStore(&g_client->MagneticSnapAtomic, g_client->CachedSnap.MagneticSnap ? 1u : 0u);

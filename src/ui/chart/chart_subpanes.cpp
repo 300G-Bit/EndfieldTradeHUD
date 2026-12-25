@@ -150,10 +150,9 @@ namespace Trade::Charts::Internal
     }
 
     void RenderBaseSubIndicatorBody(SArena* scratch, SubPaneKind kind, Rect32 bodyRect, Rect32 hdrRect, const f32* xs, u32 drawStart,
-                                    u32 drawEnd, u32 sStart, u32 sEnd, u32 inspectIdx, f32 stepX, bool subpixelHoriz, bool darkWell,
-                                    bool useChinese, const InstrumentSpec& spec, const CandleBar* bars, const IndicatorBank& ind,
-                                    Color bullCol, Color bearCol, Color gridCol, SubPaneScaleLatch* scaleLatch, f64* outPaneMin,
-                                    f64* outPaneMax)
+                                    u32 drawEnd, u32 sStart, u32 sEnd, u32 inspectIdx, f32 stepX, bool subpixelHoriz, bool useChinese,
+                                    const InstrumentSpec& spec, const CandleBar* bars, const IndicatorBank& ind, Color bullCol,
+                                    Color bearCol, Color gridCol, SubPaneScaleLatch* scaleLatch, f64* outPaneMin, f64* outPaneMax)
     {
         const i32 bodyTop = bodyRect.Top;
         const i32 bodyBot = bodyRect.Bottom;
@@ -162,9 +161,9 @@ namespace Trade::Charts::Internal
         if (dCount == 0) return;
 
         const Font::Family hdrFont = useChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
-        const Color ghostCol = Obsidian::GhostTrackColor(darkWell);
-        const Color capBull = darkWell ? Obsidian::Tokens::PeakBullDark : Obsidian::Tokens::PeakBullLight;
-        const Color capBear = darkWell ? Obsidian::Tokens::PeakBearDark : Obsidian::Tokens::PeakBearLight;
+        const Color ghostCol = Obsidian::GhostTrackColor();
+        const Color capBull = Obsidian::Tokens::PeakBullDark;
+        const Color capBear = Obsidian::Tokens::PeakBearDark;
 
         f64 paneMin = 0.0;
         f64 paneMax = 1.0;
@@ -201,8 +200,8 @@ namespace Trade::Charts::Internal
                 yMa20[k] = (f32)bodyBot - (f32)((ind.VolMa20[idx] / paneMax) * (f64)bodyH);
             }
 
-            DrawSmoothSeriesLine(scratch, xs, yMa20, dCount, WellCyanText(darkWell).WithOpacity(0.88f), 1.1f);
-            DrawSmoothSeriesLine(scratch, xs, yMa5, dCount, WellAccentText(darkWell).WithOpacity(0.92f), 1.15f);
+            DrawSmoothSeriesLine(scratch, xs, yMa20, dCount, WellCyanText().WithOpacity(0.88f), 1.1f);
+            DrawSmoothSeriesLine(scratch, xs, yMa5, dCount, WellAccentText().WithOpacity(0.92f), 1.15f);
 
             SChar v0[24], v5[24], v20[24], s5[32], s20[32];
             FormatCompactVolume(v0, 24, bars[inspectIdx].Volume);
@@ -213,12 +212,11 @@ namespace Trade::Charts::Internal
 
             ColoredTextBuf hBuf = {};
             hBuf.Append(useChinese ? S("⠿ 成交量 VOL ") : S("⠿ VOL "));
-            hBuf.Append(v0, bars[inspectIdx].Close >= bars[inspectIdx].Open ? WellPositiveText(darkWell) : WellNegativeText(darkWell),
-                        true);
+            hBuf.Append(v0, bars[inspectIdx].Close >= bars[inspectIdx].Open ? WellPositiveText() : WellNegativeText(), true);
             hBuf.Append(S("   "));
-            hBuf.Append(s5, WellAccentText(darkWell));
+            hBuf.Append(s5, WellAccentText());
             hBuf.Append(S("   "));
-            hBuf.Append(s20, WellCyanText(darkWell));
+            hBuf.Append(s20, WellCyanText());
             DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 10));
         }
         else if (kind == SubPaneKind::Macd)
@@ -267,8 +265,8 @@ namespace Trade::Charts::Internal
             }
 
             Renderer::FillRect({bodyRect.Left, zeroY, bodyRect.Right, zeroY + 1}, gridCol);
-            DrawSmoothSeriesLine(scratch, xs, yDea, dCount, WellCyanText(darkWell), 1.15f);
-            DrawSmoothSeriesLine(scratch, xs, yDif, dCount, WellAccentText(darkWell), 1.25f);
+            DrawSmoothSeriesLine(scratch, xs, yDea, dCount, WellCyanText(), 1.15f);
+            DrawSmoothSeriesLine(scratch, xs, yDif, dCount, WellAccentText(), 1.25f);
 
             SChar dS[24], eS[24], mS[24], sDif[32], sDea[32], sHist[32];
             FormatPrice(dS, 24, ind.MacdDif[inspectIdx], spec.TickSize);
@@ -280,11 +278,11 @@ namespace Trade::Charts::Internal
 
             ColoredTextBuf hBuf = {};
             hBuf.Append(S("⠿ MACD(12,26,9)   "));
-            hBuf.Append(sDif, WellAccentText(darkWell));
+            hBuf.Append(sDif, WellAccentText());
             hBuf.Append(S("   "));
-            hBuf.Append(sDea, WellCyanText(darkWell));
+            hBuf.Append(sDea, WellCyanText());
             hBuf.Append(S("   "));
-            hBuf.Append(sHist, ind.MacdHist[inspectIdx] >= 0.0 ? WellPositiveText(darkWell) : WellNegativeText(darkWell));
+            hBuf.Append(sHist, ind.MacdHist[inspectIdx] >= 0.0 ? WellPositiveText() : WellNegativeText());
             DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(Obsidian::MonoFontFamily(), 10));
         }
         else if (kind == SubPaneKind::Rsi)
@@ -295,7 +293,7 @@ namespace Trade::Charts::Internal
             const i32 y70 = (i32)roundf(mapR(70.0));
             const i32 y50 = (i32)roundf(mapR(50.0));
             const i32 y30 = (i32)roundf(mapR(30.0));
-            Renderer::FillRect({bodyRect.Left, y70, bodyRect.Right, y30}, WellCyanText(darkWell).WithOpacity(0.05f));
+            Renderer::FillRect({bodyRect.Left, y70, bodyRect.Right, y30}, WellCyanText().WithOpacity(0.05f));
             Renderer::FillRect({bodyRect.Left, y50, bodyRect.Right, y50 + 1}, gridCol.WithOpacity(0.55f));
             DrawDashedHorizRule(bodyRect.Left, bodyRect.Right, y70, gridCol, 3, 2);
             DrawDashedHorizRule(bodyRect.Left, bodyRect.Right, y30, gridCol, 3, 2);
@@ -311,9 +309,9 @@ namespace Trade::Charts::Internal
                 y24[k] = mapR(ind.Rsi24[idx]);
             }
 
-            const Color r6Col = WellAccentText(darkWell);
-            const Color r14Col = darkWell ? Color(0xD58BFF) : Color(0x7B35B8);
-            const Color r24Col = WellCyanText(darkWell);
+            const Color r6Col = WellAccentText();
+            const Color r14Col = Color(0xD58BFF);
+            const Color r24Col = WellCyanText();
             DrawSmoothSeriesLine(scratch, xs, y24, dCount, r24Col.WithOpacity(0.85f), 1.1f);
             DrawSmoothSeriesLine(scratch, xs, y14, dCount, r14Col, 1.30f);
             DrawSmoothSeriesLine(scratch, xs, y6, dCount, r6Col.WithOpacity(0.92f), 1.15f);
@@ -361,9 +359,9 @@ namespace Trade::Charts::Internal
                 yJ[k] = mapK(ind.KdjJ[idx]);
             }
 
-            const Color kLineCol = WellAccentText(darkWell);
-            const Color dLineCol = WellCyanText(darkWell);
-            const Color jCol = darkWell ? Obsidian::Tokens::TriMagenta : Color(0xA61472);
+            const Color kLineCol = WellAccentText();
+            const Color dLineCol = WellCyanText();
+            const Color jCol = Obsidian::Tokens::TriMagenta;
             DrawSmoothSeriesLine(scratch, xs, yK, dCount, kLineCol, 1.2f);
             DrawSmoothSeriesLine(scratch, xs, yD, dCount, dLineCol, 1.2f);
             DrawSmoothSeriesLine(scratch, xs, yJ, dCount, jCol, 1.15f);
@@ -404,7 +402,7 @@ namespace Trade::Charts::Internal
             }
             ComputeMonotoneTangents(scratch, xs, yAtr, dCount, tangents);
 
-            const Color atrCol = WellWarningText(darkWell);
+            const Color atrCol = WellWarningText();
             if (dCount >= 2)
             {
                 const Renderer::PathView atrPoly = BuildFlattenedMonotoneAreaPoly(UI::GetArena(), xs, yAtr, tangents, dCount, (f32)bodyBot);
@@ -495,14 +493,14 @@ namespace Trade::Charts::Internal
         if ((u8)pane.Kind <= (u8)SubPaneKind::Atr)
         {
             RenderBaseSubIndicatorBody(f.Scratch, pane.Kind, bodyRect, hdrRect, xs, f.DrawStart, f.DrawEnd, sStart, sEnd, f.InspectIdx,
-                                       f.StepX, f.SubpixelHoriz, f.Dark, f.Vs->UseChinese, *f.Spec, f.Bars, *f.Ind, f.BullCol, f.BearCol,
-                                       f.GridCol, paneLatch, &paneMin, &paneMax);
+                                       f.StepX, f.SubpixelHoriz, f.Vs->UseChinese, *f.Spec, f.Bars, *f.Ind, f.BullCol, f.BearCol, f.GridCol,
+                                       paneLatch, &paneMin, &paneMax);
         }
         else
         {
             RenderExtSubIndicatorBody(f.Scratch, pane.Kind, bodyRect, hdrRect, xs, f.DrawStart, f.DrawEnd, sStart, sEnd, f.InspectIdx,
-                                      f.StepX, f.SubpixelHoriz, f.Dark, f.Vs->UseChinese, *f.Spec, f.Bars, *f.Ind, f.BullCol, f.BearCol,
-                                      f.GridCol, paneLatch, &paneMin, &paneMax);
+                                      f.StepX, f.SubpixelHoriz, f.Vs->UseChinese, *f.Spec, f.Bars, *f.Ind, f.BullCol, f.BearCol, f.GridCol,
+                                      paneLatch, &paneMin, &paneMax);
         }
         Renderer::PopClipRect();
 

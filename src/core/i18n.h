@@ -196,10 +196,6 @@ namespace Trade
         const SChar* SettingsTabSim(UiLang lang) noexcept;
         const SChar* SettingsTabLive(UiLang lang) noexcept;
         const SChar* SettingsTabChart(UiLang lang) noexcept;
-        const SChar* SettingsThemeLabel(UiLang lang) noexcept;
-        const SChar* SettingsThemeDesc(UiLang lang) noexcept;
-        const SChar* SettingsThemeDark(UiLang lang) noexcept;
-        const SChar* SettingsThemeLight(UiLang lang) noexcept;
         const SChar* SettingsLangLabel(UiLang lang) noexcept;
         const SChar* SettingsLangDesc(UiLang lang) noexcept;
         const SChar* SettingsLangZh(UiLang lang) noexcept;
@@ -223,8 +219,6 @@ namespace Trade
         const SChar* SettingsChartPosLinesDesc(UiLang lang) noexcept;
         const SChar* SettingsChartCrosshairChk(UiLang lang) noexcept;
         const SChar* SettingsChartCrosshairDesc(UiLang lang) noexcept;
-        const SChar* SettingsLightPaperWellChk(UiLang lang) noexcept;
-        const SChar* SettingsLightPaperWellDesc(UiLang lang) noexcept;
         const SChar* SettingsMagneticSnapChk(UiLang lang) noexcept;
         const SChar* SettingsMagneticSnapDesc(UiLang lang) noexcept;
         const SChar* SettingsShowPopoutBtnsChk(UiLang lang) noexcept;

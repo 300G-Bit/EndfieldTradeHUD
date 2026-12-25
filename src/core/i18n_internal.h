@@ -137,10 +137,6 @@ namespace Trade::I18nDetail
         const SChar* SettingsTabSim;
         const SChar* SettingsTabLive;
         const SChar* SettingsTabChart;
-        const SChar* SettingsThemeLabel;
-        const SChar* SettingsThemeDesc;
-        const SChar* SettingsThemeDark;
-        const SChar* SettingsThemeLight;
         const SChar* SettingsLangLabel;
         const SChar* SettingsLangDesc;
         const SChar* SettingsLangZh;
@@ -165,8 +161,6 @@ namespace Trade::I18nDetail
         const SChar* SettingsChartPosLinesDesc;
         const SChar* SettingsChartCrosshairChk;
         const SChar* SettingsChartCrosshairDesc;
-        const SChar* SettingsLightPaperWellChk;
-        const SChar* SettingsLightPaperWellDesc;
         const SChar* SettingsMagneticSnapChk;
         const SChar* SettingsMagneticSnapDesc;
         const SChar* SettingsChartModeLabel;

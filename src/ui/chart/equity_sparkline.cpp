@@ -38,19 +38,15 @@ namespace Trade::Charts
 
             Internal::ScratchScope scratch(UI::GetArena());
 
-            const bool dark = Obsidian::IsDark();
-            const Color topBg = dark ? Obsidian::Tokens::DarkStatTop : Obsidian::Tokens::LightField;
-            const Color botBg = dark ? Obsidian::Tokens::DarkStatBot : Obsidian::Tokens::LightWell;
-            Obsidian::DrawChamferPlate(r, topBg, botBg, Obsidian::RingColor(), 10.0f, true);
-            Obsidian::DrawLCorner(r, dark ? Color(0x646A67) : Color(0x8E9390), 7, false);
+            Obsidian::DrawChamferPlate(r, Obsidian::Tokens::DarkStatTop, Obsidian::Tokens::DarkStatBot, Obsidian::RingColor(), 10.0f, true);
+            Obsidian::DrawLCorner(r, Color(0x646A67), 7, false);
 
-            const Color gridCol = dark ? Obsidian::Tokens::DarkGrid : Obsidian::Tokens::LightGrid;
             for (i32 i = 1; i <= 4; i++)
             {
                 const i32 gx = r.Left + (w * i) / 5;
-                Renderer::FillRect({gx, r.Top + 14, gx + 1, r.Bottom - 1}, gridCol);
+                Renderer::FillRect({gx, r.Top + 14, gx + 1, r.Bottom - 1}, Obsidian::Tokens::DarkGrid);
             }
-            Renderer::FillRect({r.Left + 1, r.Top + h / 2 + 4, r.Right - 1, r.Top + h / 2 + 5}, gridCol);
+            Renderer::FillRect({r.Left + 1, r.Top + h / 2 + 4, r.Right - 1, r.Top + h / 2 + 5}, Obsidian::Tokens::DarkGrid);
 
             // Crisp chamfered StatPlate-matched header label ("05 // 权益曲线" / "05 // EQUITY")
             const Internal::ChartRuntimeState& rt = Internal::RuntimeState();
@@ -131,9 +127,8 @@ namespace Trade::Charts
                 Internal::BuildFlattenedMonotoneAreaPoly(UI::GetArena(), xs, yEq, tEq, n, (f32)(r.Bottom - 1));
 
             const bool profitable = g_sparkSnap.TotalEquityUsdt >= g_sparkSnap.InitialEquityUsdt - 0.01;
-            const Color traceCol =
-                profitable ? (dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::LightPlateInk) : Obsidian::NegativeInk();
-            const Color fillCol = profitable ? (dark ? Obsidian::Tokens::Yellow : Obsidian::Tokens::YellowLow) : Obsidian::Tokens::Red;
+            const Color traceCol = profitable ? Obsidian::Tokens::Yellow : Obsidian::NegativeInk();
+            const Color fillCol = profitable ? Obsidian::Tokens::Yellow : Obsidian::Tokens::Red;
 
             Renderer::DrawPath(
                 baseLine.View(),
