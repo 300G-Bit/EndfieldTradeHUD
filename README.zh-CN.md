@@ -6,7 +6,7 @@
 
 ## 快速上手
 
-前往 [GitHub Releases](https://github.com/300G-Bit/ObsidianDraft/releases) 按需下载任一零配置单文件版本（Windows 10/11 `x64` + `Direct3D 11`，内置完整中英文字体，无需安装，双击即用）：
+前往 [GitHub Releases](https://github.com/1bpx/ObsidianDraft/releases) 按需下载任一零配置单文件版本（Windows 10/11 `x64` + `Direct3D 11`，内置完整中英文字体，无需安装，双击即用）：
 
 1. **`ObsidianDraft-v*-windows-x64.exe`** — 纯原生单文件版（依赖系统常见预装的 [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)；另提供附带说明文档与许可证的 `ObsidianDraft-v*-windows-x64.zip`）。
 2. **`ObsidianDraft-v*-windows-x64-standalone.exe`** — 免运行库独立单文件版（内置 MSVC `x64` 运行库并自动解包缓存至 `%LOCALAPPDATA%\ObsidianDraft\runtime\`，全新裸机 Windows 亦可直接双击运行）。
@@ -30,5 +30,5 @@ powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1  # 在 di
 
 ## 许可与免责声明
 
-- 基于 **[MIT License](./LICENSE)**（`Copyright (c) 2026 300G-Bit`）开源；可执行文件内嵌的 `HarmonyOS Sans` 与 `Noto Sans SC` 字体适用各自开放字体许可证（`assets/fonts/HarmonyOS-Sans-LICENSE.txt`、`assets/fonts/NotoSansSC-OFL.txt`）。
+- 基于 **[MIT License](./LICENSE)**（`Copyright (c) 2026 1bpx`）开源；可执行文件内嵌的 `HarmonyOS Sans` 与 `Noto Sans SC` 字体适用各自开放字体许可证（`assets/fonts/HarmonyOS-Sans-LICENSE.txt`、`assets/fonts/NotoSansSC-OFL.txt`）。
 - **免责声明**：本软件仅作本地模拟交易与只读行情展示（`SIM-ONLY`），不构成任何投资或交易建议；本项目为独立开源工程，与 OKX 无任何官方关联。

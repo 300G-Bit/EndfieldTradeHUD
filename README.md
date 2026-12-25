@@ -6,7 +6,7 @@ A native Windows C++20 (`Direct3D 11` + `DirectWrite`, built on [**LoopUI**](htt
 
 ## Quickstart
 
-Download one of the zero-config single-file Windows (`x64`, Direct3D 11) releases from [GitHub Releases](https://github.com/300G-Bit/ObsidianDraft/releases) and double-click to run (all fonts embedded, no installation required):
+Download one of the zero-config single-file Windows (`x64`, Direct3D 11) releases from [GitHub Releases](https://github.com/1bpx/ObsidianDraft/releases) and double-click to run (all fonts embedded, no installation required):
 
 1. **`ObsidianDraft-v*-windows-x64.exe`** — Pure native single-file `.exe` (requires [Microsoft Visual C++ 2015–2022 Redistributable (`x64`)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), pre-installed on most Windows 10/11 PCs; also available in `ObsidianDraft-v*-windows-x64.zip` with documentation & licenses).
 2. **`ObsidianDraft-v*-windows-x64-standalone.exe`** — Self-contained bare-Windows single-file `.exe` (bundles the MSVC `x64` CRT runtime into `%LOCALAPPDATA%\ObsidianDraft\runtime\`, zero VC++ Redistributable prerequisite).
@@ -30,5 +30,5 @@ powershell -ExecutionPolicy Bypass -File .\scripts\package_release.ps1  # Build 
 
 ## License & Disclaimer
 
-- Licensed under the **[MIT License](./LICENSE)** (`Copyright (c) 2026 300G-Bit`). Embedded release fonts (`HarmonyOS Sans`, `Noto Sans SC`) follow their respective open font licenses (`assets/fonts/HarmonyOS-Sans-LICENSE.txt`, `assets/fonts/NotoSansSC-OFL.txt`).
+- Licensed under the **[MIT License](./LICENSE)** (`Copyright (c) 2026 1bpx`). Embedded release fonts (`HarmonyOS Sans`, `Noto Sans SC`) follow their respective open font licenses (`assets/fonts/HarmonyOS-Sans-LICENSE.txt`, `assets/fonts/NotoSansSC-OFL.txt`).
 - **Disclaimer**: Local paper-trading simulator and read-only market viewer only (`SIM-ONLY`); not financial or investment advice. Independent open-source project, not affiliated with OKX.
