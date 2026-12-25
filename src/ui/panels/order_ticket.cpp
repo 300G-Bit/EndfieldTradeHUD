@@ -126,14 +126,17 @@ namespace Trade::Panels
                     }
                     UI::EndContainer();
 
-                    // MARKET / LIMIT + Post-Only (Limit) + SWAP Reduce-Only row
+                    // MARKET / LIMIT / STOP + Post-Only (Limit) + SWAP Reduce-Only row
                     UI::BeginContainer(
                         S("type_row"),
                         UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(4, 4));
                     {
-                        const bool isMkt = state->TicketType == Trade::OrderType::Market;
-                        if (BuildToolbarPill(S("btn_type_market"), I18n::TicketMarketBtn(lang), isMkt, false, 23, 8, 10))
+                        const bool isStop = state->TicketIsStopOrder;
+                        const bool isMkt = !isStop && state->TicketType == Trade::OrderType::Market;
+                        const bool isLim = !isStop && state->TicketType == Trade::OrderType::Limit;
+                        if (BuildToolbarPill(S("btn_type_market"), I18n::TicketMarketBtn(lang), isMkt, false, 23, 7, 10))
                         {
+                            state->TicketIsStopOrder = false;
                             state->TicketType = Trade::OrderType::Market;
                             if (state->TicketQtyInUsdt && spec.LastPrice > 0.0)
                             {
@@ -141,8 +144,9 @@ namespace Trade::Panels
                             }
                         }
 
-                        if (BuildToolbarPill(S("btn_type_limit"), I18n::TicketLimitBtn(lang), !isMkt, false, 23, 8, 10))
+                        if (BuildToolbarPill(S("btn_type_limit"), I18n::TicketLimitBtn(lang), isLim, false, 23, 7, 10))
                         {
+                            state->TicketIsStopOrder = false;
                             state->TicketType = Trade::OrderType::Limit;
                             if (state->TicketPrice <= 0.0) state->TicketPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
                             if (state->TicketQtyInUsdt && state->TicketPrice > 0.0)
@@ -152,16 +156,35 @@ namespace Trade::Panels
                             ResetNumberFieldState(state->PriceField);
                         }
 
+                        if (BuildToolbarPill(S("btn_type_stop"), Trade::Tr(lang, S("计划"), S("STOP")), isStop, false, 23, 7, 10))
+                        {
+                            state->TicketIsStopOrder = true;
+                            if (state->TicketTriggerPrice <= 0.0)
+                            {
+                                state->TicketTriggerPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
+                                ResetNumberFieldState(state->TicketTriggerField);
+                            }
+                            if (state->TicketType == Trade::OrderType::Limit && state->TicketPrice <= 0.0)
+                            {
+                                state->TicketPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
+                                ResetNumberFieldState(state->PriceField);
+                            }
+                        }
+
                         UI::MakeElement(S("sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(2)).Height(UI::SizePixels(1)));
 
-                        if (!isMkt)
+                        if (isLim)
                         {
                             const SChar* poLbl = Trade::Tr(lang, S("只做Maker"), S("Post-only"));
                             const UI::Checkbox::Result poRes =
                                 UI::Checkbox::Build(S("chk_post_only"), state->TicketPostOnly, FrameText(poLbl),
                                                     UI::Checkbox::Options{}.KeyboardFocusable(false));
                             if (poRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                            if (poRes.Toggled) state->TicketPostOnly = !state->TicketPostOnly;
+                            if (poRes.Toggled)
+                            {
+                                state->TicketPostOnly = !state->TicketPostOnly;
+                                if (state->TicketPostOnly) state->TicketTif = Trade::TimeInForce::GTC;
+                            }
                         }
 
                         if (spec.Type == Trade::InstType::Swap)
@@ -175,6 +198,85 @@ namespace Trade::Panels
                         }
                     }
                     UI::EndContainer();
+
+                    // Stop / Trigger config row (only shown when STOP is active)
+                    if (state->TicketIsStopOrder)
+                    {
+                        UI::BeginContainer(
+                            S("stop_cfg_row"),
+                            UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(4, 3));
+                        {
+                            if (BuildToolbarPill(S("btn_stop_exec_mkt"), Trade::Tr(lang, S("触发市价"), S("STOP MKT")),
+                                                 state->TicketType == Trade::OrderType::Market, true, 20, 6, 9))
+                            {
+                                state->TicketType = Trade::OrderType::Market;
+                            }
+                            if (BuildToolbarPill(S("btn_stop_exec_lim"), Trade::Tr(lang, S("触发限价"), S("STOP LMT")),
+                                                 state->TicketType == Trade::OrderType::Limit, true, 20, 6, 9))
+                            {
+                                state->TicketType = Trade::OrderType::Limit;
+                                if (state->TicketPrice <= 0.0)
+                                {
+                                    state->TicketPrice = Trade::SnapPriceToTick(spec.LastPrice, spec.TickSize);
+                                    ResetNumberFieldState(state->PriceField);
+                                }
+                            }
+                            if (spec.Type == Trade::InstType::Swap)
+                            {
+                                UI::MakeElement(S("sp"),
+                                                UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(2)).Height(UI::SizePixels(1)));
+                                if (BuildToolbarPill(S("btn_stop_basis_last"), Trade::Tr(lang, S("最新"), S("LAST")),
+                                                     state->TicketTriggerBasis == Trade::TriggerPriceBasis::Last, true, 20, 5, 9))
+                                    state->TicketTriggerBasis = Trade::TriggerPriceBasis::Last;
+                                if (BuildToolbarPill(S("btn_stop_basis_mark"), Trade::Tr(lang, S("标记"), S("MARK")),
+                                                     state->TicketTriggerBasis == Trade::TriggerPriceBasis::Mark, true, 20, 5, 9))
+                                    state->TicketTriggerBasis = Trade::TriggerPriceBasis::Mark;
+                            }
+                        }
+                        UI::EndContainer();
+
+                        UI::BeginContainer(S("stop_trig_row"), UI::ElementOptions{}
+                                                                   .Width(UI::SizeFill())
+                                                                   .Padding(UI::Padding(3, 4, 3, 7))
+                                                                   .Row()
+                                                                   .AlignItems(UI::AlignItems::Center)
+                                                                   .JustifyContent(UI::JustifyContent::SpaceBetween)
+                                                                   .Gap(6)
+                                                                   .RenderBackground(Obsidian::RenderHudFieldFrameBg));
+                        {
+                            const SChar* trLbl = Trade::Tr(lang, S("触发价"), S("TRIGGER PX"));
+                            UI::Text(S("lbl"), FrameText(trLbl),
+                                     UI::TextOptions{}
+                                         .FontSize(10)
+                                         .FontFamily(Obsidian::FontForText(trLbl, true))
+                                         .FontColor(Obsidian::CyanText()));
+                            const UI::NumberField::Result trf = UI::NumberField::Build(
+                                S("ticket_trigger_px"), state->TicketTriggerField, state->TicketTriggerPrice,
+                                UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDecimals).Width(UI::SizePixels(152)));
+                            if (trf.Changed) state->TicketTriggerPrice = Trade::SnapPriceToTick(trf.Value, spec.TickSize);
+                        }
+                        UI::EndContainer();
+                    }
+                    else if (state->TicketType == Trade::OrderType::Limit && !state->TicketPostOnly)
+                    {
+                        UI::BeginContainer(S("tif_row"),
+                                           UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(4));
+                        {
+                            const SChar* tifLbl = Trade::Tr(lang, S("时效"), S("TIF"));
+                            UI::Text(S("lbl"), FrameText(tifLbl),
+                                     UI::TextOptions{}
+                                         .FontSize(9)
+                                         .FontFamily(Obsidian::FontForText(tifLbl, true))
+                                         .FontColor(Obsidian::SteelText()));
+                            if (BuildToolbarPill(S("btn_tif_gtc"), S("GTC"), state->TicketTif == Trade::TimeInForce::GTC, true, 19, 6, 9))
+                                state->TicketTif = Trade::TimeInForce::GTC;
+                            if (BuildToolbarPill(S("btn_tif_ioc"), S("IOC"), state->TicketTif == Trade::TimeInForce::IOC, true, 19, 6, 9))
+                                state->TicketTif = Trade::TimeInForce::IOC;
+                            if (BuildToolbarPill(S("btn_tif_fok"), S("FOK"), state->TicketTif == Trade::TimeInForce::FOK, true, 19, 6, 9))
+                                state->TicketTif = Trade::TimeInForce::FOK;
+                        }
+                        UI::EndContainer();
+                    }
 
                     // Dedicated SWAP Leverage row (dynamic contract MaxLeverage cap)
                     if (spec.Type == Trade::InstType::Swap)
@@ -420,6 +522,19 @@ namespace Trade::Panels
                         }
                         UI::EndContainer();
 
+                        if (spec.Type == Trade::InstType::Swap && (state->TicketTp > 0.0 || state->TicketSl > 0.0))
+                        {
+                            const bool isMark = (state->TicketTpSlBasis == Trade::TriggerPriceBasis::Mark);
+                            const SChar* bLbl = isMark ? Trade::Tr(lang, S("止盈止损触发: 标记价"), S("TP/SL TRIGGER: MARK"))
+                                                       : Trade::Tr(lang, S("止盈止损触发: 最新价"), S("TP/SL TRIGGER: LAST"));
+                            if (BuildToolbarPill(S("btn_ticket_tpsl_basis"), bLbl, isMark, true, 18, 6, 9))
+                            {
+                                state->TicketTpSlBasis = isMark ? Trade::TriggerPriceBasis::Last : Trade::TriggerPriceBasis::Mark;
+                                state->Engine.Prefs.DefaultTpSlBasis = state->TicketTpSlBasis;
+                                Trade::SaveEngineState(&state->Engine);
+                            }
+                        }
+
                         if (tpInvalid || slInvalid)
                         {
                             const SChar* errMsg =
@@ -504,11 +619,27 @@ namespace Trade::Panels
                     {
                         const f64 subTp = allowTpSl ? state->TicketTp : 0.0;
                         const f64 subSl = allowTpSl ? state->TicketSl : 0.0;
-                        const bool subPostOnly = (state->TicketType == Trade::OrderType::Limit) && state->TicketPostOnly;
-                        Trade::StageOrSubmitOrder(&state->Engine, state->Engine.SelectedInstrument, state->TicketSide, state->TicketType,
-                                                  state->TicketPrice, state->TicketQty, state->TicketLeverage, subTp, subSl,
-                                                  state->TicketReduceOnly, Trade::OrderSource::Manual, state->Engine.Prefs.UseConfirmBand,
-                                                  NowSeconds(), subPostOnly);
+                        const bool isStop = state->TicketIsStopOrder;
+                        const bool subPostOnly = !isStop && (state->TicketType == Trade::OrderType::Limit) && state->TicketPostOnly;
+                        Trade::OrderSubmitParams p = {};
+                        p.InstIdx = state->Engine.SelectedInstrument;
+                        p.Side = state->TicketSide;
+                        p.OrdType = state->TicketType;
+                        p.Tif = (state->TicketType == Trade::OrderType::Limit && !subPostOnly) ? state->TicketTif : Trade::TimeInForce::GTC;
+                        p.LimitPrice = state->TicketPrice;
+                        p.Quantity = state->TicketQty;
+                        p.Leverage = state->TicketLeverage;
+                        p.TpPrice = subTp;
+                        p.SlPrice = subSl;
+                        p.TpSlBasis = state->TicketTpSlBasis;
+                        p.TriggerPrice = isStop ? state->TicketTriggerPrice : 0.0;
+                        p.TriggerBasis = state->TicketTriggerBasis;
+                        p.ReduceOnly = state->TicketReduceOnly;
+                        p.PostOnly = subPostOnly;
+                        p.Source = Trade::OrderSource::Manual;
+                        p.RequireConfirm = state->Engine.Prefs.UseConfirmBand;
+                        p.NowSec = NowSeconds();
+                        Trade::StageOrSubmitOrderEx(&state->Engine, p);
                     }
                 }
                 UI::EndContainer();

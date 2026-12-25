@@ -215,6 +215,8 @@ namespace Trade
             memset(&eng->Technicals[idx], 0, sizeof(TechnicalSnapshot));
             memset(&eng->Books[idx], 0, sizeof(OrderBookSnapshot));
             memset(&eng->RecentTrades[idx], 0, sizeof(eng->RecentTrades[idx]));
+            eng->BookDepletion[idx] = {};
+            eng->BatchEnvelope[idx] = {};
         }
 
         eng->HasLiveCandles[idx] = false;
@@ -709,6 +711,7 @@ namespace Trade
         eng->Mode = TradingMode::Sim;
 
         LoadEngineState(eng);
+        EngineDetail::ResetAllBatchEnvelopes(eng);
         EngineDetail::SyncLocalizedEngineNames(eng);
     }
 } // namespace Trade

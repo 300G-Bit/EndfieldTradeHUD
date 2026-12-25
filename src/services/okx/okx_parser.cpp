@@ -413,6 +413,10 @@ namespace Trade::Bridge::Detail
                 ev->Ticker.Low24h = ParseJsonNumberFlexible(Json::Get(item, S("low24h")), 0.0);
                 ev->Ticker.Vol24hRaw = ParseJsonNumberFlexible(Json::Get(item, S("vol24h")), 0.0);
                 ev->Ticker.VolCcy24hRaw = ParseJsonNumberFlexible(Json::Get(item, S("volCcy24h")), 0.0);
+                ev->Ticker.AskPx = ParseJsonNumberFlexible(Json::Get(item, S("askPx")), 0.0);
+                ev->Ticker.AskRawSz = ParseJsonNumberFlexible(Json::Get(item, S("askSz")), 0.0);
+                ev->Ticker.BidPx = ParseJsonNumberFlexible(Json::Get(item, S("bidPx")), 0.0);
+                ev->Ticker.BidRawSz = ParseJsonNumberFlexible(Json::Get(item, S("bidSz")), 0.0);
                 EnqueueWsEvent(ws, *ev);
             }
         }
@@ -427,9 +431,12 @@ namespace Trade::Bridge::Detail
                 const bool hasAsk = PeekFirstSideLevel(Json::Get(bObj, S("asks")), &askPx, &askSz);
                 const bool hasBid = PeekFirstSideLevel(Json::Get(bObj, S("bids")), &bidPx, &bidSz);
                 bool staged = false;
+                bool matchedPrimaryBook = false;
 
                 SLockAcquire(&ws->L2BookLock);
-                if (ApplyBboTickOverlay(&ws->L2Book, &ws->Bbo, instId, tsMs, hasAsk, askPx, askSz, hasBid, bidPx, bidSz))
+                matchedPrimaryBook = ws->L2Book.HasSnapshot && SStr_CompareIgnoreCaseAscii(ws->L2Book.InstId, instId) == 0;
+                if (matchedPrimaryBook &&
+                    ApplyBboTickOverlay(&ws->L2Book, &ws->Bbo, instId, tsMs, hasAsk, askPx, askSz, hasBid, bidPx, bidSz))
                 {
                     staged = SynthesizeMergedL2Book(ws->L2Book, ws->Bbo, &ws->StagedBook);
                 }
@@ -439,6 +446,18 @@ namespace Trade::Bridge::Detail
                 {
                     SAtomicStore(&ws->StagedBookDirty, 1u);
                     NotifyWsUiThread(ws);
+                }
+                else if (!matchedPrimaryBook && (hasAsk || hasBid))
+                {
+                    memset(ev, 0, sizeof(*ev));
+                    ev->Kind = WsEventKind::BboQuote;
+                    SStr_Copy(ev->InstId, instId);
+                    ev->TsMs = tsMs;
+                    ev->Bbo.AskPx = hasAsk ? askPx : 0.0;
+                    ev->Bbo.AskRawSz = hasAsk ? askSz : 0.0;
+                    ev->Bbo.BidPx = hasBid ? bidPx : 0.0;
+                    ev->Bbo.BidRawSz = hasBid ? bidSz : 0.0;
+                    EnqueueWsEvent(ws, *ev);
                 }
             }
         }

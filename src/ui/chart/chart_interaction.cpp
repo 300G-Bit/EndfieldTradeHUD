@@ -661,8 +661,17 @@ namespace Trade::Charts::Internal
                             const PaperOrder& o = ledger.OpenOrders[i];
                             if (o.OrderId == rt.LineDrag.TargetId && o.Status == OrderStatus::Open)
                             {
-                                if (fabs(commitPx - o.Price) > halfTick)
-                                    AmendSimOrder(eng, o.OrderId, commitPx, o.TpPrice, o.SlPrice, nowSec);
+                                const f64 oldRef = o.IsTriggerOrder ? o.TriggerPrice : o.Price;
+                                if (fabs(commitPx - oldRef) > halfTick)
+                                {
+                                    if (o.IsTriggerOrder)
+                                    {
+                                        const f64 limPx = (o.OrdType == OrderType::Limit) ? o.Price : commitPx;
+                                        AmendSimOrder(eng, o.OrderId, limPx, o.TpPrice, o.SlPrice, nowSec, commitPx);
+                                    }
+                                    else
+                                        AmendSimOrder(eng, o.OrderId, commitPx, o.TpPrice, o.SlPrice, nowSec);
+                                }
                                 break;
                             }
                         }

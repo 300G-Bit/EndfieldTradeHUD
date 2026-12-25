@@ -11,7 +11,9 @@ namespace Trade
     inline constexpr u32 MaxBookLevels = 50;
     inline constexpr u32 MaxPositions = 24;
     inline constexpr u32 MaxOrders = 128;
-    inline constexpr u32 MaxFills = 128;
+    inline constexpr u32 MaxFills = 256;
+    inline constexpr u32 MaxLedgerSymbolStats = 64;
+    inline constexpr u32 MaxDepletedLevels = 16;
     inline constexpr u32 MaxRealBalances = 32;
     inline constexpr u32 MaxRealPositions = 24;
     inline constexpr u32 MaxEquitySamples = 96;
@@ -94,6 +96,19 @@ namespace Trade
         TpSl = 1,
         Liquidation = 2,
         Funding = 3,
+    };
+
+    enum class TimeInForce : u8
+    {
+        GTC = 0,
+        IOC = 1,
+        FOK = 2,
+    };
+
+    enum class TriggerPriceBasis : u8
+    {
+        Last = 0,
+        Mark = 1,
     };
 
     enum class TradingMode : u8
@@ -330,6 +345,7 @@ namespace Trade
         f64 EstLiqPrice;
         f64 TpPrice; // 0 = none
         f64 SlPrice; // 0 = none
+        TriggerPriceBasis TpSlBasis;
         f64 UnamortizedOpenFee;
     };
 
@@ -342,8 +358,17 @@ namespace Trade
         OrderType OrdType;
         OrderStatus Status;
         OrderSource Source;
-        f64 Price;    // Limit price (or reference price for Market)
-        f64 Quantity; // Base asset quantity
+        TimeInForce Tif;
+        TriggerPriceBasis TriggerBasis; // Basis for conditional IsTriggerOrder
+        TriggerPriceBasis TpSlBasis;    // Basis propagated to PaperPosition TP/SL on fill
+        f64 Price;                      // Limit price (or reference price for Market)
+        f64 Quantity;                   // Remaining open quantity for working orders; slice qty for FillHistory
+        f64 InitialQuantity;            // Original submitted quantity (0 defaults to Quantity)
+        f64 FilledQuantity;             // Cumulative filled quantity across partial fills
+        f64 TriggerPrice;               // > 0 when IsTriggerOrder
+        f64 QueueAheadQty;              // Estimated base qty ahead of this resting limit order at Price
+        f64 LastObservedLevelQty;       // Last observed own-side L2 level size at Price
+        f64 PendingTradeFillQty;        // Intra-batch trade-through / queue-drained fill qty accumulated from live trades
         f64 FilledPrice;
         f64 FeeUsdt;
         f64 RealizedPnl;
@@ -352,9 +377,51 @@ namespace Trade
         f64 SlPrice;
         bool ReduceOnly;
         bool PostOnly;
+        bool IsTriggerOrder; // true = untriggered Stop-Market / Stop-Limit order (LockedCash == 0 until triggered)
+        bool TriggerAbove;   // true = triggers when basis >= TriggerPrice; false = basis <= TriggerPrice
         u64 CreatedSec;
         u64 FilledTsMs;
         f64 LockedCash;
+    };
+
+    struct SymbolPnlStat
+    {
+        SChar InstId[32];
+        u32 TradeCount;
+        u32 WinCount;
+        f64 RealizedPnlUsdt;
+        f64 FeesUsdt;
+    };
+
+    struct DepletedPriceLevel
+    {
+        f64 Price;
+        f64 ConsumedQty;
+        u64 ConsumedTsMs;
+    };
+
+    struct BookDepletionOverlay
+    {
+        DepletedPriceLevel Asks[MaxDepletedLevels];
+        u32 AskCount;
+        DepletedPriceLevel Bids[MaxDepletedLevels];
+        u32 BidCount;
+    };
+
+    struct IntraBatchEnvelope
+    {
+        bool HasPrice;
+        bool HasMark;
+        bool HasAsk;
+        bool HasBid;
+        f64 MinLastPx;
+        f64 MaxLastPx;
+        f64 MinMarkPx;
+        f64 MaxMarkPx;
+        f64 MinAskPx;
+        f64 MinAskAvailSz;
+        f64 MaxBidPx;
+        f64 MaxBidAvailSz;
     };
 
     struct PaperLedger
@@ -384,6 +451,9 @@ namespace Trade
         PaperOrder FillHistory[MaxFills];
         u32 FillCount;
 
+        SymbolPnlStat SymbolStats[MaxLedgerSymbolStats];
+        u32 SymbolStatCount;
+
         f64 EquityCurve[MaxEquitySamples];
         f64 BaselineCurve[MaxEquitySamples];
         u32 CurveCount;
@@ -403,25 +473,21 @@ namespace Trade
         OrderSide Side;
         OrderType OrdType;
         OrderSource Source;
+        TimeInForce Tif;
+        TriggerPriceBasis TriggerBasis;
+        TriggerPriceBasis TpSlBasis;
         f64 Price;
+        f64 TriggerPrice;
         f64 Quantity;
         f64 Leverage;
         f64 TpPrice;
         f64 SlPrice;
         bool ReduceOnly;
         bool PostOnly;
+        bool IsTriggerOrder;
         f64 EstNotional;
         f64 EstMargin;
         f64 EstFee;
-    };
-
-    struct SymbolPnlStat
-    {
-        SChar InstId[32];
-        u32 TradeCount;
-        u32 WinCount;
-        f64 RealizedPnlUsdt;
-        f64 FeesUsdt;
     };
 
     struct LedgerAnalytics
@@ -483,6 +549,7 @@ namespace Trade
         f64 SimInitialUsdt;                   // Default 100000.0; user-configurable arbitrary simulation capital
         OkxAuthMode AuthMode;                 // ApiKey (non-expiring read-only) or CliOAuth
         OkxSite Site;                         // OKX regional endpoint (global / eea / us / tr)
+        TriggerPriceBasis DefaultTpSlBasis;   // Default Last (0) or Mark (1)
         WindowPlacementState Window;
         WindowPlacementState IndicatorWindows[MaxSubIndicators];
         WindowPlacementState DeckWindows[MaxDeckModules];
@@ -584,6 +651,9 @@ namespace Trade
     static_assert(__is_trivially_destructible(PaperLedger), "PaperLedger must stay trivially destructible");
     static_assert(__is_trivially_destructible(PendingConfirmOrder), "PendingConfirmOrder must stay trivially destructible");
     static_assert(__is_trivially_destructible(SymbolPnlStat), "SymbolPnlStat must stay trivially destructible");
+    static_assert(__is_trivially_destructible(DepletedPriceLevel), "DepletedPriceLevel must stay trivially destructible");
+    static_assert(__is_trivially_destructible(BookDepletionOverlay), "BookDepletionOverlay must stay trivially destructible");
+    static_assert(__is_trivially_destructible(IntraBatchEnvelope), "IntraBatchEnvelope must stay trivially destructible");
     static_assert(__is_trivially_destructible(LedgerAnalytics), "LedgerAnalytics must stay trivially destructible");
     static_assert(__is_trivially_destructible(WindowPlacementState), "WindowPlacementState must stay trivially destructible");
     static_assert(__is_trivially_destructible(UiPreferences), "UiPreferences must stay trivially destructible");

@@ -123,7 +123,7 @@ namespace Trade
             const u32 effDetachedMask = eng->Prefs.DetachedIndicatorMask & effSubMask;
             const u32 effDeckMask = (u32)(eng->Prefs.DetachedDeckMask & AllDeckModulesMask);
 
-            Json::Value prefs = Json::MakeObject(a, 29);
+            Json::Value prefs = Json::MakeObject(a, 30);
             Json::ObjectSet(a, &prefs, S("showRightOrderRail"), Json::MakeBool(eng->Prefs.ShowRightOrderRail));
             Json::ObjectSet(a, &prefs, S("useConfirmBand"), Json::MakeBool(eng->Prefs.UseConfirmBand));
             Json::ObjectSet(a, &prefs, S("useChartOrderConfirm"), Json::MakeBool(eng->Prefs.UseChartOrderConfirm));
@@ -158,6 +158,7 @@ namespace Trade
             Json::ObjectSet(a, &prefs, S("simInitialUsdt"), Json::MakeNumber(eng->Prefs.SimInitialUsdt));
             Json::ObjectSet(a, &prefs, S("authMode"), Json::MakeNumber((f64)(u8)eng->Prefs.AuthMode));
             Json::ObjectSet(a, &prefs, S("okxSite"), Json::MakeNumber((f64)(u8)eng->Prefs.Site));
+            Json::ObjectSet(a, &prefs, S("defaultTpSlBasis"), Json::MakeNumber((f64)(u8)eng->Prefs.DefaultTpSlBasis));
             Json::ObjectSet(a, root, S("prefs"), prefs);
         }
 
@@ -214,6 +215,8 @@ namespace Trade
                 eng->Prefs.AuthMode = (authVal == 1) ? OkxAuthMode::CliOAuth : OkxAuthMode::ApiKey;
                 const u32 siteVal = Json::AsUInt(Json::Get(prefs, S("okxSite")), (u32)eng->Prefs.Site);
                 eng->Prefs.Site = siteVal <= 3 ? (OkxSite)siteVal : OkxSite::Global;
+                const u32 basisVal = Json::AsUInt(Json::Get(prefs, S("defaultTpSlBasis")), (u32)eng->Prefs.DefaultTpSlBasis);
+                eng->Prefs.DefaultTpSlBasis = basisVal == 1 ? TriggerPriceBasis::Mark : TriggerPriceBasis::Last;
             }
 
             if (!Json::IsObject(prefs) || !Json::Get(prefs, S("showPopoutButtons")))

@@ -21,13 +21,14 @@ namespace Trade::Satellite
         AddCatalogWatchlist = 4,  // U32Arg = catalogIdx
         AddSymbolWatchlist = 5,   // TextArg = symbol
         PickOrderPrice = 6,       // F64Arg1 = price
-        UpdatePositionTpSl = 7,   // U64Arg = posId, F64Arg1 = tpPrice, F64Arg2 = slPrice
+        UpdatePositionTpSl = 7,   // U64Arg = posId, U32Arg = TriggerPriceBasis, F64Arg1 = tpPrice, F64Arg2 = slPrice
         ClosePositionPartial = 8, // U64Arg = posId, F64Arg1 = fraction
         ClosePositionMarket = 9,  // U64Arg = posId
-        AmendOrder = 10,          // U64Arg = orderId, F64Arg1 = newLimitPx
+        AmendOrder = 10,          // U64Arg = orderId, F64Arg1 = newLimitPx, F64Arg2 = newTriggerPx
         CancelOrder = 11,         // U64Arg = orderId
         CancelAllOrders = 12,
-        RequestOkxLiveSync = 13
+        RequestOkxLiveSync = 13,
+        AdjustPositionMargin = 14 // U64Arg = posId, F64Arg1 = signedDeltaUsdt
     };
 
     struct SatelliteDeckCmd

@@ -95,6 +95,9 @@ namespace App
         g->SimCapitalDraft = g->Engine.Prefs.SimInitialUsdt;
         g->TicketSide = Trade::OrderSide::Buy;
         g->TicketType = Trade::OrderType::Market;
+        g->TicketTif = Trade::TimeInForce::GTC;
+        g->TicketTriggerBasis = Trade::TriggerPriceBasis::Last;
+        g->TicketTpSlBasis = g->Engine.Prefs.DefaultTpSlBasis;
         g->TicketLeverage = 3.0;
         g->TicketUsdtDraft = 1000.0;
         g->TicketBoundInst = UINT32_MAX;

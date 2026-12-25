@@ -141,9 +141,26 @@ namespace Trade::Panels
                         Trade::FormatQty(qStr, 24, c.Quantity);
                         Trade::FormatPrice(pStr, 28, c.Price, cTick);
                         I18n::FormatConfirmDesc(desc, 288, lang, c.Side, c.OrdType, qStr, pStr, c.Leverage, c.EstMargin, c.EstFee);
-                        if (c.OrdType == Trade::OrderType::Limit && c.PostOnly)
+                        if (c.IsTriggerOrder)
+                        {
+                            SChar tStr[28], tTag[64];
+                            Trade::FormatPrice(tStr, 28, c.TriggerPrice, cTick);
+                            SStr_Format(tTag, Trade::IsZh(lang) ? S("  [计划触发 @ %s %s]") : S("  [STOP @ %s %s]"), tStr,
+                                        c.TriggerBasis == Trade::TriggerPriceBasis::Mark ? Trade::Tr(lang, S("标记"), S("MARK"))
+                                                                                         : Trade::Tr(lang, S("最新"), S("LAST")));
+                            SStr_Append(desc, 288, tTag);
+                        }
+                        else if (c.OrdType == Trade::OrderType::Limit && c.PostOnly)
                         {
                             SStr_Append(desc, 288, Trade::Tr(lang, S("  [只做Maker]"), S("  [POST-ONLY]")));
+                        }
+                        else if (c.OrdType == Trade::OrderType::Limit && c.Tif == Trade::TimeInForce::IOC)
+                        {
+                            SStr_Append(desc, 288, S("  [IOC]"));
+                        }
+                        else if (c.OrdType == Trade::OrderType::Limit && c.Tif == Trade::TimeInForce::FOK)
+                        {
+                            SStr_Append(desc, 288, S("  [FOK]"));
                         }
                         UI::Text(S("d"), FrameText(desc),
                                  UI::TextOptions{}
@@ -227,8 +244,24 @@ namespace Trade::Panels
             const i32 idx = Trade::FindInstrumentIndex(&state->Engine, c.InstId);
             if (idx >= 0)
             {
-                Trade::ExecuteOrderNow(&state->Engine, (u32)idx, c.Side, c.OrdType, c.Price, c.Quantity, c.Leverage, c.TpPrice, c.SlPrice,
-                                       c.ReduceOnly, c.Source, NowSeconds(), c.PostOnly);
+                Trade::OrderSubmitParams p = {};
+                p.InstIdx = (u32)idx;
+                p.Side = c.Side;
+                p.OrdType = c.OrdType;
+                p.Tif = c.Tif;
+                p.LimitPrice = c.Price;
+                p.Quantity = c.Quantity;
+                p.Leverage = c.Leverage;
+                p.TpPrice = c.TpPrice;
+                p.SlPrice = c.SlPrice;
+                p.TpSlBasis = c.TpSlBasis;
+                p.TriggerPrice = c.IsTriggerOrder ? c.TriggerPrice : 0.0;
+                p.TriggerBasis = c.TriggerBasis;
+                p.ReduceOnly = c.ReduceOnly;
+                p.PostOnly = c.PostOnly;
+                p.Source = c.Source;
+                p.NowSec = NowSeconds();
+                Trade::ExecuteOrderNowEx(&state->Engine, p);
             }
         }
     }

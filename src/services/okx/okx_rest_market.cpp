@@ -87,10 +87,15 @@ namespace Trade::Bridge::Detail
                 const f64 low24 = ParseJsonNumberFlexible(Json::Get(item, S("low24h")), 0.0);
                 const f64 vol24 = ParseJsonNumberFlexible(Json::Get(item, S("vol24h")), 0.0);
                 const f64 volCcy24 = ParseJsonNumberFlexible(Json::Get(item, S("volCcy24h")), 0.0);
+                const f64 askPx = ParseJsonNumberFlexible(Json::Get(item, S("askPx")), 0.0);
+                const f64 askSz = ParseJsonNumberFlexible(Json::Get(item, S("askSz")), 0.0);
+                const f64 bidPx = ParseJsonNumberFlexible(Json::Get(item, S("bidPx")), 0.0);
+                const f64 bidSz = ParseJsonNumberFlexible(Json::Get(item, S("bidSz")), 0.0);
                 const u64 ts = ParseJsonU64Flexible(Json::Get(item, S("ts")), 0);
                 if (ts >= MinValidEpochMs && ts > latestTs) latestTs = ts;
 
-                ApplyTickerToEngine(eng, instId, isSwap, last, open24, high24, low24, vol24, volCcy24, ts, false, &touchedSelCandles);
+                ApplyTickerToEngine(eng, instId, isSwap, last, open24, high24, low24, vol24, volCcy24, ts, false, &touchedSelCandles, askPx,
+                                    askSz, bidPx, bidSz);
             }
 
             NoteLiveMarketTimestampMs(eng, latestTs);

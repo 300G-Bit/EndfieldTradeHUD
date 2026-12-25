@@ -76,6 +76,7 @@ namespace Trade::Panels
     {
         if (!state) return;
         state->PriceField = UI::NumberField::MakeState();
+        state->TicketTriggerField = UI::NumberField::MakeState();
         state->QtyField = UI::NumberField::MakeState();
         state->TpField = UI::NumberField::MakeState();
         state->SlField = UI::NumberField::MakeState();
@@ -85,7 +86,9 @@ namespace Trade::Panels
         state->ChartSlField = UI::NumberField::MakeState();
         state->BlotterTpField = UI::NumberField::MakeState();
         state->BlotterSlField = UI::NumberField::MakeState();
+        state->BlotterMarginField = UI::NumberField::MakeState();
         state->BlotterAmendPxField = UI::NumberField::MakeState();
+        state->BlotterAmendTrigField = UI::NumberField::MakeState();
         state->SimCapitalField = UI::NumberField::MakeState();
 
         state->WatchSearchInput = UI::TextInput::MakeState(128);
@@ -102,6 +105,7 @@ namespace Trade::Panels
     {
         if (!state) return;
         UI::NumberField::ReleaseState(state->PriceField);
+        UI::NumberField::ReleaseState(state->TicketTriggerField);
         UI::NumberField::ReleaseState(state->QtyField);
         UI::NumberField::ReleaseState(state->TpField);
         UI::NumberField::ReleaseState(state->SlField);
@@ -111,7 +115,9 @@ namespace Trade::Panels
         UI::NumberField::ReleaseState(state->ChartSlField);
         UI::NumberField::ReleaseState(state->BlotterTpField);
         UI::NumberField::ReleaseState(state->BlotterSlField);
+        UI::NumberField::ReleaseState(state->BlotterMarginField);
         UI::NumberField::ReleaseState(state->BlotterAmendPxField);
+        UI::NumberField::ReleaseState(state->BlotterAmendTrigField);
         UI::NumberField::ReleaseState(state->SimCapitalField);
         UI::TextInput::ReleaseState(state->WatchSearchInput);
         UI::TextInput::ReleaseState(state->ApiKeyInput);
@@ -427,7 +433,13 @@ namespace Trade::Panels
                 ApplyPickedOrderBookPrice(state, c.F64Arg1);
                 break;
             case Trade::Satellite::SatelliteCmdKind::UpdatePositionTpSl:
-                if (Trade::UpdatePositionTpSl(&state->Engine, c.U64Arg, c.F64Arg1, c.F64Arg2)) needSave = true;
+            {
+                const Trade::TriggerPriceBasis basis = (c.U32Arg == 1u) ? Trade::TriggerPriceBasis::Mark : Trade::TriggerPriceBasis::Last;
+                if (Trade::UpdatePositionTpSl(&state->Engine, c.U64Arg, c.F64Arg1, c.F64Arg2, basis)) needSave = true;
+                break;
+            }
+            case Trade::Satellite::SatelliteCmdKind::AdjustPositionMargin:
+                if (Trade::AdjustIsolatedPositionMargin(&state->Engine, c.U64Arg, c.F64Arg1)) needSave = true;
                 break;
             case Trade::Satellite::SatelliteCmdKind::ClosePositionPartial:
                 if (Trade::CloseSimPositionPartial(&state->Engine, c.U64Arg, c.F64Arg1 > 0.0 ? c.F64Arg1 : 0.5, nowSec)) needSave = true;
@@ -443,7 +455,8 @@ namespace Trade::Panels
                     const Trade::PaperOrder& ao = ledger.OpenOrders[oi];
                     if (ao.OrderId == c.U64Arg)
                     {
-                        if (Trade::AmendSimOrder(&state->Engine, ao.OrderId, c.F64Arg1, ao.TpPrice, ao.SlPrice, nowSec)) needSave = true;
+                        if (Trade::AmendSimOrder(&state->Engine, ao.OrderId, c.F64Arg1, ao.TpPrice, ao.SlPrice, nowSec, c.F64Arg2))
+                            needSave = true;
                         break;
                     }
                 }

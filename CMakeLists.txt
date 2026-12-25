@@ -53,8 +53,10 @@ set(OBSIDIAN_APP_SOURCES
 
     # Engine layer
     src/engine/candle_vault.cpp
+    src/engine/paper_book_exec.cpp
     src/engine/paper_engine.cpp
     src/engine/paper_ledger.cpp
+    src/engine/paper_match_loop.cpp
     src/engine/paper_matching.cpp
     src/engine/paper_risk.cpp
     src/engine/paper_storage.cpp
@@ -103,6 +105,7 @@ set(OBSIDIAN_APP_SOURCES
     # UI layer — Panels
     src/ui/panels/app_bar.cpp
     src/ui/panels/blotter_analytics.cpp
+    src/ui/panels/blotter_orders.cpp
     src/ui/panels/blotter_panel.cpp
     src/ui/panels/chart_order_card.cpp
     src/ui/panels/chart_stage.cpp
@@ -141,14 +144,17 @@ endif()
 loopui_add_test(ObsidianEngineTests
     SOURCES
         tests/engine_tests.cpp
+        tests/matching_microstructure_tests.cpp
         tests/stream_vault_tests.cpp
         src/core/i18n.cpp
         src/core/i18n_en.cpp
         src/core/i18n_format.cpp
         src/core/i18n_zh.cpp
         src/engine/candle_vault.cpp
+        src/engine/paper_book_exec.cpp
         src/engine/paper_engine.cpp
         src/engine/paper_ledger.cpp
+        src/engine/paper_match_loop.cpp
         src/engine/paper_matching.cpp
         src/engine/paper_risk.cpp
         src/engine/paper_storage.cpp

@@ -71,6 +71,7 @@ namespace Trade::Bridge::Detail
         OpenInterest = 4,
         Candle = 5,
         Trade = 6,
+        BboQuote = 7,
     };
 
     struct WsEvent
@@ -92,7 +93,19 @@ namespace Trade::Bridge::Detail
                 f64 Low24h;
                 f64 Vol24hRaw;
                 f64 VolCcy24hRaw;
+                f64 AskPx;
+                f64 AskRawSz;
+                f64 BidPx;
+                f64 BidRawSz;
             } Ticker;
+
+            struct
+            {
+                f64 AskPx;
+                f64 AskRawSz;
+                f64 BidPx;
+                f64 BidRawSz;
+            } Bbo;
 
             struct
             {
@@ -324,7 +337,9 @@ namespace Trade::Bridge::Detail
     // okx_engine_apply.cpp — shared ticker/book/trade/BBO-crossing engine mutators (zero OS headers)
     void SyncMarketPollSlot(MarketPollContext* ctx, EngineState* eng, u32 instIdx);
     void ApplyTickerToEngine(EngineState* eng, const SChar* instId, bool isSwapHint, f64 last, f64 open24, f64 high24, f64 low24,
-                             f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles);
+                             f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles, f64 askPx = 0.0,
+                             f64 askRawSz = 0.0, f64 bidPx = 0.0, f64 bidRawSz = 0.0);
+    void ApplyTopOfBookQuoteToEngine(EngineState* eng, u32 instIdx, f64 askPx, f64 askRawSz, f64 bidPx, f64 bidRawSz, u64 updatedMs);
     void ApplyRawBookToEngine(EngineState* eng, u32 instIdx, const f64* askPx, const f64* askRawSz, u32 askCount, const f64* bidPx,
                               const f64* bidRawSz, u32 bidCount, u64 updatedMs, bool updateLastFromMid);
     void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid);

@@ -215,6 +215,13 @@ namespace Trade::Panels
                             if (ledger.Positions[i].Id == state->EditingTpSlPosId) editingPosFound = true;
                         }
                         if (!editingPosFound) state->EditingTpSlPosId = 0;
+                        bool editingMarginFound = false;
+                        for (u32 i = 0; i < ledger.PositionCount; i++)
+                        {
+                            if (ledger.Positions[i].Id == state->EditingMarginPosId && ledger.Positions[i].Type == Trade::InstType::Swap)
+                                editingMarginFound = true;
+                        }
+                        if (!editingMarginFound) state->EditingMarginPosId = 0;
 
                         if (ledger.PositionCount == 0)
                         {
@@ -224,6 +231,8 @@ namespace Trade::Panels
                         u64 pendingHalfClosePosId = 0;
                         u64 pendingSaveTpSlPosId = 0;
                         u64 pendingClearTpSlPosId = 0;
+                        u64 pendingSaveMarginPosId = 0;
+                        f64 pendingSaveMarginDelta = 0.0;
                         bool pendingSaveInvalid = false;
                         bool pendingSaveLong = true;
                         i32 pendingFocusPosInst = -1;
@@ -232,9 +241,11 @@ namespace Trade::Panels
                         {
                             const Trade::PaperPosition p = ledger.Positions[i];
                             const bool isLong = (p.Type == Trade::InstType::Spot || p.Side == Trade::PosSide::Long);
-                            SChar rowId[32], focusId[32], tpslBtnId[32], halfId[32], closeId[32], infoLine[220], pnlLine[80];
+                            SChar rowId[32], focusId[32], marginBtnId[32], tpslBtnId[32], halfId[32], closeId[32], infoLine[220],
+                                pnlLine[80];
                             SStr_Format(rowId, S("pos_row_%u"), i);
                             SStr_Format(focusId, S("focus_pos_%u"), i);
+                            SStr_Format(marginBtnId, S("pos_margin_%u"), i);
                             SStr_Format(tpslBtnId, S("pos_tpsl_%u"), i);
                             SStr_Format(halfId, S("close_half_%u"), i);
                             SStr_Format(closeId, S("close_pos_%u"), i);
@@ -260,6 +271,8 @@ namespace Trade::Panels
                                 else
                                     SStr_Copy(slBuf, S("--"));
                                 SStr_Format(tpslTag, S("   TP %s / SL %s"), tpBuf, slBuf);
+                                if (p.Type == Trade::InstType::Swap && p.TpSlBasis == Trade::TriggerPriceBasis::Mark)
+                                    SStr_Append(tpslTag, 72, Trade::Tr(lang, S("(标记)"), S("(MARK)")));
                                 SStr_Append(infoLine, 220, tpslTag);
                             }
 
@@ -314,6 +327,25 @@ namespace Trade::Panels
                                         }
                                     }
 
+                                    if (p.Type == Trade::InstType::Swap)
+                                    {
+                                        const bool editingMargin = (state->EditingMarginPosId == p.Id);
+                                        if (BuildToolbarPill(UI::CopyFrameText(marginBtnId), Trade::Tr(lang, S("保证金"), S("MARGIN")),
+                                                             editingMargin, true, 22, 6, 10))
+                                        {
+                                            if (editingMargin)
+                                                state->EditingMarginPosId = 0;
+                                            else
+                                            {
+                                                state->EditingMarginPosId = p.Id;
+                                                state->EditingTpSlPosId = 0;
+                                                state->BlotterMarginIsReduce = false;
+                                                state->BlotterMarginDeltaDraft = floor(p.MarginUsed * 0.10 * 100.0 + 0.5) / 100.0;
+                                                ResetNumberFieldState(state->BlotterMarginField);
+                                            }
+                                        }
+                                    }
+
                                     const bool editingThis = (state->EditingTpSlPosId == p.Id);
                                     if (BuildToolbarPill(UI::CopyFrameText(tpslBtnId),
                                                          I18n::OrderSourceLabel(lang, Trade::OrderSource::TpSl), editingThis, true, 22, 6,
@@ -326,8 +358,10 @@ namespace Trade::Panels
                                         else
                                         {
                                             state->EditingTpSlPosId = p.Id;
+                                            state->EditingMarginPosId = 0;
                                             state->BlotterTpDraft = p.TpPrice;
                                             state->BlotterSlDraft = p.SlPrice;
+                                            state->BlotterTpSlBasisDraft = p.TpSlBasis;
                                             ResetNumberFieldState(state->BlotterTpField);
                                             ResetNumberFieldState(state->BlotterSlField);
                                         }
@@ -423,6 +457,19 @@ namespace Trade::Panels
                                         ResetNumberFieldState(state->BlotterSlField);
                                     }
 
+                                    if (p.Type == Trade::InstType::Swap)
+                                    {
+                                        const bool isMark = (state->BlotterTpSlBasisDraft == Trade::TriggerPriceBasis::Mark);
+                                        if (BuildToolbarPill(S("btn_blotter_tpsl_basis"),
+                                                             isMark ? Trade::Tr(lang, S("触发:标记"), S("TRIG:MARK"))
+                                                                    : Trade::Tr(lang, S("触发:最新"), S("TRIG:LAST")),
+                                                             isMark, true, 20, 6, 9))
+                                        {
+                                            state->BlotterTpSlBasisDraft =
+                                                isMark ? Trade::TriggerPriceBasis::Last : Trade::TriggerPriceBasis::Mark;
+                                        }
+                                    }
+
                                     const UI::Button::Result saveRes =
                                         UI::Button::Build(S("btn_blotter_tpsl_save"), FrameText(Trade::Tr(lang, S("保存"), S("SAVE"))),
                                                           UI::Button::Options{}.Small().Primary().KeyboardFocusable(false));
@@ -450,6 +497,91 @@ namespace Trade::Panels
                                 }
                                 UI::EndContainer();
                             }
+
+                            if (state->EditingMarginPosId == p.Id && p.Type == Trade::InstType::Swap)
+                            {
+                                const f64 maxAdd = ledger.CashUsdt > 0.0 ? ledger.CashUsdt : 0.0;
+                                const f64 maxSub = Trade::ComputeMaxRemovablePositionMargin(&state->Engine, p.Id);
+                                const f64 capAmt = state->BlotterMarginIsReduce ? maxSub : maxAdd;
+                                UI::BeginContainer(S("pos_margin_editor"), UI::ElementOptions{}
+                                                                               .Width(UI::SizeFill())
+                                                                               .Padding(UI::Padding(5, 10))
+                                                                               .Row()
+                                                                               .FlexWrap(true)
+                                                                               .AlignItems(UI::AlignItems::Center)
+                                                                               .Gap(6, 4)
+                                                                               .BackgroundColor(Obsidian::PanelBg())
+                                                                               .Border(UI::Border(1, 1, 1, 2))
+                                                                               .BorderColor(Obsidian::AccentBorder()));
+                                {
+                                    if (BuildToolbarPill(S("btn_margin_mode_add"), Trade::Tr(lang, S("+追加"), S("+ADD")),
+                                                         !state->BlotterMarginIsReduce, true, 20, 6, 9))
+                                        state->BlotterMarginIsReduce = false;
+                                    if (BuildToolbarPill(S("btn_margin_mode_sub"), Trade::Tr(lang, S("-提取"), S("-SUB")),
+                                                         state->BlotterMarginIsReduce, true, 20, 6, 9))
+                                        state->BlotterMarginIsReduce = true;
+                                    const UI::NumberField::Result mr = UI::NumberField::Build(
+                                        S("blotter_margin_field"), state->BlotterMarginField, state->BlotterMarginDeltaDraft,
+                                        UI::NumberField::Options{}.Small().Min(0.0).Step(50.0).Decimals(2).Width(UI::SizePixels(110)));
+                                    if (mr.Changed) state->BlotterMarginDeltaDraft = mr.Value >= 0.0 ? mr.Value : 0.0;
+                                    if (BuildToolbarPill(S("btn_margin_pct_10"), S("10%"), false, true, 20, 5, 9))
+                                    {
+                                        state->BlotterMarginDeltaDraft = floor(capAmt * 0.10 * 100.0) / 100.0;
+                                        ResetNumberFieldState(state->BlotterMarginField);
+                                    }
+                                    if (BuildToolbarPill(S("btn_margin_pct_25"), S("25%"), false, true, 20, 5, 9))
+                                    {
+                                        state->BlotterMarginDeltaDraft = floor(capAmt * 0.25 * 100.0) / 100.0;
+                                        ResetNumberFieldState(state->BlotterMarginField);
+                                    }
+                                    if (BuildToolbarPill(S("btn_margin_pct_max"), S("MAX"), false, true, 20, 5, 9))
+                                    {
+                                        state->BlotterMarginDeltaDraft = floor(capAmt * 100.0) / 100.0;
+                                        ResetNumberFieldState(state->BlotterMarginField);
+                                    }
+                                    SChar capLbl[48];
+                                    SStr_Format(capLbl, Trade::IsZh(lang) ? S("上限 %.2fU") : S("MAX %.2fU"), capAmt);
+                                    UI::Text(S("cap"), FrameText(capLbl),
+                                             UI::TextOptions{}
+                                                 .FontSize(9)
+                                                 .TabularNums(true)
+                                                 .FontFamily(Obsidian::FontForText(capLbl, true))
+                                                 .FontColor(Obsidian::SteelText()));
+                                    if (UI::Button::Build(S("btn_blotter_margin_save"), FrameText(Trade::Tr(lang, S("应用"), S("APPLY"))),
+                                                          UI::Button::Options{}.Small().Primary().KeyboardFocusable(false))
+                                            .Activated())
+                                    {
+                                        pendingSaveMarginPosId = p.Id;
+                                        pendingSaveMarginDelta =
+                                            state->BlotterMarginIsReduce ? -state->BlotterMarginDeltaDraft : state->BlotterMarginDeltaDraft;
+                                    }
+                                    if (UI::Button::Build(S("btn_blotter_margin_cancel"),
+                                                          FrameText(Trade::Tr(lang, S("取消"), S("CANCEL"))),
+                                                          UI::Button::Options{}.Small().Ghost().KeyboardFocusable(false))
+                                            .Activated())
+                                    {
+                                        state->EditingMarginPosId = 0;
+                                    }
+                                }
+                                UI::EndContainer();
+                            }
+                        }
+
+                        if (pendingSaveMarginPosId != 0)
+                        {
+                            if (isDeckSat)
+                            {
+                                Trade::Satellite::SatelliteDeckCmd cmd = {};
+                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::AdjustPositionMargin;
+                                cmd.U64Arg = pendingSaveMarginPosId;
+                                cmd.F64Arg1 = pendingSaveMarginDelta;
+                                Trade::Satellite::PushClientDeckCommand(cmd);
+                                state->EditingMarginPosId = 0;
+                            }
+                            else if (Trade::AdjustIsolatedPositionMargin(&state->Engine, pendingSaveMarginPosId, pendingSaveMarginDelta))
+                            {
+                                state->EditingMarginPosId = 0;
+                            }
                         }
 
                         if (pendingSaveTpSlPosId != 0)
@@ -471,13 +603,14 @@ namespace Trade::Panels
                                 Trade::Satellite::SatelliteDeckCmd cmd = {};
                                 cmd.Kind = Trade::Satellite::SatelliteCmdKind::UpdatePositionTpSl;
                                 cmd.U64Arg = pendingSaveTpSlPosId;
+                                cmd.U32Arg = (u32)state->BlotterTpSlBasisDraft;
                                 cmd.F64Arg1 = state->BlotterTpDraft;
                                 cmd.F64Arg2 = state->BlotterSlDraft;
                                 Trade::Satellite::PushClientDeckCommand(cmd);
                                 state->EditingTpSlPosId = 0;
                             }
                             else if (Trade::UpdatePositionTpSl(&state->Engine, pendingSaveTpSlPosId, state->BlotterTpDraft,
-                                                               state->BlotterSlDraft))
+                                                               state->BlotterSlDraft, state->BlotterTpSlBasisDraft))
                             {
                                 state->EditingTpSlPosId = 0;
                             }
@@ -537,184 +670,7 @@ namespace Trade::Panels
                     }
                     else if (state->BlotterTab == 1)
                     {
-                        bool editingOrdFound = false;
-                        for (u32 i = 0; i < ledger.OpenOrderCount; i++)
-                        {
-                            if (ledger.OpenOrders[i].OrderId == state->EditingAmendOrderId) editingOrdFound = true;
-                        }
-                        if (!editingOrdFound) state->EditingAmendOrderId = 0;
-
-                        if (ledger.OpenOrderCount == 0)
-                        {
-                            Obsidian::BuildHatchedWireframeEmpty(S("empty_ord"), I18n::EmptyOrders(lang), 72);
-                        }
-                        u64 pendingCancelOrdId = 0;
-                        i32 pendingAmendOrdIdx = -1;
-                        i32 pendingFocusOrdInst = -1;
-
-                        for (u32 i = 0; i < ledger.OpenOrderCount; i++)
-                        {
-                            const Trade::PaperOrder o = ledger.OpenOrders[i];
-                            const f64 oTick = LookupTickForSymbol(state->Engine, o.InstId);
-                            SChar rowId[32], focusId[32], amendId[32], canId[32], line[224], qStr[24], pStr[28];
-                            SStr_Format(rowId, S("ord_row_%u"), i);
-                            SStr_Format(focusId, S("focus_ord_%u"), i);
-                            SStr_Format(amendId, S("amend_ord_%u"), i);
-                            SStr_Format(canId, S("cancel_ord_%u"), i);
-                            Trade::FormatQty(qStr, 24, o.Quantity);
-                            Trade::FormatPrice(pStr, 28, o.Price, oTick);
-                            I18n::FormatOpenOrderRow(line, 224, lang, o.OrderId, o.InstId, o.Side, qStr, pStr, o.Leverage);
-                            if (o.PostOnly) SStr_Append(line, 224, Trade::Tr(lang, S("  [只做Maker]"), S("  [POST-ONLY]")));
-
-                            UI::BeginContainer(UI::CopyFrameText(rowId), UI::ElementOptions{}
-                                                                             .Width(UI::SizeFill())
-                                                                             .Padding(UI::Padding(5, 10))
-                                                                             .Row()
-                                                                             .AlignItems(UI::AlignItems::Center)
-                                                                             .JustifyContent(UI::JustifyContent::SpaceBetween)
-                                                                             .Gap(8)
-                                                                             .BackgroundColor(Obsidian::PanelBg())
-                                                                             .Border(UI::Border(1, 1, 1, 3))
-                                                                             .BorderColor(Obsidian::AccentBorder()));
-                            {
-                                UI::Text(S("txt"), FrameText(line),
-                                         UI::TextOptions{}
-                                             .FlexShrink(1)
-                                             .MinWidth(UI::SizePixels(0))
-                                             .FontSize(11)
-                                             .TabularNums(true)
-                                             .FontFamily(Obsidian::FontForText(line, true))
-                                             .FontColor(Obsidian::BodyText())
-                                             .TextWrap(UI::TextWrap::Wrap));
-
-                                UI::BeginContainer(S("rhs"),
-                                                   UI::ElementOptions{}.FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).Gap(5));
-                                {
-                                    const i32 oInstIdx = Trade::FindInstrumentIndex(&state->Engine, o.InstId);
-                                    if (oInstIdx >= 0 && SStr_Compare(o.InstId, activeInst.InstId) != 0)
-                                    {
-                                        if (BuildToolbarPill(UI::CopyFrameText(focusId), Trade::Tr(lang, S("定位"), S("FOCUS")), false,
-                                                             true, 22, 6, 10))
-                                        {
-                                            pendingFocusOrdInst = oInstIdx;
-                                        }
-                                    }
-
-                                    const bool amendingThis = (state->EditingAmendOrderId == o.OrderId);
-                                    if (BuildToolbarPill(UI::CopyFrameText(amendId), Trade::Tr(lang, S("改价"), S("AMEND")), amendingThis,
-                                                         true, 22, 7, 10))
-                                    {
-                                        if (amendingThis)
-                                        {
-                                            state->EditingAmendOrderId = 0;
-                                        }
-                                        else
-                                        {
-                                            state->EditingAmendOrderId = o.OrderId;
-                                            state->BlotterAmendPxDraft = o.Price;
-                                            ResetNumberFieldState(state->BlotterAmendPxField);
-                                        }
-                                    }
-
-                                    if (UI::Button::Build(UI::CopyFrameText(canId), FrameText(I18n::CancelOrderBtn(lang)),
-                                                          UI::Button::Options{}.FlexShrink(0).Small().Secondary().KeyboardFocusable(false))
-                                            .Activated())
-                                    {
-                                        pendingCancelOrdId = o.OrderId;
-                                    }
-                                }
-                                UI::EndContainer();
-                            }
-                            UI::EndContainer();
-
-                            if (state->EditingAmendOrderId == o.OrderId)
-                            {
-                                const u8 pxDec = PriceDecimalsForTick(oTick);
-                                const f64 pxStep = EffectiveNumberFieldStep(oTick, pxDec);
-
-                                UI::BeginContainer(S("ord_amend_editor"), UI::ElementOptions{}
-                                                                              .Width(UI::SizeFill())
-                                                                              .Padding(UI::Padding(5, 10))
-                                                                              .Row()
-                                                                              .FlexWrap(true)
-                                                                              .AlignItems(UI::AlignItems::Center)
-                                                                              .Gap(6, 4)
-                                                                              .BackgroundColor(Obsidian::PanelBg())
-                                                                              .Border(UI::Border(1, 1, 1, 2))
-                                                                              .BorderColor(Obsidian::CyanBorder()));
-                                {
-                                    const SChar* lbl = Trade::Tr(lang, S("新限价"), S("NEW LIMIT PX"));
-                                    UI::Text(S("l"), FrameText(lbl),
-                                             UI::TextOptions{}
-                                                 .FontSize(10)
-                                                 .FontFamily(Obsidian::FontForText(lbl, true))
-                                                 .FontColor(Obsidian::CyanText()));
-
-                                    const UI::NumberField::Result pr = UI::NumberField::Build(
-                                        S("blotter_amend_px_field"), state->BlotterAmendPxField, state->BlotterAmendPxDraft,
-                                        UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDec).Width(
-                                            UI::SizePixels(126)));
-                                    if (pr.Changed) state->BlotterAmendPxDraft = Trade::SnapPriceToTick(pr.Value, oTick);
-
-                                    const UI::Button::Result saveRes =
-                                        UI::Button::Build(S("btn_blotter_amend_save"), FrameText(Trade::Tr(lang, S("确认改价"), S("SAVE"))),
-                                                          UI::Button::Options{}.Small().Primary().KeyboardFocusable(false));
-                                    if (saveRes.MousePressed(::Input::PointerButton::Left)) UI::ClearKeyboardFocus();
-                                    if (saveRes.Activated()) pendingAmendOrdIdx = (i32)i;
-
-                                    if (UI::Button::Build(S("btn_blotter_amend_cancel"), FrameText(Trade::Tr(lang, S("取消"), S("CANCEL"))),
-                                                          UI::Button::Options{}.Small().Ghost().KeyboardFocusable(false))
-                                            .Activated())
-                                    {
-                                        state->EditingAmendOrderId = 0;
-                                    }
-                                }
-                                UI::EndContainer();
-                            }
-                        }
-
-                        if (pendingAmendOrdIdx >= 0 && (u32)pendingAmendOrdIdx < ledger.OpenOrderCount)
-                        {
-                            const Trade::PaperOrder ao = ledger.OpenOrders[(u32)pendingAmendOrdIdx];
-                            if (isDeckSat)
-                            {
-                                Trade::Satellite::SatelliteDeckCmd cmd = {};
-                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::AmendOrder;
-                                cmd.U64Arg = ao.OrderId;
-                                cmd.F64Arg1 = state->BlotterAmendPxDraft;
-                                Trade::Satellite::PushClientDeckCommand(cmd);
-                                state->EditingAmendOrderId = 0;
-                            }
-                            else if (Trade::AmendSimOrder(&state->Engine, ao.OrderId, state->BlotterAmendPxDraft, ao.TpPrice, ao.SlPrice,
-                                                          nowSec))
-                            {
-                                state->EditingAmendOrderId = 0;
-                            }
-                        }
-                        if (pendingCancelOrdId != 0)
-                        {
-                            if (isDeckSat)
-                            {
-                                Trade::Satellite::SatelliteDeckCmd cmd = {};
-                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::CancelOrder;
-                                cmd.U64Arg = pendingCancelOrdId;
-                                Trade::Satellite::PushClientDeckCommand(cmd);
-                            }
-                            else
-                                Trade::CancelSimOrder(&state->Engine, pendingCancelOrdId);
-                        }
-                        if (pendingFocusOrdInst >= 0)
-                        {
-                            if (isDeckSat)
-                            {
-                                Trade::Satellite::SatelliteDeckCmd cmd = {};
-                                cmd.Kind = Trade::Satellite::SatelliteCmdKind::SelectInstrument;
-                                cmd.U32Arg = (u32)pendingFocusOrdInst;
-                                Trade::Satellite::PushClientDeckCommand(cmd);
-                            }
-                            else
-                                SelectInstrumentByIndex(state, (u32)pendingFocusOrdInst);
-                        }
+                        BuildBlotterOrdersTab(state);
                     }
                     else if (state->BlotterTab == 2)
                     {

@@ -187,29 +187,39 @@ namespace Trade
                 if (instIdx < 0) continue;
 
                 const InstrumentSpec& spec = eng->Instruments[instIdx];
+                const IntraBatchEnvelope& env = eng->BatchEnvelope[instIdx];
                 const f64 lastPx = spec.LastPrice;
                 const f64 markPx = spec.MarkPrice > 0.0 ? spec.MarkPrice : lastPx;
+                const f64 markLo = env.HasMark ? (markPx > 0.0 ? Min64(markPx, env.MinMarkPx) : env.MinMarkPx) : markPx;
+                const f64 markHi = env.HasMark ? Max64(markPx, env.MaxMarkPx) : markPx;
+                const f64 lastLo = env.HasPrice ? (lastPx > 0.0 ? Min64(lastPx, env.MinLastPx) : env.MinLastPx) : lastPx;
+                const f64 lastHi = env.HasPrice ? Max64(lastPx, env.MaxLastPx) : lastPx;
 
+                const f64 liqCheckPx = (p.Side == PosSide::Long) ? markLo : markHi;
                 bool liqHit = false;
-                if (p.Type == InstType::Swap && p.EstLiqPrice > 0.0 && markPx > 0.0)
+                if (p.Type == InstType::Swap && p.EstLiqPrice > 0.0 && liqCheckPx > 0.0)
                 {
-                    if (p.Side == PosSide::Long && markPx <= p.EstLiqPrice) liqHit = true;
-                    if (p.Side == PosSide::Short && markPx >= p.EstLiqPrice) liqHit = true;
+                    if (p.Side == PosSide::Long && liqCheckPx <= p.EstLiqPrice) liqHit = true;
+                    if (p.Side == PosSide::Short && liqCheckPx >= p.EstLiqPrice) liqHit = true;
                 }
+
+                const bool useMarkForTpSl = (p.Type == InstType::Swap && p.TpSlBasis == TriggerPriceBasis::Mark);
+                const f64 tpSlLo = useMarkForTpSl ? markLo : lastLo;
+                const f64 tpSlHi = useMarkForTpSl ? markHi : lastHi;
 
                 bool tpHit = false;
                 bool slHit = false;
-                if (lastPx > 0.0)
+                if (tpSlLo > 0.0 || tpSlHi > 0.0)
                 {
                     if (p.Type == InstType::Spot || p.Side == PosSide::Long)
                     {
-                        if (p.TpPrice > 0.0 && lastPx >= p.TpPrice) tpHit = true;
-                        if (p.SlPrice > 0.0 && lastPx <= p.SlPrice) slHit = true;
+                        if (p.TpPrice > 0.0 && tpSlHi >= p.TpPrice) tpHit = true;
+                        if (p.SlPrice > 0.0 && tpSlLo > 0.0 && tpSlLo <= p.SlPrice) slHit = true;
                     }
                     else
                     {
-                        if (p.TpPrice > 0.0 && lastPx <= p.TpPrice) tpHit = true;
-                        if (p.SlPrice > 0.0 && lastPx >= p.SlPrice) slHit = true;
+                        if (p.TpPrice > 0.0 && tpSlLo > 0.0 && tpSlLo <= p.TpPrice) tpHit = true;
+                        if (p.SlPrice > 0.0 && tpSlHi >= p.SlPrice) slHit = true;
                     }
                 }
 
@@ -228,8 +238,11 @@ namespace Trade
                 if (tpHit || slHit)
                 {
                     const OrderSide closeSide = (p.Type == InstType::Spot || p.Side == PosSide::Long) ? OrderSide::Sell : OrderSide::Buy;
-                    f64 execPx = ComputeBookWalkFillPrice(eng, (u32)instIdx, closeSide, p.Quantity, 0.0);
-                    if (!std::isfinite(execPx) || execPx <= 0.0) execPx = lastPx;
+                    const u64 fillTsMs = ResolveExecutionTsMs(eng, instIdx, nowSec);
+                    BookWalkResult walk = {};
+                    WalkOrderBookLiquidity(eng, (u32)instIdx, closeSide, p.Quantity, 0.0, fillTsMs, true, &walk);
+                    f64 execPx = (walk.FilledQty > 1e-12 && walk.AvgFillPx > 0.0) ? walk.AvgFillPx : lastPx;
+                    if (!std::isfinite(execPx) || execPx <= 0.0) execPx = markPx;
 
                     PaperOrder closeOrd = {};
                     closeOrd.OrderId = ledger->NextOrderId++;
@@ -241,11 +254,14 @@ namespace Trade
                     closeOrd.Price = execPx;
                     closeOrd.FilledPrice = execPx;
                     closeOrd.Quantity = p.Quantity;
+                    closeOrd.InitialQuantity = p.Quantity;
+                    closeOrd.FilledQuantity = p.Quantity;
                     closeOrd.Leverage = p.Leverage;
                     closeOrd.ReduceOnly = true;
+                    closeOrd.TpSlBasis = p.TpSlBasis;
                     closeOrd.FeeUsdt = execPx * p.Quantity * LookupFeeRate(eng, p.Type, false);
                     closeOrd.Status = OrderStatus::Filled;
-                    closeOrd.FilledTsMs = ResolveExecutionTsMs(eng, instIdx, nowSec);
+                    closeOrd.FilledTsMs = fillTsMs;
                     closeOrd.CreatedSec = (nowSec >= 1700000000ull) ? nowSec : (closeOrd.FilledTsMs / 1000ull);
 
                     ApplyFillToPositions(eng, ledger, &closeOrd);
@@ -265,7 +281,7 @@ namespace Trade
         }
     } // namespace EngineDetail
 
-    bool UpdatePositionTpSl(EngineState* eng, u64 posId, f64 newTpPrice, f64 newSlPrice)
+    bool UpdatePositionTpSl(EngineState* eng, u64 posId, f64 newTpPrice, f64 newSlPrice, TriggerPriceBasis basis)
     {
         if (!eng || eng->Mode == TradingMode::Live) return false;
         PaperLedger& ledger = ActiveLedger(eng);
@@ -276,8 +292,10 @@ namespace Trade
 
             const i32 instIdx = FindInstrumentIndex(eng, p.InstId);
             const f64 tick = (instIdx >= 0 && eng->Instruments[instIdx].TickSize > 0.0) ? eng->Instruments[instIdx].TickSize : 0.01;
-            const f64 curPx = (instIdx >= 0 && eng->Instruments[instIdx].LastPrice > 0.0) ? eng->Instruments[instIdx].LastPrice
-                                                                                          : (p.MarkPrice > 0.0 ? p.MarkPrice : p.AvgEntry);
+            const TriggerPriceBasis effBasis = (p.Type == InstType::Swap) ? basis : TriggerPriceBasis::Last;
+            const f64 lastPx = (instIdx >= 0 && eng->Instruments[instIdx].LastPrice > 0.0) ? eng->Instruments[instIdx].LastPrice
+                                                                                           : (p.MarkPrice > 0.0 ? p.MarkPrice : p.AvgEntry);
+            const f64 curPx = (effBasis == TriggerPriceBasis::Mark && p.MarkPrice > 0.0) ? p.MarkPrice : lastPx;
 
             if (!std::isfinite(newTpPrice) || !std::isfinite(newSlPrice) || newTpPrice < 0.0 || newSlPrice < 0.0)
             {
@@ -295,6 +313,7 @@ namespace Trade
 
             p.TpPrice = snappedTp;
             p.SlPrice = snappedSl;
+            p.TpSlBasis = effBasis;
             ledger.TableRevision++;
             SaveEngineState(eng);
 
@@ -309,10 +328,99 @@ namespace Trade
                 SStr_Copy(slBuf, S("--"));
 
             if (eng->Language == UiLang::EnUS)
-                SStr_Format(msg, S("%s  TP: %s  |  SL: %s"), p.InstId, tpBuf, slBuf);
+                SStr_Format(msg, S("%s (%s)  TP: %s  |  SL: %s"), p.InstId, effBasis == TriggerPriceBasis::Mark ? S("MARK") : S("LAST"),
+                            tpBuf, slBuf);
             else
-                SStr_Format(msg, S("%s  止盈: %s  |  止损: %s"), p.InstId, tpBuf, slBuf);
+                SStr_Format(msg, S("%s (%s)  止盈: %s  |  止损: %s"), p.InstId, effBasis == TriggerPriceBasis::Mark ? S("标记") : S("最新"),
+                            tpBuf, slBuf);
             EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("持仓止盈止损已更新"), S("POSITION TP/SL UPDATED")), msg);
+            return true;
+        }
+        return false;
+    }
+
+    f64 ComputeMaxRemovablePositionMargin(const EngineState* eng, u64 posId)
+    {
+        if (!eng) return 0.0;
+        const PaperLedger& ledger = ActiveLedger(eng);
+        for (u32 i = 0; i < ledger.PositionCount; i++)
+        {
+            const PaperPosition& p = ledger.Positions[i];
+            if (p.Id != posId || p.Type != InstType::Swap || p.Quantity <= 1e-9) continue;
+            const i32 instIdx = FindInstrumentIndex(eng, p.InstId);
+            const f64 maxInstLev =
+                (instIdx >= 0 && std::isfinite(eng->Instruments[instIdx].MaxLeverage) && eng->Instruments[instIdx].MaxLeverage >= 1.0)
+                    ? EngineDetail::Min64(100.0, eng->Instruments[instIdx].MaxLeverage)
+                    : EngineDetail::Max64(20.0, p.Leverage);
+            const f64 markPx = p.MarkPrice > 0.0 ? p.MarkPrice : p.AvgEntry;
+            const f64 entryNotional = p.Quantity * p.AvgEntry;
+            const f64 curNotional = p.Quantity * markPx;
+            const f64 curUpnl = (p.Side == PosSide::Long) ? (curNotional - entryNotional) : (entryNotional - curNotional);
+            const f64 mmr = EngineDetail::LookupSwapTierMmr(EngineDetail::Max64(entryNotional, curNotional), maxInstLev);
+            const f64 takerFee = EngineDetail::Max64(0.0, EngineDetail::LookupFeeRate(eng, InstType::Swap, false));
+            const f64 minInit = EngineDetail::Max64(entryNotional, curNotional) / maxInstLev;
+            const f64 minMaint = curNotional * (2.0 * mmr + takerFee) - EngineDetail::Min64(0.0, curUpnl);
+            const f64 minReq = EngineDetail::Max64(minInit, minMaint);
+            return EngineDetail::Max64(0.0, p.MarginUsed - minReq);
+        }
+        return 0.0;
+    }
+
+    bool AdjustIsolatedPositionMargin(EngineState* eng, u64 posId, f64 signedDeltaUsdt)
+    {
+        if (!eng || eng->Mode == TradingMode::Live || !std::isfinite(signedDeltaUsdt) || EngineDetail::Abs64(signedDeltaUsdt) < 1e-6)
+            return false;
+        PaperLedger& ledger = ActiveLedger(eng);
+        for (u32 i = 0; i < ledger.PositionCount; i++)
+        {
+            PaperPosition& p = ledger.Positions[i];
+            if (p.Id != posId || p.Type != InstType::Swap) continue;
+
+            if (signedDeltaUsdt > 0.0)
+            {
+                if (signedDeltaUsdt > ledger.CashUsdt + 1e-4)
+                {
+                    EngineDetail::PushToast(eng, 4, EngineDetail::PickLang(eng, S("可用保证金不足"), S("INSUFFICIENT FREE CASH")),
+                                            EngineDetail::PickLang(eng, S("追加逐仓保证金超过当前可用模拟 USDT 余额。"),
+                                                                   S("Added margin exceeds available simulated USDT balance.")));
+                    return false;
+                }
+                const f64 addAmt = EngineDetail::Min64(signedDeltaUsdt, ledger.CashUsdt);
+                ledger.CashUsdt = EngineDetail::Max64(0.0, ledger.CashUsdt - addAmt);
+                p.MarginUsed += addAmt;
+            }
+            else
+            {
+                const f64 withdraw = -signedDeltaUsdt;
+                const f64 maxRemovable = ComputeMaxRemovablePositionMargin(eng, posId);
+                if (withdraw > maxRemovable + 1e-4)
+                {
+                    EngineDetail::PushToast(eng, 4, EngineDetail::PickLang(eng, S("保证金提取超限"), S("MARGIN REDUCTION EXCEEDED")),
+                                            EngineDetail::PickLang(eng, S("提取后将低于该合约维持保证金或最高杠杆约束。"),
+                                                                   S("Withdrawal would breach maintenance margin or max leverage limit.")));
+                    return false;
+                }
+                const f64 take = EngineDetail::Min64(withdraw, maxRemovable);
+                p.MarginUsed = EngineDetail::Max64(0.0, p.MarginUsed - take);
+                ledger.CashUsdt += take;
+            }
+
+            const f64 entryNotional = p.Quantity * p.AvgEntry;
+            if (p.MarginUsed > 1e-9 && entryNotional > 1e-9)
+            {
+                p.Leverage = EngineDetail::Min64(100.0, EngineDetail::Max64(1.0, entryNotional / p.MarginUsed));
+            }
+            ledger.TableRevision++;
+            EngineDetail::RefreshLedgerValuation(eng, &ledger);
+            SaveEngineState(eng);
+
+            SChar dBuf[32], msg[160];
+            FormatSignedUsdt(dBuf, 32, signedDeltaUsdt);
+            if (eng->Language == UiLang::EnUS)
+                SStr_Format(msg, S("%s isolated margin %s USDT (new lev %.2fx)"), p.InstId, dBuf, p.Leverage);
+            else
+                SStr_Format(msg, S("%s 逐仓保证金调整 %s USDT（等效杠杆 %.2fx）"), p.InstId, dBuf, p.Leverage);
+            EngineDetail::PushToast(eng, 2, EngineDetail::PickLang(eng, S("逐仓保证金已更新"), S("ISOLATED MARGIN UPDATED")), msg);
             return true;
         }
         return false;
@@ -464,40 +572,46 @@ namespace Trade
         outAnalytics->TotalFeesUsdt = (std::isfinite(pl.TotalFeesUsdt) && pl.TotalFeesUsdt >= 0.0) ? pl.TotalFeesUsdt : 0.0;
         outAnalytics->CumulativeFundingUsdt = std::isfinite(pl.CumulativeFundingUsdt) ? pl.CumulativeFundingUsdt : 0.0;
 
-        SymbolPnlStat symStats[MaxFills] = {};
+        SymbolPnlStat symStats[MaxLedgerSymbolStats] = {};
         u32 symCount = 0;
-        for (u32 i = 0; i < pl.FillCount && i < MaxFills; i++)
+        if (pl.SymbolStatCount > 0)
         {
-            const PaperOrder& f = pl.FillHistory[i];
-            if (!f.InstId[0]) continue;
-
-            i32 found = -1;
-            for (u32 s = 0; s < symCount; s++)
+            symCount = pl.SymbolStatCount < MaxLedgerSymbolStats ? pl.SymbolStatCount : MaxLedgerSymbolStats;
+            for (u32 i = 0; i < symCount; i++)
+                symStats[i] = pl.SymbolStats[i];
+        }
+        else if (pl.FillCount > 0)
+        {
+            for (u32 i = 0; i < pl.FillCount && i < MaxFills; i++)
             {
-                if (SStr_CompareIgnoreCaseAscii(symStats[s].InstId, f.InstId) == 0)
+                const PaperOrder& f = pl.FillHistory[i];
+                if (!f.InstId[0]) continue;
+                i32 found = -1;
+                for (u32 s = 0; s < symCount; s++)
                 {
-                    found = (i32)s;
-                    break;
+                    if (SStr_CompareIgnoreCaseAscii(symStats[s].InstId, f.InstId) == 0)
+                    {
+                        found = (i32)s;
+                        break;
+                    }
                 }
-            }
-            if (found < 0)
-            {
-                if (symCount >= MaxFills) continue;
-                found = (i32)symCount++;
-                SStr_Copy(symStats[found].InstId, f.InstId);
-            }
-
-            SymbolPnlStat& st = symStats[found];
-            if (std::isfinite(f.FeeUsdt)) st.FeesUsdt += f.FeeUsdt;
-            if (std::isfinite(f.RealizedPnl)) st.RealizedPnlUsdt += f.RealizedPnl;
-
-            const bool isCloseTrade =
-                f.Source != OrderSource::Funding && (EngineDetail::Abs64(f.RealizedPnl) > 1e-9 || f.ReduceOnly ||
-                                                     f.Source == OrderSource::TpSl || f.Source == OrderSource::Liquidation);
-            if (isCloseTrade)
-            {
-                st.TradeCount++;
-                if (f.RealizedPnl > 0.0) st.WinCount++;
+                if (found < 0)
+                {
+                    if (symCount >= MaxLedgerSymbolStats) continue;
+                    found = (i32)symCount++;
+                    SStr_Copy(symStats[found].InstId, f.InstId);
+                }
+                SymbolPnlStat& st = symStats[found];
+                if (std::isfinite(f.FeeUsdt)) st.FeesUsdt += f.FeeUsdt;
+                if (std::isfinite(f.RealizedPnl)) st.RealizedPnlUsdt += f.RealizedPnl;
+                const bool isCloseTrade =
+                    f.Source != OrderSource::Funding && (EngineDetail::Abs64(f.RealizedPnl) > 1e-9 || f.ReduceOnly ||
+                                                         f.Source == OrderSource::TpSl || f.Source == OrderSource::Liquidation);
+                if (isCloseTrade)
+                {
+                    st.TradeCount++;
+                    if (f.RealizedPnl > 0.0) st.WinCount++;
+                }
             }
         }
 

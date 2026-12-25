@@ -42,6 +42,43 @@ namespace Trade::EngineDetail
     bool ValidateMinOrderSize(EngineState* eng, const PaperLedger& ledger, const InstrumentSpec& spec, OrderSide side, f64 snappedQty,
                               bool reduceOnly);
 
+    // CLOB microstructure, liquidity depletion, FIFO queue & intra-batch envelope (paper_book_exec.cpp)
+    inline constexpr u64 kDepletionReplenishMs = 800ull;
+
+    struct BookWalkResult
+    {
+        f64 FilledQty;
+        f64 AvgFillPx;
+        f64 TotalNotional;
+        u32 LevelsConsumed;
+    };
+
+    f64 LookupSwapTierMmr(f64 notionalUsdt, f64 maxInstLev);
+    u64 ResolveDepletionNowMs(const EngineState* eng, i32 instIdx, u64 nowSec);
+    f64 QueryDepletedQty(const BookDepletionOverlay& ov, bool isAskSide, f64 price, f64 tick, u64 nowMs);
+    void RecordBookDepletion(BookDepletionOverlay* ov, bool isAskSide, f64 price, f64 tick, f64 consumedQty, u64 nowMs);
+    void OnLiveBookSnapshotReplenish(BookDepletionOverlay* ov, const OrderBookSnapshot& book, f64 tick, u64 updatedMs);
+    void WalkOrderBookLiquidity(EngineState* eng, u32 instIdx, OrderSide side, f64 qty, f64 limitCapPx, u64 nowMs, bool commitDepletion,
+                                BookWalkResult* out);
+    u32 BuildPriceTimeOrderIndices(const PaperLedger& ledger, bool triggersOnly, u32 outIndices[MaxOrders]);
+    f64 EstimateInitialQueueAhead(const EngineState* eng, u32 instIdx, OrderSide side, f64 limitPx, u64 nowMs, f64* outLevelQty);
+    void OnBookUpdatedQueueAdvance(EngineState* eng, u32 instIdx, u64 updatedMs);
+    void OnPublicTradeQueueAdvance(EngineState* eng, u32 instIdx, f64 tradePx, f64 baseSize, OrderSide aggSide);
+    void ResetAllBatchEnvelopes(EngineState* eng);
+    void MarkEngineStateDirty(EngineState* eng);
+    void UpdateSymbolStatsFromFill(PaperLedger* ledger, const PaperOrder& filled);
+    void RebuildSymbolStatsFromFillHistory(PaperLedger* ledger);
+
+    // Shared matching helpers (paper_matching.cpp -> paper_match_loop.cpp)
+    f64 MatchingBasisPriceFor(const InstrumentSpec& spec, TriggerPriceBasis basis);
+    void MatchingPostOnlyRejectToast(EngineState* eng);
+    void MatchingRemoveOpenOrderAt(PaperLedger* ledger, u32 idx);
+    i32 MatchingFindOpenOrderIndexById(const PaperLedger& ledger, u64 orderId);
+    bool MatchingCommitTakerFillSlice(EngineState* eng, PaperLedger* ledger, u32 instIdx, const PaperOrder& templateOrd, f64 sliceQty,
+                                      f64 fillPx, f64 initQty, u64 nowSec, u64 filledTsMs, f64* outFeeUsdt);
+    void MatchingNotifyFillToast(EngineState* eng, const InstrumentSpec& spec, OrderSide side, f64 qty, f64 fillPx, const SChar* zhTag,
+                                 const SChar* enTag);
+
     // Ledger accounting & valuation (paper_ledger.cpp)
     void PushEquityPoint(PaperLedger* ledger, f64 equity, f64 baseline);
     void RecordFill(PaperLedger* ledger, const PaperOrder& filled);

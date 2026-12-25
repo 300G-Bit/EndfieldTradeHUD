@@ -136,8 +136,21 @@ namespace Trade::Bridge
                         bool touchedSel = false;
                         Detail::ApplyTickerToEngine(eng, ev.InstId, ev.IsSwap, ev.Ticker.Last, ev.Ticker.Open24h, ev.Ticker.High24h,
                                                     ev.Ticker.Low24h, ev.Ticker.Vol24hRaw, ev.Ticker.VolCcy24hRaw, ev.TsMs, true,
-                                                    &touchedSel);
+                                                    &touchedSel, ev.Ticker.AskPx, ev.Ticker.AskRawSz, ev.Ticker.BidPx, ev.Ticker.BidRawSz);
                         if (touchedSel && eng->SelectedInstrument < MaxInstruments) touchedTech[eng->SelectedInstrument] = true;
+                        break;
+                    }
+                    case Detail::WsEventKind::BboQuote:
+                    {
+                        const i32 idx = FindInstrumentIndex(eng, ev.InstId);
+                        if (idx >= 0 && ((u32)idx != eng->SelectedInstrument || !Detail::WsHasLiveBookForInst(ev.InstId)))
+                        {
+                            Detail::ApplyTopOfBookQuoteToEngine(eng, (u32)idx, ev.Bbo.AskPx, ev.Bbo.AskRawSz, ev.Bbo.BidPx, ev.Bbo.BidRawSz,
+                                                                ev.TsMs);
+                            bool touchedFromBbo = false;
+                            Detail::ApplyBboCrossingToEngine(eng, (u32)idx, ev.Bbo.BidPx, ev.Bbo.AskPx, ev.TsMs, &touchedFromBbo);
+                            if (touchedFromBbo) touchedTech[idx] = true;
+                        }
                         break;
                     }
                     case Detail::WsEventKind::Trade:
@@ -159,6 +172,7 @@ namespace Trade::Bridge
                         {
                             Detail::SyncMarketPollSlot(mkt, eng, (u32)idx);
                             eng->Instruments[idx].MarkPrice = ev.Aux.Val1;
+                            NoteMarketPriceSample(eng, (u32)idx, 0.0, ev.Aux.Val1);
                             if (mkt) mkt->HasLiveMarkPrice[idx] = true;
                         }
                         break;
@@ -341,17 +355,31 @@ namespace Trade::Bridge
                 SubSetAddUnique(outPub, "open-interest", sel.InstId);
             }
 
-            // 2. Second priority: keep active SimLedger open positions & resting limit orders live even if removed from watchlist
+            // 2. Second priority: keep active SimLedger open positions & resting limit/trigger orders live with real 10ms BBO
+            u32 bgBboCount = 0;
+            constexpr u32 c_maxBgBboSubs = 12;
             for (u32 p = 0; p < eng->SimLedger.PositionCount; p++)
             {
                 const PaperPosition& pos = eng->SimLedger.Positions[p];
                 SubSetAddUnique(outPub, "tickers", pos.InstId);
                 if (pos.Type == InstType::Swap) SubSetAddUnique(outPub, "mark-price", pos.InstId);
+                if (bgBboCount < c_maxBgBboSubs && SStr_CompareIgnoreCaseAscii(pos.InstId, sel.InstId) != 0)
+                {
+                    SubSetAddUnique(outPub, "bbo-tbt", pos.InstId);
+                    bgBboCount++;
+                }
             }
             for (u32 o = 0; o < eng->SimLedger.OpenOrderCount; o++)
             {
                 const PaperOrder& ord = eng->SimLedger.OpenOrders[o];
-                if (ord.Status == OrderStatus::Open) SubSetAddUnique(outPub, "tickers", ord.InstId);
+                if (ord.Status != OrderStatus::Open) continue;
+                SubSetAddUnique(outPub, "tickers", ord.InstId);
+                if (ord.Type == InstType::Swap) SubSetAddUnique(outPub, "mark-price", ord.InstId);
+                if (bgBboCount < c_maxBgBboSubs && SStr_CompareIgnoreCaseAscii(ord.InstId, sel.InstId) != 0)
+                {
+                    SubSetAddUnique(outPub, "bbo-tbt", ord.InstId);
+                    bgBboCount++;
+                }
             }
 
             // 3. Third priority: all watchlist instruments
@@ -532,6 +560,7 @@ namespace Trade::Bridge
         Detail::CliFinishShutdown();
         Detail::ApiFinishShutdown();
         Detail::CandleCacheShutdown(eng);
+        FlushDirtyEngineStateIfDue(eng, 0, true);
         Detail::RestShutdown();
         g_maxLiveMarketTsMs = 0;
         g_maxLiveMarketAnchorUs = 0;
@@ -606,6 +635,7 @@ namespace Trade::Bridge
         // Seamless read-only Live mode initial auto-connect + 30s background account refresh
         MaybeAutoSyncLiveAccount(eng, frameTimeUs);
         Detail::CandleCacheTick(eng, frameTimeUs);
+        FlushDirtyEngineStateIfDue(eng, frameTimeUs, false);
 
         const u32 selIdx = eng->SelectedInstrument < eng->InstrumentCount ? eng->SelectedInstrument : 0;
         const bool wsLive = IsWebSocketConnected();

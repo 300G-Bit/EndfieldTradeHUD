@@ -39,6 +39,7 @@ namespace Trade
             {
                 ledger->FillHistory[ledger->FillCount++] = filled;
             }
+            UpdateSymbolStatsFromFill(ledger, filled);
             ledger->TableRevision++;
         }
 
@@ -104,7 +105,7 @@ namespace Trade
             for (u32 i = 0; i < ledger.OpenOrderCount; i++)
             {
                 const PaperOrder& o = ledger.OpenOrders[i];
-                if (o.OrderId == excludeOrderId) continue;
+                if (o.OrderId == excludeOrderId || o.IsTriggerOrder) continue;
                 if (o.Type == InstType::Spot && o.Side == OrderSide::Sell && SStr_Compare(o.InstId, instId) == 0) reserved += o.Quantity;
             }
             return reserved;
@@ -116,7 +117,7 @@ namespace Trade
             for (u32 i = 0; i < ledger.OpenOrderCount; i++)
             {
                 const PaperOrder& o = ledger.OpenOrders[i];
-                if (o.OrderId == excludeOrderId) continue;
+                if (o.OrderId == excludeOrderId || o.IsTriggerOrder) continue;
                 if (o.Type == InstType::Swap && o.ReduceOnly && o.Side == closeSide && SStr_Compare(o.InstId, instId) == 0)
                     reserved += o.Quantity;
             }
@@ -135,7 +136,7 @@ namespace Trade
                 for (u32 i = 0; i < ledger.OpenOrderCount; i++)
                 {
                     const PaperOrder& o = ledger.OpenOrders[i];
-                    if (o.OrderId == excludeOrderId) continue;
+                    if (o.OrderId == excludeOrderId || o.IsTriggerOrder) continue;
                     if (o.ReduceOnly || (o.Type == InstType::Spot && o.Side == OrderSide::Sell)) continue;
                     if (o.Type == type && SStr_Compare(o.InstId, instId) == 0) continue;
                     if (FindLedgerPositionIndex(ledger, o.InstId, o.Type) >= 0) continue;
@@ -144,7 +145,7 @@ namespace Trade
                     for (u32 prev = 0; prev < i; prev++)
                     {
                         const PaperOrder& po = ledger.OpenOrders[prev];
-                        if (po.OrderId == excludeOrderId) continue;
+                        if (po.OrderId == excludeOrderId || po.IsTriggerOrder) continue;
                         if (po.ReduceOnly || (po.Type == InstType::Spot && po.Side == OrderSide::Sell)) continue;
                         if (po.Type == o.Type && SStr_Compare(po.InstId, o.InstId) == 0)
                         {
@@ -160,7 +161,7 @@ namespace Trade
 
         f64 ComputeRestingOrderLock(const EngineState* eng, const PaperLedger& ledger, const PaperOrder& ord, u64 excludeOrderId)
         {
-            if (ord.ReduceOnly || ord.Price <= 0.0 || ord.Quantity <= 0.0) return 0.0;
+            if (ord.IsTriggerOrder || ord.ReduceOnly || ord.Price <= 0.0 || ord.Quantity <= 0.0) return 0.0;
             const f64 notional = ord.Price * ord.Quantity;
             const f64 makerFeeRate = Max64(0.0, LookupFeeRate(eng, ord.Type, true));
             const f64 makerFee = notional * makerFeeRate;
@@ -191,6 +192,7 @@ namespace Trade
                 const PaperOrder& o = ledger.OpenOrders[i];
                 if (ord.OrderId != 0 && o.OrderId == ord.OrderId) break;
                 if (excludeOrderId != 0 && o.OrderId == excludeOrderId) continue;
+                if (o.IsTriggerOrder) continue;
                 if (o.Type == InstType::Swap && o.Side == ord.Side && SStr_Compare(o.InstId, ord.InstId) == 0) priorOppQty += o.Quantity;
             }
             const f64 availCover = Max64(0.0, p.Quantity - priorOppQty);
@@ -283,6 +285,11 @@ namespace Trade
                         removeOpenOrderAt(i);
                         continue;
                     }
+                    if (o.IsTriggerOrder)
+                    {
+                        i++;
+                        continue;
+                    }
                     if (o.Quantity > room + 1e-7)
                     {
                         const f64 trimmed = FloorQtyToLot(room, lot);
@@ -329,6 +336,11 @@ namespace Trade
                     removeOpenOrderAt(i);
                     continue;
                 }
+                if (o.IsTriggerOrder)
+                {
+                    i++;
+                    continue;
+                }
                 if (o.Quantity > room + 1e-7)
                 {
                     const f64 trimmed = FloorQtyToLot(room, lot);
@@ -348,7 +360,7 @@ namespace Trade
             while (i < ledger->OpenOrderCount)
             {
                 PaperOrder& o = ledger->OpenOrders[i];
-                if (o.Type != InstType::Swap || o.ReduceOnly || SStr_Compare(o.InstId, instId) != 0)
+                if (o.Type != InstType::Swap || o.ReduceOnly || o.IsTriggerOrder || SStr_Compare(o.InstId, instId) != 0)
                 {
                     i++;
                     continue;
@@ -412,13 +424,26 @@ namespace Trade
                     }
                     pos.UnrealizedPnl = (pos.Side == PosSide::Long) ? (notional - entryNotional) : (entryNotional - notional);
                     pos.UnrealizedRoePct = pos.MarginUsed > 1e-6 ? (pos.UnrealizedPnl / pos.MarginUsed) * 100.0 : 0.0;
-                    // Derive EstLiqPrice directly from isolated MarginUsed minus ~0.5% maintenance margin
-                    const f64 nomInitRate = 1.0 / lev;
-                    const f64 mmr = Min64(0.005, nomInitRate * 0.5);
-                    const f64 marginRatio = entryNotional > 1e-9 ? (pos.MarginUsed / entryNotional) : nomInitRate;
-                    const f64 maintFactor = marginRatio - mmr;
-                    pos.EstLiqPrice = (pos.Side == PosSide::Long) ? Max64(0.0, pos.AvgEntry * (1.0 - maintFactor))
-                                                                  : Max64(0.0, pos.AvgEntry * (1.0 + maintFactor));
+                    // Exact algebraic EstLiqPrice derived from isolated MarginUsed, tiered MMR, and closing Taker fee buffer
+                    const f64 maxInstLev =
+                        (idx >= 0 && std::isfinite(eng->Instruments[idx].MaxLeverage) && eng->Instruments[idx].MaxLeverage >= 1.0)
+                            ? Min64(100.0, eng->Instruments[idx].MaxLeverage)
+                            : Max64(20.0, lev);
+                    const f64 takerFee = Max64(0.0, LookupFeeRate(eng, InstType::Swap, false));
+                    const f64 tierNotional = Max64(entryNotional, notional);
+                    const f64 rawMmr = LookupSwapTierMmr(tierNotional, maxInstLev);
+                    const f64 mmr = (tierNotional <= 250000.0) ? Min64(rawMmr, (1.0 / lev) * 0.5) : rawMmr;
+                    const f64 marginPerUnit = pos.Quantity > 1e-12 ? (pos.MarginUsed / pos.Quantity) : 0.0;
+                    if (pos.Side == PosSide::Long)
+                    {
+                        const f64 num = pos.AvgEntry - marginPerUnit;
+                        pos.EstLiqPrice = (num <= 0.0) ? 0.0 : (num / Max64(0.05, 1.0 - mmr - takerFee));
+                    }
+                    else
+                    {
+                        const f64 num = pos.AvgEntry + marginPerUnit;
+                        pos.EstLiqPrice = num / (1.0 + mmr + takerFee);
+                    }
                     totalMargin += pos.MarginUsed;
                     totalUpnl += pos.UnrealizedPnl;
                 }
@@ -478,6 +503,7 @@ namespace Trade
                         p.UnamortizedOpenFee += ord->FeeUsdt;
                         if (ord->TpPrice > 0.0) p.TpPrice = ord->TpPrice;
                         if (ord->SlPrice > 0.0) p.SlPrice = ord->SlPrice;
+                        if (ord->TpPrice > 0.0 || ord->SlPrice > 0.0) p.TpSlBasis = ord->TpSlBasis;
                     }
                     else
                     {
@@ -493,6 +519,7 @@ namespace Trade
                         p.Leverage = 1.0;
                         p.TpPrice = ord->TpPrice;
                         p.SlPrice = ord->SlPrice;
+                        p.TpSlBasis = ord->TpSlBasis;
                         p.UnamortizedOpenFee = ord->FeeUsdt;
                     }
                     ord->RealizedPnl = 0.0;
@@ -555,6 +582,7 @@ namespace Trade
                     p.MarginUsed = margin;
                     p.TpPrice = ord->TpPrice;
                     p.SlPrice = ord->SlPrice;
+                    p.TpSlBasis = ord->TpSlBasis;
                     p.UnamortizedOpenFee = ord->FeeUsdt;
                     ord->RealizedPnl = 0.0;
                 }
@@ -580,6 +608,7 @@ namespace Trade
                         p.UnamortizedOpenFee += ord->FeeUsdt;
                         if (ord->TpPrice > 0.0) p.TpPrice = ord->TpPrice;
                         if (ord->SlPrice > 0.0) p.SlPrice = ord->SlPrice;
+                        if (ord->TpPrice > 0.0 || ord->SlPrice > 0.0) p.TpSlBasis = ord->TpSlBasis;
                         ord->RealizedPnl = 0.0;
                     }
                     else
@@ -639,6 +668,7 @@ namespace Trade
                                     p.MarginUsed = flipMargin;
                                     p.TpPrice = ord->TpPrice > 0.0 ? ord->TpPrice : 0.0;
                                     p.SlPrice = ord->SlPrice > 0.0 ? ord->SlPrice : 0.0;
+                                    p.TpSlBasis = (ord->TpPrice > 0.0 || ord->SlPrice > 0.0) ? ord->TpSlBasis : TriggerPriceBasis::Last;
                                     p.UnamortizedOpenFee = flipOpenFee;
                                 }
                                 else

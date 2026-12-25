@@ -14,6 +14,8 @@ namespace Trade
         u32 CandleCounts[MaxInstruments];
         TechnicalSnapshot Technicals[MaxInstruments];
         OrderBookSnapshot Books[MaxInstruments];
+        BookDepletionOverlay BookDepletion[MaxInstruments];
+        IntraBatchEnvelope BatchEnvelope[MaxInstruments];
         MarketTradeItem RecentTrades[MaxInstruments][MaxRecentTrades];
         u32 RecentTradeCounts[MaxInstruments];
 
@@ -43,7 +45,31 @@ namespace Trade
         SChar LastToastMsg[180];
         u8 PendingToastKind; // 0=none, 1=info, 2=success, 3=warn, 4=danger
         bool AutomationMode;
+        u64 LastPersistSaveUs;
+        bool PersistDirty;
     };
+
+    struct OrderSubmitParams
+    {
+        u32 InstIdx;
+        OrderSide Side;
+        OrderType OrdType;
+        TimeInForce Tif;
+        f64 LimitPrice;
+        f64 Quantity;
+        f64 Leverage;
+        f64 TpPrice;
+        f64 SlPrice;
+        TriggerPriceBasis TpSlBasis;
+        f64 TriggerPrice;
+        TriggerPriceBasis TriggerBasis;
+        bool ReduceOnly;
+        bool PostOnly;
+        OrderSource Source;
+        bool RequireConfirm;
+        u64 NowSec;
+    };
+    static_assert(__is_trivially_destructible(OrderSubmitParams), "OrderSubmitParams must stay trivially destructible");
 
     void InitializeEngine(EngineState* eng, const SChar* appDataDir = nullptr, bool automationMode = false);
     inline void InitializeEngine(EngineState* eng, bool automationMode)
@@ -75,6 +101,9 @@ namespace Trade
     f64 SnapQtyToLot(f64 qty, f64 lotSize);
 
     // Simulated order operations (100% local shadow ledger — NEVER calls live OKX order placement)
+    bool StageOrSubmitOrderEx(EngineState* eng, const OrderSubmitParams& p);
+    bool ExecuteOrderNowEx(EngineState* eng, const OrderSubmitParams& p);
+
     bool StageOrSubmitOrder(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
                             f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, bool requireConfirm, u64 nowSec,
                             bool postOnly = false);
@@ -82,12 +111,19 @@ namespace Trade
     bool ExecuteOrderNow(EngineState* eng, u32 instIdx, OrderSide side, OrderType ordType, f64 limitPrice, f64 quantity, f64 leverage,
                          f64 tpPrice, f64 slPrice, bool reduceOnly, OrderSource source, u64 nowSec, bool postOnly = false);
 
-    bool AmendSimOrder(EngineState* eng, u64 orderId, f64 newLimitPrice, f64 newTpPrice, f64 newSlPrice, u64 nowSec);
-    bool UpdatePositionTpSl(EngineState* eng, u64 posId, f64 newTpPrice, f64 newSlPrice);
+    bool AmendSimOrder(EngineState* eng, u64 orderId, f64 newLimitPrice, f64 newTpPrice, f64 newSlPrice, u64 nowSec,
+                       f64 newTriggerPrice = 0.0);
+    bool UpdatePositionTpSl(EngineState* eng, u64 posId, f64 newTpPrice, f64 newSlPrice, TriggerPriceBasis basis = TriggerPriceBasis::Last);
+    bool AdjustIsolatedPositionMargin(EngineState* eng, u64 posId, f64 signedDeltaUsdt);
+    f64 ComputeMaxRemovablePositionMargin(const EngineState* eng, u64 posId);
     bool CancelSimOrder(EngineState* eng, u64 orderId);
     u32 CancelAllSimOrders(EngineState* eng, i32 filterInstIdx = -1);
     bool CloseSimPositionMarket(EngineState* eng, u64 posId, u64 nowSec);
     bool CloseSimPositionPartial(EngineState* eng, u64 posId, f64 fraction, u64 nowSec);
+
+    // Intra-batch market extreme tracking & microstructure hooks
+    void NoteMarketPriceSample(EngineState* eng, u32 instIdx, f64 lastPx, f64 markPx);
+    void NoteOrderBookUpdated(EngineState* eng, u32 instIdx, u64 updatedMs);
 
     // Public trade tape & portfolio analytics
     void PushRecentMarketTrade(EngineState* eng, u32 instIdx, f64 price, f64 sizeBase, OrderSide side, u64 tsMs);
@@ -99,6 +135,7 @@ namespace Trade
     // Persistence, legacy AppData migration & localization
     void MigrateLegacyAppData(const SChar* appDataDir);
     void SaveEngineState(const EngineState* eng);
+    void FlushDirtyEngineStateIfDue(EngineState* eng, u64 nowUs, bool forceNow = false);
     bool LoadEngineState(EngineState* eng);
     const SChar* SimLedgerDisplayName(UiLang lang);
     void SetLanguage(EngineState* eng, UiLang lang);

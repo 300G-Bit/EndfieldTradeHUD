@@ -63,14 +63,22 @@ click qty_50 --wait
 assert ticket_qty value == 0
 click chk_reduce_only --wait
 
-# 5. Blotter inline TP/SL editor, 50% partial close, full market close, and Analytics tab
+# 5. Blotter inline TP/SL editor (incl. Mark trigger basis), isolated margin editor, 50% partial close, full market close, and Analytics tab
+click pos_margin_0 --wait
+wait pos_margin_editor
+click btn_margin_pct_10 --wait
+click btn_blotter_margin_save --wait
+assert pos_margin_editor missing
+
 click pos_tpsl_0 --wait
 wait pos_tpsl_editor
 click btn_blotter_tp_preset --wait
 click btn_blotter_sl_preset --wait
+click btn_blotter_tpsl_basis --wait
 click btn_blotter_tpsl_save --wait
 assert pos_tpsl_editor missing
 assert --id info --in pos_row_0 text contains "TP "
+assert --id info --in pos_row_0 text contains "(标记)"
 
 click close_half_0 --wait
 assert --id info --in pos_row_0 text contains "0.20000"
@@ -106,6 +114,29 @@ assert --id txt --in ord_row_0 text contains "92500.0"
 click cancel_ord_0 --wait
 wait empty_ord
 assert ord_row_0 missing
+
+# 6B. Conditional Stop-Market trigger order & TIF pills (IOC/FOK)
+click btn_type_limit --wait
+wait btn_tif_ioc
+click btn_tif_ioc --wait
+click btn_tif_fok --wait
+click btn_tif_gtc --wait
+click btn_type_stop --wait
+wait ticket_trigger_px
+click btn_stop_basis_mark --wait
+click ticket_trigger_px --wait
+key Primary+a --wait
+type 105000 --wait
+click ticket_qty --wait
+key Primary+a --wait
+type 0.050 --wait
+click btn_submit_order --wait
+wait ord_row_0
+assert --id txt --in ord_row_0 text contains "计划"
+click cancel_ord_0 --wait
+wait empty_ord
+click btn_type_market --wait
+query --diagnostics
 
 # 7. Anti-flicker regression guards: crisp unscrambled trade_row_0 digits, 50-level depth diagnostics, and stable chart_ord_card spawn/toggle X
 click tab_ob_trades --wait

@@ -60,6 +60,8 @@ namespace Trade::Bridge::Detail
             ctx->LastWsTradeUs[instIdx] = ctx->LastMomUpdateUs[instIdx] = 0;
             ctx->MomBuyVol[instIdx] = ctx->MomSellVol[instIdx] = 0.0;
             eng->HasLiveCandles[instIdx] = eng->HasLiveBook[instIdx] = false;
+            eng->BatchEnvelope[instIdx] = {};
+            eng->BookDepletion[instIdx] = {};
             eng->Instruments[instIdx].LastTickDir = 0;
             eng->Instruments[instIdx].MomentumBps = 0.0f;
             eng->Instruments[instIdx].TradeRateTps = 0.0f;
@@ -70,7 +72,8 @@ namespace Trade::Bridge::Detail
     }
 
     void ApplyTickerToEngine(EngineState* eng, const SChar* instId, bool isSwapHint, f64 last, f64 open24, f64 high24, f64 low24,
-                             f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles)
+                             f64 vol24Raw, f64 volCcy24Raw, u64 tickerTsMs, bool fromWs, bool* outTouchedSelectedCandles, f64 askPx,
+                             f64 askRawSz, f64 bidPx, f64 bidRawSz)
     {
         if (!eng || !instId || !instId[0]) return;
         MarketPollContext* mkt = GetMarketPollContext();
@@ -92,6 +95,7 @@ namespace Trade::Bridge::Detail
                 s.LastPrice = last;
                 if (mkt)
                 {
+                    if (!mkt->HasLiveTicker[idx] && !mkt->HasLiveTrades[idx] && !eng->HasLiveBook[idx]) eng->BatchEnvelope[idx] = {};
                     mkt->HasLiveTicker[idx] = true;
                     if (tickerTsMs > mkt->LastPriceTsMs[idx]) mkt->LastPriceTsMs[idx] = tickerTsMs;
                 }
@@ -123,10 +127,17 @@ namespace Trade::Bridge::Detail
             if (baseVol > 0.0) s.VolBase24h = baseVol;
             if (usdVol > 0.0) s.VolUsd24h = usdVol;
             if (!isSwap && last > 0.0) s.IndexPrice = last;
+            NoteMarketPriceSample(eng, (u32)idx, s.LastPrice, s.MarkPrice);
             if ((u32)idx != eng->SelectedInstrument)
             {
-                SynthesizeOrderBookFromPrice(eng, (u32)idx);
-                eng->HasLiveBook[idx] = false;
+                if (askPx > 0.0 && bidPx > 0.0 && askPx >= bidPx)
+                {
+                    ApplyTopOfBookQuoteToEngine(eng, (u32)idx, askPx, askRawSz, bidPx, bidRawSz, tickerTsMs);
+                }
+                else if (!eng->HasLiveBook[idx])
+                {
+                    SynthesizeOrderBookFromPrice(eng, (u32)idx);
+                }
             }
         }
 
@@ -187,8 +198,91 @@ namespace Trade::Bridge::Detail
             book.Bids[book.BidCount++] = {bidPx[i], sz, cumBid};
         }
 
-        if (book.AskCount > 0 || book.BidCount > 0) eng->HasLiveBook[instIdx] = true;
+        if (book.AskCount > 0 || book.BidCount > 0)
+        {
+            if (!eng->HasLiveBook[instIdx])
+            {
+                eng->BatchEnvelope[instIdx] = {};
+                eng->BookDepletion[instIdx] = {};
+            }
+            eng->HasLiveBook[instIdx] = true;
+        }
         FinalizeOrderBookMetrics(eng, instIdx, updatedMs, updateLastFromMid);
+        NoteOrderBookUpdated(eng, instIdx, updatedMs > 0 ? updatedMs : book.UpdatedMs);
+    }
+
+    void ApplyTopOfBookQuoteToEngine(EngineState* eng, u32 instIdx, f64 askPx, f64 askRawSz, f64 bidPx, f64 bidRawSz, u64 updatedMs)
+    {
+        if (!eng || instIdx >= eng->InstrumentCount) return;
+        const bool validAsk = (askPx > 0.0 && std::isfinite(askPx));
+        const bool validBid = (bidPx > 0.0 && std::isfinite(bidPx));
+        if (!validAsk && !validBid) return;
+        if (validAsk && validBid && askPx < bidPx) return;
+
+        OrderBookSnapshot& book = eng->Books[instIdx];
+        const InstrumentSpec& spec = eng->Instruments[instIdx];
+        const f64 ctFactor = (spec.Type == InstType::Swap) ? (spec.ContractVal > 0.0 ? spec.ContractVal : 1.0) : 1.0;
+        const f64 tick = (std::isfinite(spec.TickSize) && spec.TickSize > 0.0) ? spec.TickSize : 0.01;
+        const f64 askSz = (validAsk && askRawSz > 0.0) ? (askRawSz * ctFactor) : (book.AskCount > 0 ? book.Asks[0].Size : 1.0);
+        const f64 bidSz = (validBid && bidRawSz > 0.0) ? (bidRawSz * ctFactor) : (book.BidCount > 0 ? book.Bids[0].Size : 1.0);
+
+        if (validAsk)
+        {
+            book.Asks[0] = {askPx, askSz, askSz};
+            if (book.AskCount < 2)
+            {
+                book.AskCount = 1;
+                f64 cum = askSz;
+                for (u32 i = 1; i < 10 && book.AskCount < MaxBookLevels; i++)
+                {
+                    const f64 px = askPx + tick * (f64)i;
+                    const f64 sz = askSz * (1.0 + (f64)i * 0.25);
+                    cum += sz;
+                    book.Asks[book.AskCount++] = {px, sz, cum};
+                }
+            }
+            else
+            {
+                f64 cum = askSz;
+                for (u32 i = 1; i < book.AskCount; i++)
+                {
+                    if (book.Asks[i].Price <= askPx) book.Asks[i].Price = askPx + tick * (f64)i;
+                    cum += book.Asks[i].Size;
+                    book.Asks[i].CumSize = cum;
+                }
+            }
+        }
+        if (validBid)
+        {
+            book.Bids[0] = {bidPx, bidSz, bidSz};
+            if (book.BidCount < 2)
+            {
+                book.BidCount = 1;
+                f64 cum = bidSz;
+                for (u32 i = 1; i < 10 && book.BidCount < MaxBookLevels; i++)
+                {
+                    const f64 px = bidPx - tick * (f64)i;
+                    if (px <= 0.0) break;
+                    const f64 sz = bidSz * (1.0 + (f64)i * 0.25);
+                    cum += sz;
+                    book.Bids[book.BidCount++] = {px, sz, cum};
+                }
+            }
+            else
+            {
+                f64 cum = bidSz;
+                for (u32 i = 1; i < book.BidCount; i++)
+                {
+                    if (book.Bids[i].Price >= bidPx) book.Bids[i].Price = MaxF64(tick, bidPx - tick * (f64)i);
+                    cum += book.Bids[i].Size;
+                    book.Bids[i].CumSize = cum;
+                }
+            }
+        }
+
+        eng->HasLiveBook[instIdx] = true;
+        FinalizeOrderBookMetrics(eng, instIdx, updatedMs, false);
+        NoteOrderBookUpdated(eng, instIdx, updatedMs > 0 ? updatedMs : book.UpdatedMs);
     }
 
     void FinalizeOrderBookMetrics(EngineState* eng, u32 instIdx, u64 updatedMs, bool updateLastFromMid)
@@ -227,6 +321,7 @@ namespace Trade::Bridge::Detail
             if (!hadLiveBefore)
             {
                 eng->RecentTradeCounts[instIdx] = 0;
+                if (!mkt->HasLiveTicker[instIdx] && !eng->HasLiveBook[instIdx]) eng->BatchEnvelope[instIdx] = {};
                 mkt->HasLiveTrades[instIdx] = true;
             }
             else if (tradeId > 0 && mkt->LastTradeId[instIdx] > 0)
@@ -297,6 +392,7 @@ namespace Trade::Bridge::Detail
 
             UpdateTipCandleFromPrice(eng, instIdx, price, baseSize, tsMs, outTouchedCandles);
             CandleCacheOnLiveTick(eng, instIdx, price, baseSize, tsMs);
+            NoteMarketPriceSample(eng, instIdx, s.LastPrice, s.MarkPrice);
         }
     }
 
@@ -339,6 +435,7 @@ namespace Trade::Bridge::Detail
         // Zero added volume: BBO crossing moves the live tip anchor without double-counting trade volume.
         UpdateTipCandleFromPrice(eng, instIdx, newPx, 0.0, tsMs, outTouchedCandles);
         CandleCacheOnLiveTick(eng, instIdx, newPx, 0.0, tsMs);
+        NoteMarketPriceSample(eng, instIdx, newPx, s.MarkPrice);
     }
 
     void ApplyWsCandleToEngine(EngineState* eng, const SChar* instId, const SChar* barName, const CandleBar& rawBar, bool isSwapRawUnits,

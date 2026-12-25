@@ -371,27 +371,47 @@ namespace Trade::Charts::Internal
                 }
             }
 
-            // Resting Open Limit Orders
+            // Resting Open Limit Orders & Conditional Trigger (Stop) Orders
             for (u32 i = 0; i < ledger.OpenOrderCount; i++)
             {
                 const PaperOrder& o = ledger.OpenOrders[i];
-                if (o.Status != OrderStatus::Open || o.OrdType != OrderType::Limit) continue;
+                if (o.Status != OrderStatus::Open) continue;
+                if (!o.IsTriggerOrder && o.OrdType != OrderType::Limit) continue;
                 if (SStr_Compare(o.InstId, spec.InstId) != 0) continue;
 
                 const bool draggingOrd = (lineDrag.Kind == LineDragKind::OpenOrderLimit && lineDrag.TargetId == o.OrderId);
-                const f64 effPx = draggingOrd ? lineDrag.PreviewPx : o.Price;
-                if (effPx < f.MinPx || effPx > f.MaxPx) continue;
+                const f64 basePx = o.IsTriggerOrder ? o.TriggerPrice : o.Price;
+                const f64 effPx = draggingOrd ? lineDrag.PreviewPx : basePx;
+                if (effPx <= 0.0 || effPx < f.MinPx || effPx > f.MaxPx) continue;
 
                 const i32 ly = (i32)roundf(PriceToY(f, effPx));
                 const bool isBuyOrd = (o.Side == OrderSide::Buy);
-                const Color ordTagCol = isBuyOrd ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark;
-                const Color ordLineCol = isBuyOrd ? greenLine : redLine;
-                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, ordLineCol.WithOpacity(f.Dark ? 0.90f : 0.95f), 3, 2);
+                const Color ordTagCol =
+                    o.IsTriggerOrder ? Obsidian::Tokens::Cyan : (isBuyOrd ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark);
+                const Color ordLineCol = o.IsTriggerOrder ? Obsidian::Tokens::Cyan : (isBuyOrd ? greenLine : redLine);
+                DrawDashedHorizRule(f.PricePlot.Left, f.PricePlot.Right, ly, ordLineCol.WithOpacity(f.Dark ? 0.90f : 0.95f),
+                                    o.IsTriggerOrder ? 5 : 3, o.IsTriggerOrder ? 3 : 2);
 
-                SChar qStr[24], pStr[24], badge[88];
+                SChar qStr[24], pStr[24], badge[112];
                 FormatQty(qStr, 24, o.Quantity);
                 FormatPrice(pStr, 24, effPx, spec.TickSize);
-                if (vs->UseChinese)
+                if (o.IsTriggerOrder)
+                {
+                    if (vs->UseChinese)
+                        SStr_Format(badge, S(" ⇅ 计划%s %s @ 触发 %s "), isBuyOrd ? S("买入") : S("卖出"), qStr, pStr);
+                    else
+                        SStr_Format(badge, S(" ⇅ STOP %s %s @ %s "), isBuyOrd ? S("BUY") : S("SELL"), qStr, pStr);
+                }
+                else if (o.FilledQuantity > 1e-9)
+                {
+                    SChar initStr[24];
+                    FormatQty(initStr, 24, o.InitialQuantity > 0.0 ? o.InitialQuantity : (o.FilledQuantity + o.Quantity));
+                    if (vs->UseChinese)
+                        SStr_Format(badge, S(" ⇅ 限价%s %s/%s @ %s "), isBuyOrd ? S("买入") : S("卖出"), qStr, initStr, pStr);
+                    else
+                        SStr_Format(badge, S(" ⇅ LMT %s %s/%s @ %s "), isBuyOrd ? S("BUY") : S("SELL"), qStr, initStr, pStr);
+                }
+                else if (vs->UseChinese)
                     SStr_Format(badge, S(" ⇅ 限价%s %s @ %s "), isBuyOrd ? S("买入") : S("卖出"), qStr, pStr);
                 else
                     SStr_Format(badge, S(" ⇅ LMT %s %s @ %s "), isBuyOrd ? S("BUY") : S("SELL"), qStr, pStr);
@@ -670,117 +690,4 @@ namespace Trade::Charts::Internal
         }
     }
 
-    bool FindNearestDraggablePriceLine(const EngineState* eng, const ViewState* vs, u32 instIdx, i32 plotLeft, i32 plotTop, i32 plotW,
-                                       i32 priceH, Point32 mouse, LineDragKind* outKind, u64* outId, f64* outPx)
-    {
-        if (!eng || !vs || eng->Mode != TradingMode::Sim || !vs->ScaleInitialized || priceH <= 10) return false;
-
-        const bool inPlotHoriz = (plotW > 0 && mouse.X >= plotLeft && mouse.X <= plotLeft + plotW);
-        const DraggableLineHitTable& lineHits = RuntimeState().LineHits;
-        if (lineHits.InstIdx == instIdx && lineHits.Count > 0)
-        {
-            for (i32 i = (i32)lineHits.Count - 1; i >= 0; i--)
-            {
-                const DraggableLineHit& item = lineHits.Items[i];
-                if (PointInRect32(mouse, item.TagRect))
-                {
-                    if (outKind) *outKind = item.Kind;
-                    if (outId) *outId = item.TargetId;
-                    if (outPx) *outPx = item.Price;
-                    return true;
-                }
-            }
-
-            if (!inPlotHoriz) return false;
-
-            i32 bestDist = 12;
-            i32 bestIdx = -1;
-            for (i32 i = (i32)lineHits.Count - 1; i >= 0; i--)
-            {
-                const i32 dist = abs(mouse.Y - lineHits.Items[i].LineY);
-                if (dist < bestDist)
-                {
-                    bestDist = dist;
-                    bestIdx = i;
-                }
-            }
-            if (bestIdx >= 0)
-            {
-                if (outKind) *outKind = lineHits.Items[bestIdx].Kind;
-                if (outId) *outId = lineHits.Items[bestIdx].TargetId;
-                if (outPx) *outPx = lineHits.Items[bestIdx].Price;
-                return true;
-            }
-            return false;
-        }
-
-        if (!inPlotHoriz) return false;
-        const f64 minPx = vs->AnimMinPx;
-        const f64 maxPx = MaxF(minPx + 1e-12, vs->AnimMaxPx);
-        const f64 spanPx = maxPx - minPx;
-        const InstrumentSpec& spec = eng->Instruments[instIdx];
-
-        auto pxToY = [&](f64 px) -> i32
-        {
-            const f64 norm = (px - minPx) / spanPx;
-            return (i32)roundf((f32)plotTop + (f32)priceH * (1.0f - (f32)norm));
-        };
-
-        i32 bestDist = 12;
-        LineDragKind bestKind = LineDragKind::None;
-        u64 bestId = 0;
-        f64 bestPx = 0.0;
-
-        auto consider = [&](LineDragKind kind, u64 id, f64 px)
-        {
-            if (px <= 0.0 || px < minPx || px > maxPx) return;
-            const i32 ly = pxToY(px);
-            const i32 dist = abs(mouse.Y - ly);
-            if (dist < bestDist)
-            {
-                bestDist = dist;
-                bestKind = kind;
-                bestId = id;
-                bestPx = px;
-            }
-        };
-
-        if (vs->Draft.Active)
-        {
-            const bool allowDraftTpSl = !(spec.Type == InstType::Spot && vs->Draft.Side == OrderSide::Sell);
-            const f64 draftEntryPx = (vs->Draft.Type == OrderType::Market && spec.LastPrice > 0.0) ? spec.LastPrice : vs->Draft.Price;
-            consider(LineDragKind::DraftEntry, 0, draftEntryPx);
-            if (allowDraftTpSl)
-            {
-                consider(LineDragKind::DraftSl, 0, vs->Draft.SlPrice);
-                consider(LineDragKind::DraftTp, 0, vs->Draft.TpPrice);
-            }
-        }
-
-        if (vs->ShowPositionLines && eng->Mode == TradingMode::Sim)
-        {
-            const PaperLedger& ledger = ActiveLedger(eng);
-            for (i32 i = (i32)ledger.OpenOrderCount - 1; i >= 0; i--)
-            {
-                const PaperOrder& o = ledger.OpenOrders[i];
-                if (o.Status == OrderStatus::Open && o.OrdType == OrderType::Limit && SStr_Compare(o.InstId, spec.InstId) == 0)
-                {
-                    consider(LineDragKind::OpenOrderLimit, o.OrderId, o.Price);
-                }
-            }
-            for (i32 i = (i32)ledger.PositionCount - 1; i >= 0; i--)
-            {
-                const PaperPosition& p = ledger.Positions[i];
-                if (SStr_Compare(p.InstId, spec.InstId) != 0) continue;
-                if (p.SlPrice > 0.0) consider(LineDragKind::PositionSl, p.Id, p.SlPrice);
-                if (p.TpPrice > 0.0) consider(LineDragKind::PositionTp, p.Id, p.TpPrice);
-            }
-        }
-
-        if (bestKind == LineDragKind::None) return false;
-        if (outKind) *outKind = bestKind;
-        if (outId) *outId = bestId;
-        if (outPx) *outPx = bestPx;
-        return true;
-    }
 } // namespace Trade::Charts::Internal

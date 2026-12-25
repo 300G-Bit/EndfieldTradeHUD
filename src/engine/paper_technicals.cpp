@@ -122,6 +122,8 @@ namespace Trade
                 const u64 ts = nowMs > (u64)(11 - k) * 2000ull ? (nowMs - (u64)(11 - k) * 2000ull) : nowMs;
                 PushRecentMarketTrade(eng, idx, px, sz, tSide, ts);
             }
+            eng->BatchEnvelope[idx] = {};
+            eng->BookDepletion[idx] = {};
         }
     } // namespace EngineDetail
 
@@ -142,6 +144,7 @@ namespace Trade
         head.Side = side;
         head.TimestampMs = tsMs;
         if (count < MaxRecentTrades) eng->RecentTradeCounts[instIdx] = count + 1;
+        EngineDetail::OnPublicTradeQueueAdvance(eng, instIdx, price, sizeBase, side);
     }
 
     void RecomputeTechnicals(EngineState* eng, u32 instIdx)
@@ -358,51 +361,14 @@ namespace Trade
 
         f64 ComputeBookWalkFillPrice(const EngineState* eng, u32 instIdx, OrderSide side, f64 qty, f64 limitCapPx)
         {
-            const InstrumentSpec& spec = eng->Instruments[instIdx];
-            const OrderBookSnapshot& book = eng->Books[instIdx];
-            const BookLevel* levels = (side == OrderSide::Buy) ? book.Asks : book.Bids;
-            const u32 count = (side == OrderSide::Buy) ? book.AskCount : book.BidCount;
-
-            auto applyCap = [&](f64 px) -> f64
-            {
-                if (limitCapPx > 0.0)
-                {
-                    return (side == OrderSide::Buy) ? Min64(px, limitCapPx) : Max64(px, limitCapPx);
-                }
-                return px;
-            };
-
-            const f64 contraFallback = ContraTopPrice(eng, instIdx, side);
-            if (count == 0 || contraFallback <= 0.0) return applyCap(spec.LastPrice > 0.0 ? spec.LastPrice : limitCapPx);
-
-            f64 remaining = qty;
-            f64 cost = 0.0;
-            f64 lastLvlPx = 0.0;
-            u32 usedLevels = 0;
-
-            for (u32 i = 0; i < count && remaining > 1e-9; i++)
-            {
-                if (levels[i].Price <= 0.0 || levels[i].Size <= 0.0) continue;
-                if (limitCapPx > 0.0)
-                {
-                    if (side == OrderSide::Buy && levels[i].Price > limitCapPx + 1e-12) break;
-                    if (side == OrderSide::Sell && levels[i].Price < limitCapPx - 1e-12) break;
-                }
-                const f64 take = Min64(remaining, levels[i].Size);
-                cost += take * levels[i].Price;
-                remaining -= take;
-                lastLvlPx = levels[i].Price;
-                usedLevels++;
-            }
-
-            if (usedLevels == 0) return applyCap(contraFallback);
-
-            if (remaining > 1e-9)
-            {
-                const f64 slip = side == OrderSide::Buy ? 1.0005 : 0.9995;
-                cost += remaining * applyCap(lastLvlPx * slip);
-            }
-            return qty > 1e-9 ? applyCap(cost / qty) : applyCap(lastLvlPx);
+            if (!eng || instIdx >= eng->InstrumentCount) return 0.0;
+            const u64 nowMs = eng->Books[instIdx].UpdatedMs > 0 ? eng->Books[instIdx].UpdatedMs : eng->LiveServerEpochMs;
+            BookWalkResult walk = {};
+            WalkOrderBookLiquidity(const_cast<EngineState*>(eng), instIdx, side, qty, limitCapPx, nowMs, false, &walk);
+            if (walk.FilledQty > 1e-12 && walk.AvgFillPx > 0.0) return walk.AvgFillPx;
+            if (limitCapPx > 0.0) return limitCapPx;
+            const f64 contra = ContraTopPrice(eng, instIdx, side);
+            return contra > 0.0 ? contra : eng->Instruments[instIdx].LastPrice;
         }
 
         f64 FloorQtyToLot(f64 qty, f64 lotSize)

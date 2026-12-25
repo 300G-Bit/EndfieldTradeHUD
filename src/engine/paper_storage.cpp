@@ -9,7 +9,7 @@ namespace Trade
     {
         Json::Value SerializeLedger(SArena* a, const PaperLedger& pl)
         {
-            Json::Value jl = Json::MakeObject(a, 17);
+            Json::Value jl = Json::MakeObject(a, 18);
             Json::ObjectSet(a, &jl, S("initialEquity"), Json::MakeNumber(pl.InitialEquityUsdt));
             Json::ObjectSet(a, &jl, S("cashUsdt"), Json::MakeNumber(pl.CashUsdt));
             Json::ObjectSet(a, &jl, S("realizedPnl"), Json::MakeNumber(pl.RealizedPnlUsdt));
@@ -28,7 +28,7 @@ namespace Trade
             for (u32 i = 0; i < pl.PositionCount; i++)
             {
                 const PaperPosition& p = pl.Positions[i];
-                Json::Value jp = Json::MakeObject(a, 11);
+                Json::Value jp = Json::MakeObject(a, 12);
                 Json::ObjectSet(a, &jp, S("id"), Json::MakeNumber((f64)p.Id));
                 Json::ObjectSet(a, &jp, S("instId"), Json::MakeString(a, p.InstId));
                 Json::ObjectSet(a, &jp, S("type"), Json::MakeNumber((f64)(u8)p.Type));
@@ -39,6 +39,7 @@ namespace Trade
                 Json::ObjectSet(a, &jp, S("marginUsed"), Json::MakeNumber(p.MarginUsed));
                 Json::ObjectSet(a, &jp, S("tp"), Json::MakeNumber(p.TpPrice));
                 Json::ObjectSet(a, &jp, S("sl"), Json::MakeNumber(p.SlPrice));
+                Json::ObjectSet(a, &jp, S("tpSlBasis"), Json::MakeNumber((f64)(u8)p.TpSlBasis));
                 Json::ObjectSet(a, &jp, S("openFee"), Json::MakeNumber(p.UnamortizedOpenFee));
                 Json::ArrayPush(a, &posArr, jp);
             }
@@ -48,14 +49,24 @@ namespace Trade
             for (u32 i = 0; i < pl.OpenOrderCount; i++)
             {
                 const PaperOrder& o = pl.OpenOrders[i];
-                Json::Value jo = Json::MakeObject(a, 14);
+                Json::Value jo = Json::MakeObject(a, 24);
                 Json::ObjectSet(a, &jo, S("id"), Json::MakeNumber((f64)o.OrderId));
                 Json::ObjectSet(a, &jo, S("instId"), Json::MakeString(a, o.InstId));
                 Json::ObjectSet(a, &jo, S("type"), Json::MakeNumber((f64)(u8)o.Type));
                 Json::ObjectSet(a, &jo, S("side"), Json::MakeNumber((f64)(u8)o.Side));
+                Json::ObjectSet(a, &jo, S("ordType"), Json::MakeNumber((f64)(u8)o.OrdType));
                 Json::ObjectSet(a, &jo, S("source"), Json::MakeNumber((f64)(u8)o.Source));
+                Json::ObjectSet(a, &jo, S("tif"), Json::MakeNumber((f64)(u8)o.Tif));
+                Json::ObjectSet(a, &jo, S("triggerBasis"), Json::MakeNumber((f64)(u8)o.TriggerBasis));
+                Json::ObjectSet(a, &jo, S("tpSlBasis"), Json::MakeNumber((f64)(u8)o.TpSlBasis));
+                Json::ObjectSet(a, &jo, S("isTrigger"), Json::MakeBool(o.IsTriggerOrder));
+                Json::ObjectSet(a, &jo, S("triggerAbove"), Json::MakeBool(o.TriggerAbove));
+                Json::ObjectSet(a, &jo, S("triggerPx"), Json::MakeNumber(o.TriggerPrice));
                 Json::ObjectSet(a, &jo, S("price"), Json::MakeNumber(o.Price));
                 Json::ObjectSet(a, &jo, S("qty"), Json::MakeNumber(o.Quantity));
+                Json::ObjectSet(a, &jo, S("initQty"), Json::MakeNumber(o.InitialQuantity));
+                Json::ObjectSet(a, &jo, S("filledQty"), Json::MakeNumber(o.FilledQuantity));
+                Json::ObjectSet(a, &jo, S("queueAhead"), Json::MakeNumber(o.QueueAheadQty));
                 Json::ObjectSet(a, &jo, S("leverage"), Json::MakeNumber(o.Leverage));
                 Json::ObjectSet(a, &jo, S("tp"), Json::MakeNumber(o.TpPrice));
                 Json::ObjectSet(a, &jo, S("sl"), Json::MakeNumber(o.SlPrice));
@@ -90,6 +101,21 @@ namespace Trade
                 Json::ArrayPush(a, &fillArr, jf);
             }
             Json::ObjectSet(a, &jl, S("fills"), fillArr);
+
+            Json::Value symArr = Json::MakeArray(a, pl.SymbolStatCount);
+            for (u32 i = 0; i < pl.SymbolStatCount && i < MaxLedgerSymbolStats; i++)
+            {
+                const SymbolPnlStat& st = pl.SymbolStats[i];
+                if (!st.InstId[0]) continue;
+                Json::Value js = Json::MakeObject(a, 5);
+                Json::ObjectSet(a, &js, S("instId"), Json::MakeString(a, st.InstId));
+                Json::ObjectSet(a, &js, S("trades"), Json::MakeNumber((f64)st.TradeCount));
+                Json::ObjectSet(a, &js, S("wins"), Json::MakeNumber((f64)st.WinCount));
+                Json::ObjectSet(a, &js, S("rpnl"), Json::MakeNumber(st.RealizedPnlUsdt));
+                Json::ObjectSet(a, &js, S("fees"), Json::MakeNumber(st.FeesUsdt));
+                Json::ArrayPush(a, &symArr, js);
+            }
+            Json::ObjectSet(a, &jl, S("symbolStats"), symArr);
             return jl;
         }
 
@@ -169,6 +195,8 @@ namespace Trade
                         p.MarginUsed = defaultMargin;
                     p.TpPrice = StorageSanitizeFinite(Json::AsNumber(Json::Get(jp, S("tp")), 0.0), 0.0, 0.0);
                     p.SlPrice = StorageSanitizeFinite(Json::AsNumber(Json::Get(jp, S("sl")), 0.0), 0.0, 0.0);
+                    p.TpSlBasis = (tp == InstType::Swap && Json::AsUInt(Json::Get(jp, S("tpSlBasis")), 0) == 1) ? TriggerPriceBasis::Mark
+                                                                                                                : TriggerPriceBasis::Last;
                     p.UnamortizedOpenFee = StorageSanitizeFinite(Json::AsNumber(Json::Get(jp, S("openFee")), 0.0), 0.0, 0.0);
                 }
             }
@@ -190,10 +218,19 @@ namespace Trade
                     if (sideRaw > 1) continue;
                     const OrderSide side = sideRaw == 1 ? OrderSide::Sell : OrderSide::Buy;
 
+                    const bool isTrig = Json::AsBool(Json::Get(jo, S("isTrigger")), false);
+                    const f64 trigPx = StorageSanitizeFinite(Json::AsNumber(Json::Get(jo, S("triggerPx")), 0.0), 0.0, 0.0);
                     const f64 price = Json::AsNumber(Json::Get(jo, S("price")), 0.0);
                     const f64 qty = Json::AsNumber(Json::Get(jo, S("qty")), 0.0);
-                    if (!std::isfinite(price) || price <= 0.0 || !std::isfinite(qty) || qty <= 1e-9) continue;
-                    if (EnsureInstrument(eng, instId, tp, price) < 0) continue;
+                    if (!std::isfinite(qty) || qty <= 1e-9) continue;
+                    if (isTrig)
+                    {
+                        if (trigPx <= 0.0) continue;
+                    }
+                    else if (!std::isfinite(price) || price <= 0.0)
+                        continue;
+                    const f64 ensurePx = (std::isfinite(price) && price > 0.0) ? price : trigPx;
+                    if (EnsureInstrument(eng, instId, tp, ensurePx) < 0) continue;
 
                     PaperOrder& o = pl.OpenOrders[pl.OpenOrderCount++];
                     o = {};
@@ -203,12 +240,27 @@ namespace Trade
                     SStr_Copy(o.InstId, instId);
                     o.Type = tp;
                     o.Side = side;
-                    o.OrdType = OrderType::Limit;
+                    const u32 otRaw = Json::AsUInt(Json::Get(jo, S("ordType")), (u32)OrderType::Limit);
+                    o.OrdType = (otRaw == 0 && isTrig) ? OrderType::Market : OrderType::Limit;
                     o.Status = OrderStatus::Open;
                     const u32 srcRaw = Json::AsUInt(Json::Get(jo, S("source")), 0);
                     o.Source = srcRaw <= 3 ? (OrderSource)srcRaw : OrderSource::Manual;
-                    o.Price = price;
+                    const u32 tifRaw = Json::AsUInt(Json::Get(jo, S("tif")), 0);
+                    o.Tif = tifRaw <= 2 ? (TimeInForce)tifRaw : TimeInForce::GTC;
+                    o.TriggerBasis = (tp == InstType::Swap && Json::AsUInt(Json::Get(jo, S("triggerBasis")), 0) == 1)
+                                         ? TriggerPriceBasis::Mark
+                                         : TriggerPriceBasis::Last;
+                    o.TpSlBasis = (tp == InstType::Swap && Json::AsUInt(Json::Get(jo, S("tpSlBasis")), 0) == 1) ? TriggerPriceBasis::Mark
+                                                                                                                : TriggerPriceBasis::Last;
+                    o.IsTriggerOrder = isTrig;
+                    o.TriggerAbove = Json::AsBool(Json::Get(jo, S("triggerAbove")), false);
+                    o.TriggerPrice = isTrig ? trigPx : 0.0;
+                    o.Price = (std::isfinite(price) && price > 0.0) ? price : trigPx;
                     o.Quantity = qty;
+                    const f64 initQty = StorageSanitizeFinite(Json::AsNumber(Json::Get(jo, S("initQty")), qty), qty, qty);
+                    o.InitialQuantity = initQty;
+                    o.FilledQuantity = StorageSanitizeFinite(Json::AsNumber(Json::Get(jo, S("filledQty")), 0.0), 0.0, 0.0);
+                    o.QueueAheadQty = StorageSanitizeFinite(Json::AsNumber(Json::Get(jo, S("queueAhead")), 0.0), 0.0, 0.0);
                     const f64 levNum = Json::AsNumber(Json::Get(jo, S("leverage")), 1.0);
                     o.Leverage = (tp == InstType::Spot || !std::isfinite(levNum))
                                      ? 1.0
@@ -220,7 +272,9 @@ namespace Trade
                     const f64 createdNum = Json::AsNumber(Json::Get(jo, S("createdSec")), 0.0);
                     o.CreatedSec = (std::isfinite(createdNum) && createdNum >= 0.0) ? (u64)createdNum : 0ull;
 
-                    if (const Json::Value* jLock = Json::Get(jo, S("lockedCash")); Json::IsNumber(jLock))
+                    if (o.IsTriggerOrder)
+                        o.LockedCash = 0.0;
+                    else if (const Json::Value* jLock = Json::Get(jo, S("lockedCash")); Json::IsNumber(jLock))
                         o.LockedCash = StorageSanitizeFinite(Json::AsNumber(jLock, 0.0), 0.0, 0.0);
                     else
                         o.LockedCash = o.ReduceOnly ? 0.0
@@ -276,6 +330,31 @@ namespace Trade
                                        ? (u64)filledTsNum
                                        : (f.CreatedSec >= 1700000000ull ? f.CreatedSec * 1000ull : 0ull);
                 }
+            }
+
+            pl.SymbolStatCount = 0;
+            if (const Json::Value* symArr = Json::Get(jl, S("symbolStats")); Json::IsArray(symArr))
+            {
+                for (u32 i = 0; i < symArr->ArrayValue.Count && pl.SymbolStatCount < MaxLedgerSymbolStats; i++)
+                {
+                    const Json::Value* js = &symArr->ArrayValue.Items[i];
+                    if (!Json::IsObject(js)) continue;
+                    const SChar* instId = Json::AsString(Json::Get(js, S("instId")));
+                    if (!instId || !instId[0]) continue;
+                    SymbolPnlStat& st = pl.SymbolStats[pl.SymbolStatCount++];
+                    st = {};
+                    SStr_Copy(st.InstId, instId);
+                    st.TradeCount = Json::AsUInt(Json::Get(js, S("trades")), 0);
+                    st.WinCount = Json::AsUInt(Json::Get(js, S("wins")), 0);
+                    if (st.WinCount > st.TradeCount) st.WinCount = st.TradeCount;
+                    const f64 srp = Json::AsNumber(Json::Get(js, S("rpnl")), 0.0);
+                    st.RealizedPnlUsdt = std::isfinite(srp) ? srp : 0.0;
+                    st.FeesUsdt = StorageSanitizeFinite(Json::AsNumber(Json::Get(js, S("fees")), 0.0), 0.0, 0.0);
+                }
+            }
+            else if (pl.FillCount > 0)
+            {
+                EngineDetail::RebuildSymbolStatsFromFillHistory(&pl);
             }
 
             if (!hasGrossFields)
@@ -517,6 +596,7 @@ namespace Trade
         }
 
         EngineDetail::SyncLocalizedEngineNames(eng);
+        EngineDetail::ResetAllBatchEnvelopes(eng);
         SArena_EndScratch(scratch);
         return true;
     }

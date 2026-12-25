@@ -108,7 +108,8 @@ namespace
         CHECK_TRUE(sim.PositionCount == 1);
         const u64 posId = sim.Positions[0].Id;
         const f64 estLiq = sim.Positions[0].EstLiqPrice;
-        CHECK_NEAR(estLiq, 90500.0, 1.0);
+        // Exact closed-form: (100000 - 10000) / (1 - 0.0045 - 0.0005) = 90452.2613
+        CHECK_NEAR(estLiq, 90452.2613, 0.5);
         CHECK_TRUE(Trade::UpdatePositionTpSl(eng, posId, 0.0, 92000.0));
         const f64 preGapCash = sim.CashUsdt;
 
@@ -518,6 +519,7 @@ namespace
 } // namespace
 
 u32 RunStreamVaultTests(SArena* arena, u32* ioChecks, u32* ioFailures);
+u32 RunMatchingMicrostructureTests(SArena* arena, u32* ioChecks, u32* ioFailures);
 
 int main()
 {
@@ -535,8 +537,9 @@ int main()
         printf("%s %s\n", ok ? "PASS" : "FAIL", c_tests[i].Name);
     }
 
-    const u32 extraTotal = 4;
+    const u32 extraTotal = 4 + 8;
     failedCases += RunStreamVaultTests(g_testArena, &g_checks, &g_failures);
+    failedCases += RunMatchingMicrostructureTests(g_testArena, &g_checks, &g_failures);
 
     printf("%u of %u engine test suites passed (%u checks)\n", (total + extraTotal) - failedCases, total + extraTotal, g_checks);
     SArena_Release(g_testArena);

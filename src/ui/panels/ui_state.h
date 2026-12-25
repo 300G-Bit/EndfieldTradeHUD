@@ -60,6 +60,11 @@ namespace Trade::Panels
         // Optional Right-rail Order Ticket state
         Trade::OrderSide TicketSide;
         Trade::OrderType TicketType;
+        Trade::TimeInForce TicketTif;
+        Trade::TriggerPriceBasis TicketTriggerBasis;
+        Trade::TriggerPriceBasis TicketTpSlBasis;
+        bool TicketIsStopOrder;
+        f64 TicketTriggerPrice;
         f64 TicketPrice;
         f64 TicketQty;
         f64 TicketLeverage;
@@ -87,12 +92,17 @@ namespace Trade::Panels
         bool ChartQtyInUsdt;
         f64 ChartUsdtDraft;
 
-        // Blotter inline TP/SL and Limit-Amend editors
+        // Blotter inline TP/SL, Margin Adjust and Limit/Stop-Amend editors
         u64 EditingTpSlPosId;
         f64 BlotterTpDraft;
         f64 BlotterSlDraft;
+        Trade::TriggerPriceBasis BlotterTpSlBasisDraft;
+        u64 EditingMarginPosId;
+        bool BlotterMarginIsReduce;
+        f64 BlotterMarginDeltaDraft;
         u64 EditingAmendOrderId;
         f64 BlotterAmendPxDraft;
+        f64 BlotterAmendTriggerPxDraft;
 
         // Intraday 24h range normalized position [0..1], stream badge, momentum pill hysteresis & funding countdown clock state
         f32 ActiveRangeFrac;
@@ -169,6 +179,7 @@ namespace Trade::Panels
 
         // Stateful LoopUI controls (pooled via MakeState / ReleaseState)
         UI::NumberField::State* PriceField;
+        UI::NumberField::State* TicketTriggerField;
         UI::NumberField::State* QtyField;
         UI::NumberField::State* TpField;
         UI::NumberField::State* SlField;
@@ -180,7 +191,9 @@ namespace Trade::Panels
 
         UI::NumberField::State* BlotterTpField;
         UI::NumberField::State* BlotterSlField;
+        UI::NumberField::State* BlotterMarginField;
         UI::NumberField::State* BlotterAmendPxField;
+        UI::NumberField::State* BlotterAmendTrigField;
 
         UI::NumberField::State* SimCapitalField;
         UI::TextInput::State* WatchSearchInput;
@@ -268,6 +281,7 @@ namespace Trade::Panels
     void BuildCenterStage(AppState* state);
     void BuildFloatingChartOrderCard(AppState* state);
     void BuildBlotterPanel(AppState* state, bool omitRightBorder = false, bool standaloneWindow = false);
+    void BuildBlotterOrdersTab(AppState* state);
     void BuildBlotterLiveBody(AppState* state);
     void BuildBlotterFillsTab(AppState* state);
     void BuildBlotterAnalyticsTab(AppState* state);
