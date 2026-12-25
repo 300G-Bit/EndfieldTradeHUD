@@ -330,7 +330,7 @@ namespace Trade::Charts::Internal
                 sp.Start = start;
                 sp.Length = segLen;
                 sp.TextColor = color;
-                if (bold) sp.FontStyle = (u8)Renderer::FontStyle_Bold;
+                if (bold) sp.FontWeight = Renderer::FontWeight::Medium;
             }
         }
     };
@@ -598,7 +598,9 @@ namespace Trade::Charts::Internal
 
     inline Renderer::FontSpec TabularFont(Font::Family family, u16 size, u8 style = Renderer::FontStyle_None)
     {
-        return {family, size, style, Renderer::FontWeight::Default,
+        const bool wantBold = (style & Renderer::FontStyle_Bold) != 0u;
+        const u8 cleanStyle = (u8)(style & (u8)~Renderer::FontStyle_Bold);
+        return {family, size, cleanStyle, wantBold ? Obsidian::EmphasisWeight(size) : Renderer::FontWeight::Default,
                 (u8)(Renderer::FontFeature_TabularNums | Renderer::FontFeature_SlashedZero)};
     }
 

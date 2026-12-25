@@ -549,6 +549,7 @@ namespace Trade
         bool LightChartPaperWell;   // Default false: #0B0D0C recessed oscilloscope well in Light mode; true = #E2E1E2 mineral paper
         bool MagneticWindowSnap;    // Default true: magnetic 0px-gap edge snapping & glued follow for detached indicator windows
         bool ShowPopoutButtons;     // Default false: hide top-right [↗] quick pop-out buttons; drag headers directly to float
+        bool UseBundledFonts;       // Default false: Argus-grade Windows ClearType stack; true = bundled HarmonyOS/Noto fonts
         u8 PrimaryChartMode;        // Default 1 (HollowCandle): 0=Candle..5=Baseline
         u8 DetachedDeckMask;        // Default 0u: bits 0..2 (Watchlist, Blotter, OrderBook) detached into native OS windows
         u32 SubIndicatorActiveMask; // Bits 0..9 active sub-chart indicators (default VOL | MACD)

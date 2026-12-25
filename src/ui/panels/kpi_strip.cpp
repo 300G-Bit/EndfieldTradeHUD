@@ -130,7 +130,7 @@ namespace Trade::Panels
                 UI::Text(S("lbl"), FrameText(label),
                          UI::TextOptions{}
                              .FlexShrink(0)
-                             .FontSize(9)
+                             .FontSize(Obsidian::HasCjk(label) ? 11 : 10)
                              .FontFamily(Obsidian::FontForText(label, true))
                              .FontColor(Obsidian::SteelText())
                              .TextWrap(UI::TextWrap::NoWrap));
@@ -139,7 +139,7 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(11)
-                             .Bold()
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .TabularNums(true)
                              .FontFamily(Obsidian::FontForText(valueText, true))
                              .FontColor(valueColor)
@@ -151,7 +151,7 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .FlexShrink(1)
                                  .MinWidth(UI::SizePixels(0))
-                                 .FontSize(9)
+                                 .FontSize(Obsidian::HasCjk(extraTag) ? 11 : 10)
                                  .TabularNums(true)
                                  .FontFamily(Obsidian::FontForText(extraTag, true))
                                  .FontColor(extraColor)
@@ -426,7 +426,7 @@ namespace Trade::Panels
                 UI::Text(S("l"), FrameText(label),
                          UI::TextOptions{}
                              .FlexShrink(0)
-                             .FontSize(9)
+                             .FontSize(Obsidian::HasCjk(label) ? 11 : 10)
                              .FontFamily(Obsidian::FontForText(label, true))
                              .FontColor(Obsidian::SteelText())
                              .TextWrap(UI::TextWrap::NoWrap));
@@ -435,7 +435,7 @@ namespace Trade::Panels
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(10)
-                             .Bold()
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .TabularNums(true)
                              .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(valCol)
@@ -473,7 +473,7 @@ namespace Trade::Panels
                 UI::Text(S("lo_l"), FrameText(loTag),
                          UI::TextOptions{}
                              .FlexShrink(0)
-                             .FontSize(9)
+                             .FontSize(10)
                              .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(Obsidian::SteelText())
                              .TextWrap(UI::TextWrap::NoWrap));
@@ -481,7 +481,7 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(10)
-                             .Bold()
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .TabularNums(true)
                              .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(Obsidian::NegativeText())
@@ -498,7 +498,7 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(10)
-                             .Bold()
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .TabularNums(true)
                              .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(Obsidian::PositiveText())

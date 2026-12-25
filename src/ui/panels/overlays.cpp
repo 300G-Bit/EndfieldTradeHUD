@@ -121,6 +121,7 @@ namespace Trade::Panels
         bool cancelActivated = false;
         bool acceptActivated = false;
 
+        const f32 confT = Obsidian::Motion::SampleEntrance(0xC07F1B01ull, 1ull, 155.0f, false);
         UI::BeginFloatingLayer(UI::Layer::Modal);
         UI::BeginContainer(S("confirm_scrim"), UI::ElementOptions{}
                                                    .Position(UI::Position::Absolute)
@@ -132,7 +133,7 @@ namespace Trade::Panels
                                                    .Hoverable()
                                                    .Clickable()
                                                    .SuppressInteractionOverlays()
-                                                   .BackgroundColor(Obsidian::ModalScrim()));
+                                                   .BackgroundColor(Obsidian::ModalScrim().ScaleAlpha(confT)));
         {
             UI::Element& bandEl = UI::BeginContainer(S("confirm_band"), UI::ElementOptions{}
                                                                             .Width(UI::SizeFill())
@@ -146,6 +147,7 @@ namespace Trade::Panels
                                                                             .FocusScope(true)
                                                                             .SuppressInteractionOverlays()
                                                                             .RenderBackground(Obsidian::RenderConfirmBandBg));
+            Obsidian::Motion::ApplySlideEntrance(bandEl, confT, 6.0f);
             state->ConfirmFocusScopeId = bandEl.ID;
             state->ConfirmFocusPushed = true;
             UI::PushFocusScope(bandEl.ID, {.HoldsCancel = true});
@@ -281,7 +283,7 @@ namespace Trade::Panels
                         UI::Text(S("lbl"), FrameText(accTxt),
                                  UI::TextOptions{}
                                      .FontSize(12)
-                                     .Bold()
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .FontFamily(Obsidian::FontForText(accTxt, false))
                                      .FontColor(Obsidian::Tokens::NearBlack)
                                      .TextWrap(UI::TextWrap::NoWrap));

@@ -160,7 +160,10 @@ namespace Trade::Panels
         UI::Element& rowEl = BeginWheelRow(rowId, 4);
         {
             UI::Text(S("l"), FrameText(label),
-                     UI::TextOptions{}.FontSize(10).FontFamily(Obsidian::FontForText(label, true)).FontColor(labelCol));
+                     UI::TextOptions{}
+                         .FontSize(Obsidian::HasCjk(label) ? 11 : 10)
+                         .FontFamily(Obsidian::FontForText(label, true))
+                         .FontColor(labelCol));
             const UI::NumberField::Result nr =
                 UI::NumberField::Build(fieldId, fieldState, *ioValue,
                                        UI::NumberField::Options{}
@@ -320,7 +323,7 @@ namespace Trade::Panels
             UI::Text(S("l1"), FrameText(line1),
                      UI::TextOptions{}
                          .Width(UI::SizeFill())
-                         .FontSize(9)
+                         .FontSize(isZh ? 11 : 10)
                          .TabularNums(true)
                          .FontFamily(Obsidian::FontForText(line1, true))
                          .FontColor(col1)
@@ -330,7 +333,7 @@ namespace Trade::Panels
                 UI::Text(S("l2"), FrameText(line2),
                          UI::TextOptions{}
                              .Width(UI::SizeFill())
-                             .FontSize(9)
+                             .FontSize(isZh ? 11 : 10)
                              .TabularNums(true)
                              .FontFamily(Obsidian::FontForText(line2, true))
                              .FontColor(col2)

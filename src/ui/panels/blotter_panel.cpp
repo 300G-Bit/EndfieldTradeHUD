@@ -120,7 +120,7 @@ namespace Trade::Panels
                                  UI::TextOptions{}
                                      .FlexShrink(1)
                                      .MinWidth(UI::SizePixels(0))
-                                     .FontSize(10)
+                                     .FontSize(Obsidian::HasCjk(tabNote) ? 11 : 10)
                                      .TabularNums(true)
                                      .FontFamily(Obsidian::FontForText(tabNote, true))
                                      .FontColor(Obsidian::SteelText())
@@ -191,17 +191,20 @@ namespace Trade::Panels
                 UI::EndContainer();
 
                 // Scrollable tabular content
-                UI::BeginContainer(S("blotter_body"), UI::ElementOptions{}
-                                                          .Width(UI::SizeFill())
-                                                          .FlexGrow(1)
-                                                          .MinHeight(UI::SizePixels(0))
-                                                          .Column()
-                                                          .Gap(4)
-                                                          .Padding(UI::Padding(5))
-                                                          .BackgroundColor(Obsidian::WellBg())
-                                                          .Border(UI::Border(1))
-                                                          .BorderColor(Obsidian::RingColor())
-                                                          .Overflow(UI::Overflow::Auto));
+                const f32 bltT =
+                    Obsidian::Motion::SampleEntrance(0xB1077E01ull, (u64)(state->BlotterTab + 1 + (isLive ? 10 : 0)), 145.0f, true);
+                UI::Element& bodyEl = UI::BeginContainer(S("blotter_body"), UI::ElementOptions{}
+                                                                                .Width(UI::SizeFill())
+                                                                                .FlexGrow(1)
+                                                                                .MinHeight(UI::SizePixels(0))
+                                                                                .Column()
+                                                                                .Gap(4)
+                                                                                .Padding(UI::Padding(5))
+                                                                                .BackgroundColor(Obsidian::WellBg())
+                                                                                .Border(UI::Border(1))
+                                                                                .BorderColor(Obsidian::RingColor())
+                                                                                .Overflow(UI::Overflow::Auto));
+                Obsidian::Motion::ApplySlideEntrance(bodyEl, bltT, 4.0f, 0.0f, 0.50f);
                 {
                     if (isLive)
                     {
@@ -310,7 +313,7 @@ namespace Trade::Panels
                                              UI::TextOptions{}
                                                  .MinWidth(UI::SizePixels(136))
                                                  .FontSize(11)
-                                                 .Bold()
+                                                 .FontWeight(Renderer::FontWeight::Medium)
                                                  .TabularNums(true)
                                                  .FontFamily(Obsidian::MonoFontFamily())
                                                  .FontColor(p.UnrealizedPnl >= 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText())
@@ -408,8 +411,8 @@ namespace Trade::Panels
                                     const SChar* tpLbl = I18n::ChartOrderTp(lang);
                                     UI::Text(S("tp_l"), FrameText(tpLbl),
                                              UI::TextOptions{}
-                                                 .FontSize(10)
-                                                 .Bold()
+                                                 .FontSize(Obsidian::HasCjk(tpLbl) ? 11 : 10)
+                                                 .FontWeight(Renderer::FontWeight::Medium)
                                                  .FontFamily(Obsidian::FontForText(tpLbl, true))
                                                  .FontColor(Obsidian::PositiveText()));
                                     const UI::NumberField::Result tr =
@@ -434,8 +437,8 @@ namespace Trade::Panels
                                     const SChar* slLbl = I18n::ChartOrderSl(lang);
                                     UI::Text(S("sl_l"), FrameText(slLbl),
                                              UI::TextOptions{}
-                                                 .FontSize(10)
-                                                 .Bold()
+                                                 .FontSize(Obsidian::HasCjk(slLbl) ? 11 : 10)
+                                                 .FontWeight(Renderer::FontWeight::Medium)
                                                  .FontFamily(Obsidian::FontForText(slLbl, true))
                                                  .FontColor(Obsidian::NegativeText()));
                                     const UI::NumberField::Result sr =
@@ -543,7 +546,7 @@ namespace Trade::Panels
                                     SStr_Format(capLbl, Trade::IsZh(lang) ? S("上限 %.2fU") : S("MAX %.2fU"), capAmt);
                                     UI::Text(S("cap"), FrameText(capLbl),
                                              UI::TextOptions{}
-                                                 .FontSize(9)
+                                                 .FontSize(Obsidian::HasCjk(capLbl) ? 11 : 10)
                                                  .TabularNums(true)
                                                  .FontFamily(Obsidian::FontForText(capLbl, true))
                                                  .FontColor(Obsidian::SteelText()));

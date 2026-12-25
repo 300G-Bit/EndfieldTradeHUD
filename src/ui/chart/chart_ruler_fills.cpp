@@ -142,12 +142,12 @@ namespace Trade::Charts::Internal
             }
 
             const Font::Family bFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
-            const Renderer::FontSpec bSpec = TabularFont(bFont, 9, Renderer::FontStyle_Bold);
+            const Renderer::FontSpec bSpec = TabularFont(bFont, f.Vs->UseChinese ? 11 : 10, Renderer::FontStyle_Bold);
             const SString sBadge = FrameText(badge);
             const i32 bw = MinI32(f.PlotW - 16, (i32)Renderer::MeasureString(sBadge, bSpec).Width + 10);
             const i32 bx = f.HasHoverCard ? f.HoverCardRect.Left : MaxI32(f.PricePlot.Left + 8, f.PricePlot.Right - bw - 8);
-            const i32 by = f.HasHoverCard ? MinI32(f.PricePlot.Bottom - 19, f.HoverCardRect.Bottom + 3) : (f.PricePlot.Top + 8);
-            const Rect32 bRect = {bx, by, MinI32(f.PricePlot.Right - 6, bx + bw), by + 16};
+            const i32 by = f.HasHoverCard ? MinI32(f.PricePlot.Bottom - 21, f.HoverCardRect.Bottom + 3) : (f.PricePlot.Top + 8);
+            const Rect32 bRect = {bx, by, MinI32(f.PricePlot.Right - 6, bx + bw), by + 18};
             const Color accent = isBuy ? (f.Dark ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight)
                                        : (f.Dark ? Obsidian::Tokens::RedTextDark : Obsidian::Tokens::RedInkLight);
             const Color tagBg = f.Dark ? Obsidian::Tokens::ObsidianBezel : Obsidian::Tokens::LightField;
@@ -234,13 +234,13 @@ namespace Trade::Charts::Internal
             SStr_Format(line2, S("%d BARS · %s  |  EST %sU"), dBars, durS, pnlS);
 
         const Font::Family rFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
-        const Renderer::FontSpec spec1 = TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
-        const Renderer::FontSpec spec2 = TabularFont(rFont, 8);
+        const Renderer::FontSpec spec1 = TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold);
+        const Renderer::FontSpec spec2 = TabularFont(rFont, f.Vs->UseChinese ? 11 : 10);
         const SString s1 = FrameText(line1);
         const SString s2 = FrameText(line2);
         const i32 cardW =
             MinI32(f.PlotW - 12, MaxI32((i32)Renderer::MeasureString(s1, spec1).Width, (i32)Renderer::MeasureString(s2, spec2).Width) + 18);
-        const i32 cardH = 34;
+        const i32 cardH = 38;
 
         const i32 cx = (rx0 + rx1) / 2;
         const i32 cl = ClampI32(cx - cardW / 2, f.PricePlot.Left + 6, MaxI32(f.PricePlot.Left + 6, f.PricePlot.Right - cardW - 6));

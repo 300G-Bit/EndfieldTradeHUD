@@ -398,7 +398,7 @@ namespace Trade::Charts
                 }
                 else
                 {
-                    vs->PanVelocityF *= expf(-10.5f * dt);
+                    vs->PanVelocityF *= expf(-7.5f * dt);
                     if (fabsf(vs->PanVelocityF) < 0.45f)
                         vs->PanVelocityF = 0.0f;
                     else
@@ -407,10 +407,10 @@ namespace Trade::Charts
             }
         }
 
-        // Razor-sharp 50.0f damping rate for zero-sluggishness zoom & pan
+        // Layered Fluent-feel 24.0f damping rate for responsive zoom & pan with silky tail
         bool zoomPanGliding = false;
-        Internal::DampF32(vs->VisibleBarsF, vs->TargetVisibleBarsF, 50.0f, dt, 0.003f, reduced, zoomPanGliding);
-        Internal::DampF32(vs->PanBarsF, vs->TargetPanBarsF, 50.0f, dt, 0.003f, reduced, zoomPanGliding);
+        Internal::DampF32(vs->VisibleBarsF, vs->TargetVisibleBarsF, 24.0f, dt, 0.003f, reduced, zoomPanGliding);
+        Internal::DampF32(vs->PanBarsF, vs->TargetPanBarsF, 24.0f, dt, 0.003f, reduced, zoomPanGliding);
         if (zoomPanGliding) needAnim = true;
         rt.HorizMoving = activeDrag || zoomPanGliding || (fabsf(vs->PanVelocityF) > 0.0f);
 
@@ -433,7 +433,7 @@ namespace Trade::Charts
             }
             else
             {
-                vs->ModeBlendT += dt * 7.5f;
+                vs->ModeBlendT += dt * 5.55f;
                 if (vs->ModeBlendT >= 0.999f)
                     vs->ModeBlendT = 1.0f;
                 else

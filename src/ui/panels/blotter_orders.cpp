@@ -184,9 +184,11 @@ namespace Trade::Panels
                     if (o.IsTriggerOrder)
                     {
                         const SChar* tLbl = Trade::Tr(lang, S("新触发价"), S("TRIGGER PX"));
-                        UI::Text(
-                            S("tl"), FrameText(tLbl),
-                            UI::TextOptions{}.FontSize(10).FontFamily(Obsidian::FontForText(tLbl, true)).FontColor(Obsidian::CyanText()));
+                        UI::Text(S("tl"), FrameText(tLbl),
+                                 UI::TextOptions{}
+                                     .FontSize(Obsidian::HasCjk(tLbl) ? 11 : 10)
+                                     .FontFamily(Obsidian::FontForText(tLbl, true))
+                                     .FontColor(Obsidian::CyanText()));
                         const UI::NumberField::Result tr = UI::NumberField::Build(
                             S("blotter_amend_trig_field"), state->BlotterAmendTrigField, state->BlotterAmendTriggerPxDraft,
                             UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDec).Width(UI::SizePixels(116)));
@@ -196,9 +198,11 @@ namespace Trade::Panels
                     if (!o.IsTriggerOrder || o.OrdType == Trade::OrderType::Limit)
                     {
                         const SChar* lbl = Trade::Tr(lang, S("新限价"), S("NEW LIMIT PX"));
-                        UI::Text(
-                            S("l"), FrameText(lbl),
-                            UI::TextOptions{}.FontSize(10).FontFamily(Obsidian::FontForText(lbl, true)).FontColor(Obsidian::CyanText()));
+                        UI::Text(S("l"), FrameText(lbl),
+                                 UI::TextOptions{}
+                                     .FontSize(Obsidian::HasCjk(lbl) ? 11 : 10)
+                                     .FontFamily(Obsidian::FontForText(lbl, true))
+                                     .FontColor(Obsidian::CyanText()));
 
                         const UI::NumberField::Result pr = UI::NumberField::Build(
                             S("blotter_amend_px_field"), state->BlotterAmendPxField, state->BlotterAmendPxDraft,

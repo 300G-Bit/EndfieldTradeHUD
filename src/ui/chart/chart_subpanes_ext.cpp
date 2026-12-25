@@ -65,7 +65,7 @@ namespace Trade::Charts::Internal
             hBuf.Append(oS, obvCol, true);
             hBuf.Append(S("   "));
             hBuf.Append(sMa, maCol);
-            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 9));
+            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 10));
         }
         else if (kind == SubPaneKind::Cci)
         {
@@ -103,7 +103,7 @@ namespace Trade::Charts::Internal
             hBuf.Append(useChinese ? S("⠿ 顺势 CCI(20)   ") : S("⠿ CCI(20)   "));
             hBuf.Append(cVal, cciCol, true);
             hBuf.Append(S("   [+100 / -100]"));
-            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 9));
+            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 10));
         }
         else if (kind == SubPaneKind::Wr)
         {
@@ -132,7 +132,7 @@ namespace Trade::Charts::Internal
             hBuf.Append(useChinese ? S("⠿ 威廉 WR(14)   ") : S("⠿ WR(14)   "));
             hBuf.Append(wVal, wrCol, true);
             hBuf.Append(S("   [-20 / -80]"));
-            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 9));
+            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 10));
         }
         else if (kind == SubPaneKind::Cvd)
         {
@@ -212,7 +212,7 @@ namespace Trade::Charts::Internal
             hBuf.Append(sMa, maCol);
             hBuf.Append(S("   "));
             hBuf.Append(sDel, ind.CvdDelta[inspectIdx] >= 0.0 ? WellPositiveText(darkWell) : WellNegativeText(darkWell));
-            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 9));
+            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 10));
         }
         else if (kind == SubPaneKind::Roc)
         {
@@ -259,7 +259,7 @@ namespace Trade::Charts::Internal
             ColoredTextBuf hBuf = {};
             hBuf.Append(useChinese ? S("⠿ 变动率 ROC(12)   ") : S("⠿ ROC(12)   "));
             hBuf.Append(rS, ind.Roc12[inspectIdx] >= 0.0 ? WellPositiveText(darkWell) : WellNegativeText(darkWell), true);
-            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 9));
+            DrawColoredSpans(hBuf, hdrRect, Color(0x9AA29E), TabularFont(hdrFont, 10));
         }
 
         if (outPaneMin) *outPaneMin = paneMin;
@@ -493,7 +493,7 @@ namespace Trade::Charts
                 FormatSubPaneAxisValue(vLbl, 24, kind, lvlVal, spec.TickSize, false);
                 const i32 ly = ClampI32(gy, fullPlot.Top + 8, fullPlot.Bottom - 8);
                 Renderer::DrawString(FrameText(vLbl), {fullPlot.Right + 8, ly - 7, box.Right - 3, ly + 7}, axisTextCol,
-                                     TabularFont(Obsidian::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                     TabularFont(Obsidian::MonoFontFamily(), 10), Renderer::TextAlign::MiddleLeft,
                                      Renderer::TextOverflow::Hidden);
             }
 
@@ -515,7 +515,7 @@ namespace Trade::Charts
                     const i32 by = ClampI32(mouse.Y, fullPlot.Top + 9, fullPlot.Bottom - 9);
                     const Rect32 bRect = {fullPlot.Right + 2, by - 8, box.Right - 3, by + 8};
                     Obsidian::DrawClosedChamferTag(bRect, 4.0f, 1, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Cyan);
-                    Renderer::DrawString(FrameText(hStr), bRect, Obsidian::Tokens::Cyan, TabularFont(Obsidian::MonoFontFamily(), 9),
+                    Renderer::DrawString(FrameText(hStr), bRect, Obsidian::Tokens::Cyan, TabularFont(Obsidian::MonoFontFamily(), 10),
                                          Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
                 }
 
@@ -684,8 +684,8 @@ namespace Trade::Charts
         vs->TargetPanBarsF = Internal::ClampF32(vs->TargetPanBarsF, 0.0f, maxPanTarget);
 
         bool gliding = false;
-        Internal::DampF32(vs->VisibleBarsF, vs->TargetVisibleBarsF, 50.0f, dt, 0.003f, reduced, gliding);
-        Internal::DampF32(vs->PanBarsF, vs->TargetPanBarsF, 50.0f, dt, 0.003f, reduced, gliding);
+        Internal::DampF32(vs->VisibleBarsF, vs->TargetVisibleBarsF, 24.0f, dt, 0.003f, reduced, gliding);
+        Internal::DampF32(vs->PanBarsF, vs->TargetPanBarsF, 24.0f, dt, 0.003f, reduced, gliding);
         if (gliding) needAnim = true;
         g_detRt.HorizMoving = activeDrag || gliding;
 

@@ -302,7 +302,7 @@ namespace Trade::Panels
                 const bool nextZh = !Trade::IsZh(state->Engine.Language);
                 Trade::SetLanguage(&state->Engine, nextZh ? Trade::UiLang::ZhCN : Trade::UiLang::EnUS);
                 state->ChartView.UseChinese = nextZh;
-                Obsidian::SetLanguageTypography(nextZh);
+                UI::RequestNextFrame(UI::FrameReason::Layout);
                 break;
             }
             case CmdActionId::SwitchSim:
@@ -417,7 +417,7 @@ namespace Trade::Panels
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
-                             .Bold(isHighlighted)
+                             .FontWeight(isHighlighted ? Renderer::FontWeight::Medium : Renderer::FontWeight::Regular)
                              .FontFamily(Obsidian::FontForText(actTitle, false))
                              .FontColor(isHighlighted ? Obsidian::TitleText() : Obsidian::BodyText())
                              .TextWrap(UI::TextWrap::NoWrap)
@@ -432,7 +432,7 @@ namespace Trade::Panels
                 {
                     UI::Text(S("tag"), FrameText(actTag),
                              UI::TextOptions{}
-                                 .FontSize(9)
+                                 .FontSize(Obsidian::HasCjk(actTag) ? 11 : 10)
                                  .FontFamily(Obsidian::FontForText(actTag, true))
                                  .FontColor(Obsidian::CyanText())
                                  .TextWrap(UI::TextWrap::NoWrap));
@@ -465,7 +465,7 @@ namespace Trade::Panels
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
-                             .Bold()
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .FontFamily(Obsidian::DisplayFontFamily())
                              .FontColor(Obsidian::TitleText())
                              .TextWrap(UI::TextWrap::NoWrap)
@@ -476,7 +476,7 @@ namespace Trade::Panels
                     UI::Text(S("w"), FrameText(wTag),
                              UI::TextOptions{}
                                  .FlexShrink(0)
-                                 .FontSize(9)
+                                 .FontSize(isZh ? 11 : 10)
                                  .FontFamily(Obsidian::FontForText(wTag, true))
                                  .FontColor(Obsidian::AccentText())
                                  .TextWrap(UI::TextWrap::NoWrap));
@@ -530,6 +530,7 @@ namespace Trade::Panels
         i32 activatedEntryIdx = -1;
         bool directSymbolSubmitted = false;
 
+        const f32 palT = Obsidian::Motion::SampleEntrance(0xC9A1E001ull, 1ull, 155.0f, false);
         UI::BeginFloatingLayer(UI::Layer::Modal);
         UI::BeginContainer(S("cmd_palette_scrim"), UI::ElementOptions{}
                                                        .Position(UI::Position::Absolute)
@@ -543,7 +544,7 @@ namespace Trade::Panels
                                                        .Hoverable()
                                                        .Clickable()
                                                        .SuppressInteractionOverlays()
-                                                       .BackgroundColor(Obsidian::ModalScrim()));
+                                                       .BackgroundColor(Obsidian::ModalScrim().ScaleAlpha(palT)));
         {
             UI::Element& boxEl = UI::BeginContainer(S("cmd_palette_box"), UI::ElementOptions{}
                                                                               .Width(UI::SizePixels(boxW))
@@ -555,6 +556,7 @@ namespace Trade::Panels
                                                                               .FocusScope(true)
                                                                               .SuppressInteractionOverlays()
                                                                               .RenderBackground(Obsidian::RenderDarkChamferPanel));
+            Obsidian::Motion::ApplySlideEntrance(boxEl, palT, -6.0f, 0.0f, 0.45f);
             state->CmdPaletteScopeId = boxEl.ID;
             UI::PushFocusScope(boxEl.ID, {.HoldsCancel = true});
             {
@@ -572,12 +574,12 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .FlexShrink(1)
                                  .MinWidth(UI::SizePixels(0))
-                                 .FontSize(10)
-                                 .Bold()
+                                 .FontSize(isZh ? 11 : 10)
+                                 .FontWeight(Renderer::FontWeight::Medium)
                                  .FontFamily(Obsidian::FontForText(hdrTxt, true))
                                  .FontColor(Obsidian::AccentText())
                                  .TextWrap(UI::TextWrap::NoWrap));
-                    if (BuildToolbarPill(S("btn_close_cmd_palette"), S("ESC"), false, false, 19, 6, 9)) closeRequested = true;
+                    if (BuildToolbarPill(S("btn_close_cmd_palette"), S("ESC"), false, false, 20, 6, 10)) closeRequested = true;
                 }
                 UI::EndContainer();
 

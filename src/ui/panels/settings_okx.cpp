@@ -81,7 +81,7 @@ namespace Trade::Panels::SettingsDetail
                              UI::TextOptions{}
                                  .Width(UI::SizeFill())
                                  .FontSize(12)
-                                 .Bold()
+                                 .FontWeight(Renderer::FontWeight::Medium)
                                  .FontFamily(Obsidian::FontForText(live.StatusNote, true))
                                  .FontColor(live.Synced ? Obsidian::PositiveText() : Obsidian::TitleText())
                                  .TextWrap(UI::TextWrap::Wrap));
@@ -282,7 +282,7 @@ namespace Trade::Panels::SettingsDetail
                         UI::Text(S("lbl"), FrameText(saveTxt),
                                  UI::TextOptions{}
                                      .FontSize(12)
-                                     .Bold()
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .FontFamily(Obsidian::FontForText(saveTxt, false))
                                      .FontColor(Obsidian::Tokens::NearBlack));
                     }
@@ -342,7 +342,7 @@ namespace Trade::Panels::SettingsDetail
                         UI::Text(S("lbl"), FrameText(loginTxt),
                                  UI::TextOptions{}
                                      .FontSize(12)
-                                     .Bold()
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .FontFamily(Obsidian::FontForText(loginTxt, false))
                                      .FontColor(Obsidian::Tokens::NearBlack));
                     }

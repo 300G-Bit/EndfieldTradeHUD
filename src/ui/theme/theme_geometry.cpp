@@ -307,7 +307,7 @@ namespace Obsidian
     {
         const Rect32 r = el->Geometry.BorderRect;
         const bool dark = IsDark();
-        const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
         const Color baseTop = dark ? Tokens::DarkStatTop : Tokens::LightField;
@@ -327,7 +327,7 @@ namespace Obsidian
     void RenderMineralCardBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
-        const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
         Color top = Color::Lerp(Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.65f);

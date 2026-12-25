@@ -335,7 +335,7 @@ namespace Trade::Charts::Internal
             FormatPrice(pxLbl, 32, lvlPx, f.Spec->TickSize);
             const i32 lblY = ClampI32(gy, f.PricePlot.Top + 9, f.PricePlot.Bottom - 8);
             Renderer::DrawString(FrameText(pxLbl), {f.PricePlot.Right + 8, lblY - 7, f.Box.Right - 3, lblY + 7}, lblCol,
-                                 TabularFont(Obsidian::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 TabularFont(Obsidian::MonoFontFamily(), 10), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Hidden);
         }
 
@@ -649,10 +649,10 @@ namespace Trade::Charts::Internal
                     SStr_Format(bTag, S(" BASE %s "), bPx);
                 const Font::Family tagFont = ctx.UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
                 const SString sTag = FrameText(bTag);
-                const Renderer::FontSpec tagFontSpec = TabularFont(tagFont, 9, Renderer::FontStyle_Bold);
+                const Renderer::FontSpec tagFontSpec = TabularFont(tagFont, ctx.UseChinese ? 11 : 10, Renderer::FontStyle_Bold);
                 const Size16 tsz = Renderer::MeasureString(sTag, tagFontSpec);
-                const i32 tagTop = ClampI32(iBaseY - 15, ctx.Plot.Top + 2, ctx.Plot.Top + ctx.PriceH - 16);
-                const Rect32 tagRect = {ctx.Plot.Left + 6, tagTop, ctx.Plot.Left + 12 + (i32)tsz.Width, tagTop + 14};
+                const i32 tagTop = ClampI32(iBaseY - 17, ctx.Plot.Top + 2, ctx.Plot.Top + ctx.PriceH - 18);
+                const Rect32 tagRect = {ctx.Plot.Left + 6, tagTop, ctx.Plot.Left + 12 + (i32)tsz.Width, tagTop + 16};
                 Obsidian::DrawClosedChamferTag(tagRect, 4.0f, 0, Obsidian::Tokens::ObsidianBezel, Color(0x3E4441));
                 Renderer::DrawString(sTag, tagRect, Obsidian::Tokens::MicroTagText, tagFontSpec, Renderer::TextAlign::Center,
                                      Renderer::TextOverflow::Hidden);
@@ -695,9 +695,7 @@ namespace Trade::Charts::Internal
 
         if (f.Vs->ModeBlendT < 1.0f && f.Vs->PrevMode != f.Vs->ActiveMode)
         {
-            const f32 t = ClampF32(f.Vs->ModeBlendT, 0.0f, 1.0f);
-            const f32 inv = 1.0f - t;
-            const f32 eased = 1.0f - inv * inv * inv;
+            const f32 eased = Obsidian::Motion::EaseOut(ClampF32(f.Vs->ModeBlendT, 0.0f, 1.0f));
 
             Renderer::PushOpacity(1.0f - eased);
             DrawPriceSeriesForMode(f.Vs->PrevMode, sctx);

@@ -641,6 +641,23 @@ namespace Trade::I18n
         return Tr(lang, S("默认隐藏右上角 [↗] 按钮，直接按住模块顶栏或副图标题栏拖动即可提取为独立浮动窗口"),
                   S("Hidden by default — drag any module bezel or sub-chart header directly to float as an OS window"));
     }
+    const SChar* SettingsFontStackLabel(UiLang lang) noexcept
+    {
+        return Tr(lang, S("字体渲染引擎"), S("Font Rendering Stack"));
+    }
+    const SChar* SettingsFontStackDesc(UiLang lang) noexcept
+    {
+        return Tr(lang, S("默认启用 Windows ClearType 像素网格微调字体栈（与 Argus 同级锐度），或切换为内嵌工业字库"),
+                  S("Default to Windows ClearType grid-fitted font stack (Argus-grade sharpness) or bundled CAD fonts"));
+    }
+    const SChar* SettingsFontNative(UiLang lang) noexcept
+    {
+        return Tr(lang, S("系统锐利 (ClearType)"), S("System Crisp (ClearType)"));
+    }
+    const SChar* SettingsFontBundled(UiLang lang) noexcept
+    {
+        return Tr(lang, S("内嵌工业 (Harmony/Noto)"), S("Bundled CAD (Harmony/Noto)"));
+    }
     const SChar* SettingsChartModeLabel(UiLang lang) noexcept
     {
         return ActiveTable(lang).SettingsChartModeLabel;

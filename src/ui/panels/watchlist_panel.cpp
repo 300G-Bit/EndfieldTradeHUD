@@ -66,26 +66,26 @@ namespace Trade::Panels
                 Obsidian::BuildSteppedUnitGroove(S("unit_01"), S("UNIT // #01"));
 
                 // Filter tabs: wf_all | wf_fav | wf_stock | wf_swap | wf_spot + btn_watch_add (fits on 1 line in both ZH and EN)
-                const u16 wfPad = isZh ? 5 : 4;
-                const u8 wfFont = isZh ? 10 : 9;
+                const u16 wfPad = 4;
+                const u8 wfFont = isZh ? 11 : 10;
                 UI::BeginContainer(
                     S("watch_filter_row"),
-                    UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(isZh ? 3 : 2));
+                    UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap(true).AlignItems(UI::AlignItems::Center).Gap(isZh ? 2 : 2));
                 {
-                    if (BuildToolbarPill(S("wf_all"), I18n::WatchFilterAll(lang), state->WatchFilter == 0, false, 21, wfPad, wfFont))
+                    if (BuildToolbarPill(S("wf_all"), I18n::WatchFilterAll(lang), state->WatchFilter == 0, false, 22, wfPad, wfFont))
                         state->WatchFilter = 0;
-                    if (BuildToolbarPill(S("wf_fav"), I18n::WatchFilterFav(lang), state->WatchFilter == 1, false, 21, wfPad, wfFont))
+                    if (BuildToolbarPill(S("wf_fav"), I18n::WatchFilterFav(lang), state->WatchFilter == 1, false, 22, wfPad, wfFont))
                         state->WatchFilter = 1;
-                    if (BuildToolbarPill(S("wf_stock"), I18n::WatchFilterStock(lang), state->WatchFilter == 2, true, 21, wfPad, wfFont))
+                    if (BuildToolbarPill(S("wf_stock"), I18n::WatchFilterStock(lang), state->WatchFilter == 2, true, 22, wfPad, wfFont))
                         state->WatchFilter = 2;
-                    if (BuildToolbarPill(S("wf_swap"), I18n::WatchFilterSwap(lang), state->WatchFilter == 3, false, 21, wfPad, wfFont))
+                    if (BuildToolbarPill(S("wf_swap"), I18n::WatchFilterSwap(lang), state->WatchFilter == 3, false, 22, wfPad, wfFont))
                         state->WatchFilter = 3;
-                    if (BuildToolbarPill(S("wf_spot"), I18n::WatchFilterSpot(lang), state->WatchFilter == 4, false, 21, wfPad, wfFont))
+                    if (BuildToolbarPill(S("wf_spot"), I18n::WatchFilterSpot(lang), state->WatchFilter == 4, false, 22, wfPad, wfFont))
                         state->WatchFilter = 4;
 
                     UI::MakeElement(S("wf_sp"), UI::ElementOptions{}.FlexGrow(1).MinWidth(UI::SizePixels(1)).Height(UI::SizePixels(1)));
 
-                    if (BuildToolbarPill(S("btn_watch_add"), I18n::WatchAddBtn(lang), state->WatchAddOpen, true, 21, isZh ? 6 : 4, wfFont))
+                    if (BuildToolbarPill(S("btn_watch_add"), I18n::WatchAddBtn(lang), state->WatchAddOpen, true, 22, isZh ? 5 : 4, wfFont))
                     {
                         state->WatchAddOpen = !state->WatchAddOpen;
                         if (state->WatchAddOpen)
@@ -105,14 +105,16 @@ namespace Trade::Panels
                 // Inline OKX Full Catalog Search & Add Drawer (Virtualized UI::ListView over up to 2,048 instruments)
                 if (state->WatchAddOpen)
                 {
-                    UI::BeginContainer(S("watch_add_drawer"), UI::ElementOptions{}
-                                                                  .Width(UI::SizeFill())
-                                                                  .Padding(UI::Padding(6))
-                                                                  .Column()
-                                                                  .Gap(5)
-                                                                  .BackgroundColor(Obsidian::WellBg())
-                                                                  .Border(UI::Border(1, 1, 1, 2))
-                                                                  .BorderColor(Obsidian::CyanBorder()));
+                    const f32 drwT = Obsidian::Motion::SampleEntrance(0xADDD0A01ull, 1ull, 155.0f, false);
+                    UI::Element& drawerEl = UI::BeginContainer(S("watch_add_drawer"), UI::ElementOptions{}
+                                                                                          .Width(UI::SizeFill())
+                                                                                          .Padding(UI::Padding(6))
+                                                                                          .Column()
+                                                                                          .Gap(5)
+                                                                                          .BackgroundColor(Obsidian::WellBg())
+                                                                                          .Border(UI::Border(1, 1, 1, 2))
+                                                                                          .BorderColor(Obsidian::CyanBorder()));
+                    Obsidian::Motion::ApplySlideEntrance(drawerEl, drwT, 4.0f, 0.0f, 0.45f);
                     {
                         const UI::TextInput::Result sRes = UI::TextInput::Build(S("watch_search_input"), state->WatchSearchInput,
                                                                                 UI::TextInput::Options{}
@@ -144,17 +146,17 @@ namespace Trade::Panels
                         {
                             UI::BeginContainer(S("cat_pills"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(3));
                             {
-                                if (BuildToolbarPill(S("cat_f_all"), I18n::WatchFilterAll(lang), state->CatalogFilter == 0, false, 19, 4,
-                                                     9))
+                                if (BuildToolbarPill(S("cat_f_all"), I18n::WatchFilterAll(lang), state->CatalogFilter == 0, false, 21, 4,
+                                                     isZh ? 11 : 10))
                                     state->CatalogFilter = 0;
-                                if (BuildToolbarPill(S("cat_f_stock"), I18n::WatchFilterStock(lang), state->CatalogFilter == 1, true, 19, 4,
-                                                     9))
+                                if (BuildToolbarPill(S("cat_f_stock"), I18n::WatchFilterStock(lang), state->CatalogFilter == 1, true, 21, 4,
+                                                     isZh ? 11 : 10))
                                     state->CatalogFilter = 1;
-                                if (BuildToolbarPill(S("cat_f_swap"), I18n::WatchFilterSwap(lang), state->CatalogFilter == 2, false, 19, 4,
-                                                     9))
+                                if (BuildToolbarPill(S("cat_f_swap"), I18n::WatchFilterSwap(lang), state->CatalogFilter == 2, false, 21, 4,
+                                                     isZh ? 11 : 10))
                                     state->CatalogFilter = 2;
-                                if (BuildToolbarPill(S("cat_f_spot"), I18n::WatchFilterSpot(lang), state->CatalogFilter == 3, false, 19, 4,
-                                                     9))
+                                if (BuildToolbarPill(S("cat_f_spot"), I18n::WatchFilterSpot(lang), state->CatalogFilter == 3, false, 21, 4,
+                                                     isZh ? 11 : 10))
                                     state->CatalogFilter = 3;
                             }
                             UI::EndContainer();
@@ -167,7 +169,7 @@ namespace Trade::Panels
                             UI::Text(S("cat_cnt"), FrameText(catStat),
                                      UI::TextOptions{}
                                          .FlexShrink(0)
-                                         .FontSize(9)
+                                         .FontSize(isZh ? 11 : 10)
                                          .FontFamily(Obsidian::FontForText(catStat, true))
                                          .FontColor(Obsidian::SteelText())
                                          .TextWrap(UI::TextWrap::NoWrap));
@@ -217,7 +219,7 @@ namespace Trade::Panels
                             UI::Text(S("cat_empty"), FrameText(noMatch),
                                      UI::TextOptions{}
                                          .Width(UI::SizeFill())
-                                         .FontSize(10)
+                                         .FontSize(isZh ? 11 : 10)
                                          .FontFamily(Obsidian::FontForText(noMatch, false))
                                          .FontColor(Obsidian::SteelText())
                                          .TextWrap(UI::TextWrap::Wrap));
@@ -285,8 +287,8 @@ namespace Trade::Panels
                                                 UI::Text(S("id"), FrameText(cat.InstId),
                                                          UI::TextOptions{}
                                                              .Width(UI::SizeFill())
-                                                             .FontSize(10)
-                                                             .Bold()
+                                                             .FontSize(11)
+                                                             .FontWeight(Renderer::FontWeight::Medium)
                                                              .FontFamily(Obsidian::DisplayFontFamily())
                                                              .FontColor(Obsidian::TitleText())
                                                              .TextWrap(UI::TextWrap::NoWrap)
@@ -294,7 +296,7 @@ namespace Trade::Panels
                                                 UI::Text(S("px"), FrameText(metaStr),
                                                          UI::TextOptions{}
                                                              .Width(UI::SizeFill())
-                                                             .FontSize(9)
+                                                             .FontSize(isZh ? 11 : 10)
                                                              .FontFamily(Obsidian::FontForText(metaStr, true))
                                                              .FontColor(cat.Category == Trade::InstCategory::UsStock
                                                                             ? Obsidian::CyanText()
@@ -310,7 +312,7 @@ namespace Trade::Panels
                                                 UI::Text(S("added"), FrameText(addedTxt),
                                                          UI::TextOptions{}
                                                              .FlexShrink(0)
-                                                             .FontSize(9)
+                                                             .FontSize(isZh ? 11 : 10)
                                                              .FontFamily(Obsidian::FontForText(addedTxt, true))
                                                              .FontColor(Obsidian::PositiveText()));
                                             }
@@ -433,7 +435,7 @@ namespace Trade::Panels
                     UI::Text(S("sort_lbl"), FrameText(sortTag),
                              UI::TextOptions{}
                                  .FlexShrink(0)
-                                 .FontSize(9)
+                                 .FontSize(isZh ? 11 : 10)
                                  .FontFamily(Obsidian::FontForText(sortTag, true))
                                  .FontColor(Obsidian::SteelText())
                                  .TextWrap(UI::TextWrap::NoWrap));
@@ -597,7 +599,7 @@ namespace Trade::Panels
                                                  .FlexShrink(1)
                                                  .MinWidth(UI::SizePixels(0))
                                                  .FontSize(11)
-                                                 .Bold()
+                                                 .FontWeight(Renderer::FontWeight::Medium)
                                                  .FontFamily(Obsidian::DisplayFontFamily())
                                                  .FontColor(active ? Obsidian::ActivePlateText() : Obsidian::BodyText())
                                                  .TextWrap(UI::TextWrap::NoWrap)
@@ -666,7 +668,7 @@ namespace Trade::Panels
                                          UI::TextOptions{}
                                              .FlexShrink(1)
                                              .MinWidth(UI::SizePixels(0))
-                                             .FontSize(10)
+                                             .FontSize(isZh ? 11 : 10)
                                              .FontFamily(Obsidian::FontForText(tpBuf, true))
                                              .FontColor(tpCol)
                                              .TextWrap(UI::TextWrap::NoWrap)
@@ -675,7 +677,7 @@ namespace Trade::Panels
                                          UI::TextOptions{}
                                              .FlexShrink(0)
                                              .FontSize(11)
-                                             .Bold()
+                                             .FontWeight(Renderer::FontWeight::Medium)
                                              .TabularNums(true)
                                              .FontFamily(Obsidian::MonoFontFamily())
                                              .FontColor(active ? Obsidian::ActivePlateText() : Obsidian::BodyText())

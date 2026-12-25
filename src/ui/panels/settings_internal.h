@@ -14,6 +14,8 @@ namespace Trade::Panels::SettingsDetail
     void BeginSettingBlockCard(const SChar* id, Icons::Id icon, const SChar* title, const SChar* desc);
     void EndSettingBlockCard();
 
-    // Category pane implemented in settings_okx.cpp
+    // Category panes implemented in settings_workspace.cpp & settings_okx.cpp
+    void BuildSimSettingsPane(AppState* state, Trade::UiLang lang);
+    void BuildChartSettingsPane(AppState* state, Trade::UiLang lang);
     void BuildOkxAccountSettingsPane(AppState* state, Trade::UiLang lang);
 } // namespace Trade::Panels::SettingsDetail

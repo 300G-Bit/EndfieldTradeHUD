@@ -35,8 +35,8 @@ Follow LoopUI's strict downward layering (`app.cpp` -> `ui/` -> `services/` -> `
 src/
 ├── core/        # Pure POD types, math/formatters, i18n (.h + .cpp); zero UI/network/OS deps
 ├── engine/      # Pure paper-trading ledger, FIFO queue matching (paper_book_exec.cpp, paper_match_loop.cpp), risk, technicals, candle_vault (.obk), persistence (+ paper_storage_prefs.cpp); zero UI/network deps
-├── services/    # External I/O & platform backends (okx/ incl. okx_l2_book/okx_candle_cache/okx_engine_apply, window_placement*, indicator_satellite*); OS headers isolated to *_win32.cpp
-├── ui/          # Modular Industrial v3 theme (theme/obsidian_theme.h), charts/10 sub-indicators/orderbook (+ orderbook_tape.cpp)/step-wall depth (chart/), UI panels (panels/ incl. blotter_orders.cpp, order_preview_telemetry.cpp)
+├── services/    # External I/O & platform backends (okx/ incl. okx_l2_book/okx_candle_cache/okx_engine_apply, window_placement*, indicator_satellite* IPC v7); OS headers isolated to *_win32.cpp
+├── ui/          # Modular Industrial v3 theme (theme/obsidian_theme.h, theme/theme_motion.cpp), charts/10 sub-indicators/orderbook (+ orderbook_tape.cpp)/step-wall depth (chart/), UI panels (panels/ incl. blotter_orders.cpp, order_preview_telemetry.cpp, settings_workspace.cpp)
 └── app.cpp      # Thin App::Configure/Initialize/Begin/Build/End/Shutdown orchestrator (~220-350 lines)
 tests/
 ├── app.test                      # End-to-end LoopUI automation suite (Top-Chart/Bottom-3-Deck, 10 sub-indicators, detach/dock, blotter, settings)

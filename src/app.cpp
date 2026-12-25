@@ -90,7 +90,7 @@ namespace App
             g->ChartView.ModeBlendT = 1.0f;
         }
         Trade::Panels::SyncChartSubIndicatorsFromPrefs(g);
-        Obsidian::SetLanguageTypography(g->ChartView.UseChinese);
+        Obsidian::SetTypographyConfig(g->ChartView.UseChinese, g->Engine.Prefs.UseBundledFonts);
 
         g->SimCapitalDraft = g->Engine.Prefs.SimInitialUsdt;
         g->TicketSide = Trade::OrderSide::Buy;
@@ -140,6 +140,10 @@ namespace App
         }
         Trade::Panels::SyncMasterSatellitesBeginFrame(g);
         Trade::Panels::FlushEngineToast(g);
+        const bool isZh = Trade::IsZh(g->Engine.Language);
+        g->ChartView.UseChinese = isZh;
+        Obsidian::SetTypographyConfig(isZh, g->Engine.Prefs.UseBundledFonts);
+        Obsidian::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
         g->FrameStartLedgerRev = g->Engine.SimLedger.TableRevision;
         g->FrameStartSelectedInst = g->Engine.SelectedInstrument;
         g->FrameStartSelectedBar = g->Engine.SelectedBarIndex;
@@ -164,10 +168,6 @@ namespace App
         }
 
         if (!g) return;
-        const bool isZh = Trade::IsZh(g->Engine.Language);
-        g->ChartView.UseChinese = isZh;
-        Obsidian::SetLanguageTypography(isZh);
-        Obsidian::SetLightChartPaperWell(g->Engine.Prefs.LightChartPaperWell);
 
         Trade::Panels::BuildTopAppBar(g);
 
@@ -179,23 +179,51 @@ namespace App
                                               .Padding(UI::Padding((u16)UI::AppBar::Height(), 0, 0, 0))
                                               .Overflow(UI::Overflow::Hidden));
         {
+            const f32 pageT = Obsidian::Motion::SampleEntrance(0xA99B0001ull, g->SettingsOpen ? 2ull : 1ull, 165.0f, true);
             if (g->SettingsOpen)
             {
+                UI::Element& pageWrap =
+                    UI::BeginContainer(S("settings_motion_wrap"),
+                                       UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Column());
+                Obsidian::Motion::ApplySlideEntrance(pageWrap, pageT, 5.0f);
                 Trade::Panels::BuildSettingsPage(g);
+                UI::EndContainer();
             }
             else
             {
+                UI::Element& wsWrap =
+                    UI::BeginContainer(S("workspace_motion_wrap"),
+                                       UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Column());
+                Obsidian::Motion::ApplySlideEntrance(wsWrap, pageT, 4.0f);
                 Trade::Panels::BuildTelemetryStrip(g);
 
                 UI::BeginContainer(S("workspace"),
                                    UI::ElementOptions{}.Width(UI::SizeFill()).FlexGrow(1).MinHeight(UI::SizePixels(0)).Row().Gap(0));
                 {
                     Trade::Panels::BuildCenterStage(g);
-                    if (g->Engine.Prefs.ShowRightOrderRail)
+                    const f32 railT = Obsidian::Motion::SampleState(0x2A11D002ull, g->Engine.Prefs.ShowRightOrderRail ? 1.0f : 0.0f, 185.0f,
+                                                                    Obsidian::Motion::Curve::EaseMove);
+                    if (g->Engine.Prefs.ShowRightOrderRail || railT > 0.005f)
                     {
-                        Trade::Panels::BuildRightRail(g);
+                        if (Obsidian::Motion::IsInstant() || railT >= 0.998f)
+                        {
+                            Trade::Panels::BuildRightRail(g);
+                        }
+                        else
+                        {
+                            const u16 clipW = (u16)(268.0f * railT + 0.5f);
+                            UI::Element& railClip = UI::BeginContainer(S("right_rail_clip"), UI::ElementOptions{}
+                                                                                                 .FlexShrink(0)
+                                                                                                 .Width(UI::SizePixels(clipW))
+                                                                                                 .Height(UI::SizeFill())
+                                                                                                 .Overflow(UI::Overflow::Hidden));
+                            Obsidian::Motion::ApplySlideEntrance(railClip, railT, 0.0f, 12.0f, 0.0f);
+                            Trade::Panels::BuildRightRail(g);
+                            UI::EndContainer();
+                        }
                     }
                 }
+                UI::EndContainer();
                 UI::EndContainer();
             }
         }

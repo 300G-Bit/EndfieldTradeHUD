@@ -72,7 +72,7 @@ namespace Trade::Charts::Internal
                 Renderer::FillRect(box, pulseCol.WithOpacity(0.14f * g_tapeAnim.TopTradePulseT));
             }
 
-            const f32 hotT = el->State.SampleHotT();
+            const f32 hotT = Obsidian::Motion::SampleHover(el);
             if (hotT > 0.005f)
             {
                 Renderer::FillRect(box, Color(255, 255, 255, (u8)(18.0f * hotT)));
@@ -183,14 +183,14 @@ namespace Trade::Charts::Internal
                          UI::TextOptions{}
                              .FlexGrow(1)
                              .MinWidth(UI::SizePixels(0))
-                             .FontSize(9)
+                             .FontSize(useChinese ? 11 : 10)
                              .FontFamily(labelFont)
                              .FontColor(Color(0x848C88))
                              .TextWrap(UI::TextWrap::NoWrap));
                 UI::Text(S("h_sz"), FrameText(useChinese ? S("数量") : S("SIZE")),
                          UI::TextOptions{}
                              .Width(UI::SizePixels(62))
-                             .FontSize(9)
+                             .FontSize(useChinese ? 11 : 10)
                              .FontFamily(labelFont)
                              .FontColor(Color(0x848C88))
                              .TextAlign(Renderer::TextAlign::MiddleRight)
@@ -198,7 +198,7 @@ namespace Trade::Charts::Internal
                 UI::Text(S("h_tm"), FrameText(useChinese ? S("时间") : S("TIME")),
                          UI::TextOptions{}
                              .Width(UI::SizePixels(54))
-                             .FontSize(9)
+                             .FontSize(useChinese ? 11 : 10)
                              .FontFamily(labelFont)
                              .FontColor(Color(0x848C88))
                              .TextAlign(Renderer::TextAlign::MiddleRight)
@@ -218,9 +218,12 @@ namespace Trade::Charts::Internal
                                                       .Row()
                                                       .JustifyContent(UI::JustifyContent::Center));
                 {
-                    UI::Text(
-                        S("msg"), FrameText(useChinese ? S("暂无逐笔成交数据") : S("NO RECENT TRADES")),
-                        UI::TextOptions{}.FontSize(10).FontFamily(labelFont).FontColor(Color(0x848C88)).TextWrap(UI::TextWrap::NoWrap));
+                    UI::Text(S("msg"), FrameText(useChinese ? S("暂无逐笔成交数据") : S("NO RECENT TRADES")),
+                             UI::TextOptions{}
+                                 .FontSize(useChinese ? 11 : 10)
+                                 .FontFamily(labelFont)
+                                 .FontColor(Color(0x848C88))
+                                 .TextWrap(UI::TextWrap::NoWrap));
                 }
                 UI::EndContainer();
             }
@@ -257,7 +260,7 @@ namespace Trade::Charts::Internal
                                      .FlexGrow(1)
                                      .MinWidth(UI::SizePixels(0))
                                      .FontSize(compact ? 10 : 11)
-                                     .Bold()
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .FontFamily(Obsidian::MonoFontFamily())
                                      .FontColor(pxCol)
                                      .TabularNums(true)
@@ -276,7 +279,7 @@ namespace Trade::Charts::Internal
                         UI::Text(S("tm"), FrameText(tmTxt),
                                  UI::TextOptions{}
                                      .Width(UI::SizePixels(54))
-                                     .FontSize(9)
+                                     .FontSize(10)
                                      .FontFamily(Obsidian::MonoFontFamily())
                                      .FontColor(Color(0x747C78))
                                      .TextAlign(Renderer::TextAlign::MiddleRight)

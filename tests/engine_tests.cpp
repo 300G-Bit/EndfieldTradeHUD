@@ -360,6 +360,8 @@ namespace
         engSave->Prefs.ShowSubMacd = false;
         engSave->Prefs.ShowSubRsi = true;
         engSave->Prefs.ShowSubKdj = true;
+        CHECK_TRUE(!engSave->Prefs.UseBundledFonts);
+        engSave->Prefs.UseBundledFonts = true;
         engSave->Prefs.ShowSubAtr = true;
         Trade::SaveEngineState(engSave);
         CHECK_TRUE(FileSystem::Exists(engSave->PersistFilePath));
@@ -385,6 +387,12 @@ namespace
         CHECK_TRUE(engLoad->Prefs.ShowSubRsi);
         CHECK_TRUE(engLoad->Prefs.ShowSubKdj);
         CHECK_TRUE(engLoad->Prefs.ShowSubAtr);
+        CHECK_TRUE(engLoad->Prefs.UseBundledFonts);
+
+        engLoad->Prefs.UseBundledFonts = false;
+        Trade::SaveEngineState(engLoad);
+        Trade::EngineState* engLoadNative = MakeFreshEngine(scratch.Arena, tempDir, false);
+        CHECK_TRUE(!engLoadNative->Prefs.UseBundledFonts);
 
         Harness::Platform::RemoveTree(tempDir);
         SArena_EndScratch(scratch);
@@ -537,7 +545,7 @@ int main()
         printf("%s %s\n", ok ? "PASS" : "FAIL", c_tests[i].Name);
     }
 
-    const u32 extraTotal = 4 + 8;
+    const u32 extraTotal = 4 + 10;
     failedCases += RunStreamVaultTests(g_testArena, &g_checks, &g_failures);
     failedCases += RunMatchingMicrostructureTests(g_testArena, &g_checks, &g_failures);
 

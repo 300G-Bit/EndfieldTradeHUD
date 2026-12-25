@@ -6,7 +6,7 @@
 namespace Trade::Satellite::Detail
 {
     inline constexpr u32 kShmMagic = 0x45465341u; // 'EFSA'
-    inline constexpr u32 kShmVersion = 6u;
+    inline constexpr u32 kShmVersion = 7u;
     inline constexpr i32 kSatMinWidth = 360;
     inline constexpr i32 kSatMinHeight = 160;
     inline constexpr i32 kSatDefaultWidth = 720;
@@ -47,7 +47,8 @@ namespace Trade::Satellite::Detail
         u32 HoverInspectIdx;
         u8 HoverActive;
         u8 MagneticSnap;
-        u8 Reserved[2];
+        u8 UseBundledFonts;
+        u8 Reserved;
     };
 
     struct TopBboQuote
@@ -164,6 +165,7 @@ namespace Trade::Satellite::Detail
         bool LightPaperWell;
         bool HoverActive;
         bool MagneticSnap;
+        bool UseBundledFonts;
         UiLang Language;
         f32 VisibleBarsF;
         f32 PanBarsF;

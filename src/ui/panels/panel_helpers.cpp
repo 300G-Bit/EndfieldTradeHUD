@@ -582,11 +582,7 @@ namespace Trade::Panels
         state->ChartView.PanBarsF = 0.0f;
         state->ChartView.TargetPanBarsF = 0.0f;
         state->ChartView.PanVelocityF = 0.0f;
-        if (changed && !UI::IsAutomated() && !UI::GetEnvironment().ReducedMotion && !UI::Settings::IsMotionReduced())
-        {
-            state->ScrambleInstIdx = instIdx;
-            state->ScrambleStartUs = UI::GetFrameTimeUs();
-        }
+        if (changed) state->ScrambleStartUs = 0ull;
         state->ChartPostOnly = false;
         state->ChartDraftWasActive = false;
         ResetChartOrderFields(state);
@@ -739,29 +735,29 @@ namespace Trade::Panels
     // Tactile Obsidian chamfered pill button (Anodized Mineral Plate for active mode/tab, Cyan for active overlay)
     bool BuildToolbarPill(const SChar* id, const SChar* label, bool active, bool overlayAccent, u16 heightPx, u16 padX, u8 fontSize)
     {
-        UI::ElementRenderFn bgFn = Obsidian::RenderToolbarPillBg;
-        Color textCol = Obsidian::SecondaryText();
-        if (active)
+        const Color idleCol = Obsidian::SecondaryText();
+        const Color actCol = overlayAccent ? Obsidian::CyanText() : Obsidian::ActivePlateText();
+        UI::Element& btnEl = UI::Button::Begin(id, UI::Button::Options{}
+                                                       .FlexShrink(0)
+                                                       .Height(UI::SizePixels(heightPx))
+                                                       .Padding(UI::Padding(0, padX))
+                                                       .Border(UI::Border(0))
+                                                       .BackgroundColor(Color(0, 0, 0, 0))
+                                                       .JustifyContent(UI::JustifyContent::Center)
+                                                       .AlignItems(UI::AlignItems::Center)
+                                                       .KeyboardFocusable(false)
+                                                       .SuppressInteractionOverlays()
+                                                       .RenderBackground(Obsidian::RenderToolbarPillAnimatedBg));
+        const f32 activeT = Obsidian::Motion::SampleState(btnEl.ID.Value ^ 0x51A9F301ull, active ? 1.0f : 0.0f, 167.0f);
+        Obsidian::Detail::RecordPillVisual(btnEl.ID.Value, activeT, active, overlayAccent, false);
         {
-            bgFn = overlayAccent ? Obsidian::RenderActiveOverlayBtnBg : Obsidian::RenderActiveModeBtnBg;
-            textCol = overlayAccent ? Obsidian::CyanText() : Obsidian::ActivePlateText();
-        }
-
-        UI::Button::Begin(id, UI::Button::Options{}
-                                  .FlexShrink(0)
-                                  .Height(UI::SizePixels(heightPx))
-                                  .Padding(UI::Padding(0, padX))
-                                  .Border(UI::Border(0))
-                                  .BackgroundColor(Color(0, 0, 0, 0))
-                                  .JustifyContent(UI::JustifyContent::Center)
-                                  .AlignItems(UI::AlignItems::Center)
-                                  .KeyboardFocusable(false)
-                                  .SuppressInteractionOverlays()
-                                  .RenderBackground(bgFn));
-        {
+            const u8 safeSz = Obsidian::HasCjk(label) && fontSize < 11 ? 11 : (fontSize < 10 ? 10 : fontSize);
             UI::TextOptions txtOpts{};
-            txtOpts.FontSize(fontSize).FontFamily(Obsidian::FontForText(label, false)).FontColor(textCol).TextWrap(UI::TextWrap::NoWrap);
-            if (active) txtOpts.Bold();
+            txtOpts.FontSize(safeSz)
+                .FontFamily(Obsidian::FontForText(label, false))
+                .FontColor(Color::Lerp(idleCol, actCol, activeT))
+                .TextWrap(UI::TextWrap::NoWrap);
+            if (active || activeT > 0.55f) txtOpts.FontWeight(Obsidian::EmphasisWeight(safeSz));
             UI::Text(S("lbl"), Trade::FrameText(label), txtOpts);
         }
         const UI::ElementResult res = UI::Button::End();

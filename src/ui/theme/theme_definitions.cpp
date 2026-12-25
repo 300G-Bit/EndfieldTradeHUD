@@ -6,24 +6,24 @@ namespace Obsidian
     namespace
     {
         bool g_fontsRegistered = false;
+        bool g_bundledFontsLoaded = false;
         bool g_hasHarmony = false;
         bool g_hasNotoSc = false;
         bool g_chineseTypographyActive = true;
+        bool g_useBundledFonts = false;
         bool g_lightChartPaperWell = false;
+        SArena* g_permArena = nullptr;
+        SChar g_exeDir[FileSystem::MaxPathLength] = {};
+
+        Font::Family g_nativeUiFont = Font::SystemUI;
+        Font::Family g_nativeDisplayFont = Font::SystemUI;
+        Font::Family g_nativeCjkFont = Font::SystemUI;
+        Font::Family g_nativeMonoFont = Font::Monospace;
 
         Font::Family g_uiFont = Font::SystemUI;
         Font::Family g_displayFont = Font::SystemUI;
         Font::Family g_cjkFont = Font::SystemUI;
         Font::Family g_monoFont = Font::Monospace;
-
-        u32 DetScrambleHash(u32 n)
-        {
-            u32 x = (n ^ 0x9E3779B9u) * 0x85EBCA6Bu;
-            x ^= (x >> 13);
-            x *= 0xC2B2AE35u;
-            x ^= (x >> 16);
-            return x;
-        }
 
         bool LoadAndRegisterFontFile(SArena* permanentArena, const SChar* path)
         {
@@ -318,8 +318,8 @@ namespace Obsidian
             SStr_Copy(d.Name, S("Obsidian Draft CAD"));
             d.Appearance = UI::Theme::Appearance::Dark;
             d.FontSize = 13;
-            d.FontFamily = Font::SystemUI;
-            d.MonoFontFamily = Font::FamilyOf(S("Consolas"));
+            d.FontFamily = Font::FamilyOf(S("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"));
+            d.MonoFontFamily = Font::FamilyOf(S("Cascadia Mono, Cascadia Code, Consolas, Microsoft YaHei UI"));
             d.Radii = {0, 0};
             d.FollowsAccent = false;
 
@@ -381,8 +381,8 @@ namespace Obsidian
             SStr_Copy(d.Name, S("Obsidian Mineral Blueprint"));
             d.Appearance = UI::Theme::Appearance::Light;
             d.FontSize = 13;
-            d.FontFamily = Font::SystemUI;
-            d.MonoFontFamily = Font::FamilyOf(S("Consolas"));
+            d.FontFamily = Font::FamilyOf(S("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"));
+            d.MonoFontFamily = Font::FamilyOf(S("Cascadia Mono, Cascadia Code, Consolas, Microsoft YaHei UI"));
             d.Radii = {0, 0};
             d.FollowsAccent = false;
 
@@ -436,40 +436,88 @@ namespace Obsidian
         return def;
     }
 
+    namespace
+    {
+        void EnsureBundledFontsLoaded()
+        {
+            if (g_bundledFontsLoaded || !g_permArena) return;
+            g_bundledFontsLoaded = true;
+
+            LoadFontWithFallback(g_permArena, g_exeDir, S("HarmonyOS_Sans_Light.ttf"), S("assets/fonts/HarmonyOS_Sans_Light.ttf"));
+            const bool hReg =
+                LoadFontWithFallback(g_permArena, g_exeDir, S("HarmonyOS_Sans_Regular.ttf"), S("assets/fonts/HarmonyOS_Sans_Regular.ttf"));
+            LoadFontWithFallback(g_permArena, g_exeDir, S("HarmonyOS_Sans_Medium.ttf"), S("assets/fonts/HarmonyOS_Sans_Medium.ttf"));
+            LoadFontWithFallback(g_permArena, g_exeDir, S("HarmonyOS_Sans_Bold.ttf"), S("assets/fonts/HarmonyOS_Sans_Bold.ttf"));
+            const bool nReg = LoadFontWithFallback(g_permArena, g_exeDir, S("NotoSansSC.ttf"), S("assets/fonts/NotoSansSC.ttf"));
+
+            g_hasHarmony = hReg;
+            g_hasNotoSc = nReg;
+        }
+
+        void ApplyActiveFontChains()
+        {
+            if (g_useBundledFonts)
+            {
+                EnsureBundledFontsLoaded();
+                if (g_hasHarmony && g_hasNotoSc)
+                {
+                    g_uiFont = Font::FamilyOf(S("HarmonyOS Sans, Noto Sans SC, Segoe UI, Microsoft YaHei UI"));
+                    g_displayFont = g_uiFont;
+                    g_cjkFont = Font::FamilyOf(S("Noto Sans SC, Microsoft YaHei UI"));
+                    g_monoFont = Font::FamilyOf(S("Cascadia Mono, Cascadia Code, Consolas, Noto Sans SC, Microsoft YaHei UI"));
+                }
+                else if (g_hasNotoSc)
+                {
+                    g_uiFont = Font::FamilyOf(S("Noto Sans SC, Segoe UI, Microsoft YaHei UI"));
+                    g_displayFont = g_uiFont;
+                    g_cjkFont = Font::FamilyOf(S("Noto Sans SC, Microsoft YaHei UI"));
+                    g_monoFont = Font::FamilyOf(S("Cascadia Mono, Cascadia Code, Consolas, Noto Sans SC, Microsoft YaHei UI"));
+                }
+                else if (g_hasHarmony)
+                {
+                    g_uiFont = Font::FamilyOf(S("HarmonyOS Sans, Segoe UI, Microsoft YaHei UI"));
+                    g_displayFont = g_uiFont;
+                    g_cjkFont = g_nativeCjkFont;
+                    g_monoFont = g_nativeMonoFont;
+                }
+                else
+                {
+                    g_uiFont = g_nativeUiFont;
+                    g_displayFont = g_nativeDisplayFont;
+                    g_cjkFont = g_nativeCjkFont;
+                    g_monoFont = g_nativeMonoFont;
+                }
+            }
+            else
+            {
+                g_uiFont = g_nativeUiFont;
+                g_displayFont = g_nativeDisplayFont;
+                g_cjkFont = g_nativeCjkFont;
+                g_monoFont = g_nativeMonoFont;
+            }
+            UI::Settings::SetTypography(g_uiFont, 13);
+        }
+    } // namespace
+
     void RegisterFonts(SArena* permanentArena, const SChar* exeDir)
     {
         if (g_fontsRegistered) return;
         g_fontsRegistered = true;
+        g_permArena = permanentArena;
+        if (exeDir && exeDir[0] != u'\0')
+            SStr_Copy(g_exeDir, FileSystem::MaxPathLength, exeDir);
+        else
+            g_exeDir[0] = u'\0';
 
-        LoadFontWithFallback(permanentArena, exeDir, S("HarmonyOS_Sans_Light.ttf"), S("assets/fonts/HarmonyOS_Sans_Light.ttf"));
-        const bool hReg =
-            LoadFontWithFallback(permanentArena, exeDir, S("HarmonyOS_Sans_Regular.ttf"), S("assets/fonts/HarmonyOS_Sans_Regular.ttf"));
-        LoadFontWithFallback(permanentArena, exeDir, S("HarmonyOS_Sans_Medium.ttf"), S("assets/fonts/HarmonyOS_Sans_Medium.ttf"));
-        LoadFontWithFallback(permanentArena, exeDir, S("HarmonyOS_Sans_Bold.ttf"), S("assets/fonts/HarmonyOS_Sans_Bold.ttf"));
-        const bool nReg = LoadFontWithFallback(permanentArena, exeDir, S("NotoSansSC.ttf"), S("assets/fonts/NotoSansSC.ttf"));
-
-        g_hasHarmony = hReg;
-        g_hasNotoSc = nReg;
-
-        g_displayFont = Font::FamilyOf(hReg ? S("HarmonyOS Sans") : S("Segoe UI"));
-        g_cjkFont = Font::FamilyOf(nReg ? S("Noto Sans SC") : S("Microsoft YaHei UI"));
-        g_monoFont = Font::FamilyOf(S("Consolas"));
+        // Argus-grade Windows native ClearType grid-fitted multi-font fallback chains (zero 16.9MB startup stall)
+        g_nativeUiFont = Font::FamilyOf(S("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"));
+        g_nativeDisplayFont = Font::FamilyOf(S("Segoe UI Variable Display, Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"));
+        g_nativeCjkFont = Font::FamilyOf(S("Microsoft YaHei UI, Segoe UI"));
+        g_nativeMonoFont = Font::FamilyOf(S("Cascadia Mono, Cascadia Code, Consolas, Microsoft YaHei UI"));
 
         g_chineseTypographyActive = true;
-        if (nReg)
-        {
-            g_uiFont = g_cjkFont;
-            UI::Settings::SetTypography(g_uiFont, 13);
-        }
-        else if (hReg)
-        {
-            g_uiFont = g_displayFont;
-            UI::Settings::SetTypography(g_uiFont, 13);
-        }
-        else
-        {
-            g_uiFont = g_cjkFont;
-        }
+        g_useBundledFonts = false;
+        ApplyActiveFontChains();
 
         UI::Settings::SetRoundedCornersEnabled(false);
         UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Solid);
@@ -477,20 +525,21 @@ namespace Obsidian
 
     void SetLanguageTypography(bool useChinese)
     {
-        if (!g_fontsRegistered) return;
-        if (g_chineseTypographyActive == useChinese) return;
-        g_chineseTypographyActive = useChinese;
+        SetTypographyConfig(useChinese, g_useBundledFonts);
+    }
 
-        if (useChinese)
-        {
-            g_uiFont = g_hasNotoSc ? g_cjkFont : (g_hasHarmony ? g_displayFont : g_cjkFont);
-            UI::Settings::SetTypography(g_uiFont, 13);
-        }
-        else
-        {
-            g_uiFont = g_hasHarmony ? g_displayFont : (g_hasNotoSc ? g_cjkFont : g_displayFont);
-            UI::Settings::SetTypography(g_uiFont, 13);
-        }
+    void SetTypographyConfig(bool useChinese, bool useBundledFonts)
+    {
+        if (!g_fontsRegistered) return;
+        if (g_chineseTypographyActive == useChinese && g_useBundledFonts == useBundledFonts) return;
+        g_chineseTypographyActive = useChinese;
+        g_useBundledFonts = useBundledFonts;
+        ApplyActiveFontChains();
+    }
+
+    bool IsBundledFontsActive()
+    {
+        return g_useBundledFonts;
     }
 
     bool HasCjk(const SChar* text)
@@ -534,65 +583,30 @@ namespace Obsidian
 
     Font::Family FontForText(const SChar* text, bool preferMono)
     {
-        if (HasCjk(text)) return g_cjkFont;
-        return preferMono ? g_monoFont : g_displayFont;
+        (void)text;
+        return preferMono ? g_monoFont : g_uiFont;
     }
 
     Renderer::FontSpec MonoTabularSpec(u16 size, u8 style)
     {
-        return {g_monoFont, size, style, Renderer::FontWeight::Default,
+        const bool wantBold = (style & Renderer::FontStyle_Bold) != 0u;
+        const u8 cleanStyle = (u8)(style & (u8)~Renderer::FontStyle_Bold);
+        return {g_monoFont, size, cleanStyle, wantBold ? EmphasisWeight(size) : Renderer::FontWeight::Default,
                 (u8)(Renderer::FontFeature_TabularNums | Renderer::FontFeature_SlashedZero)};
     }
 
     bool FormatScrambleDecode(SChar* out, u32 cap, const SChar* target, u64 switchStartUs, u64 nowUs, bool* outAnimating)
     {
+        (void)switchStartUs;
+        (void)nowUs;
         if (!out || cap == 0) return false;
+        if (outAnimating) *outAnimating = false;
         if (!target)
         {
             out[0] = u'\0';
-            if (outAnimating) *outAnimating = false;
             return false;
         }
-
-        const bool reduced = UI::IsAutomated() || UI::GetEnvironment().ReducedMotion || UI::Settings::IsMotionReduced();
-        const u64 durUs = 220000ull;
-        if (reduced || switchStartUs == 0 || nowUs < switchStartUs || (nowUs - switchStartUs) >= durUs)
-        {
-            SStr_Copy(out, cap, target);
-            if (outAnimating) *outAnimating = false;
-            return false;
-        }
-
-        static constexpr SChar kCipherPool[] = S("/:+=01#*<>");
-        constexpr u32 kPoolLen = 10u;
-
-        const u64 elapsedUs = nowUs - switchStartUs;
-        const f32 progress = (f32)elapsedUs / (f32)durUs;
-        const u32 bucket = (u32)(elapsedUs / 28000ull);
-        const u32 rawLen = (u32)SStr_Length(target);
-        const u32 len = (rawLen + 1u < cap) ? rawLen : (cap - 1u);
-
-        for (u32 i = 0; i < len; i++)
-        {
-            const SChar ch = target[i];
-            if (ch == u'-' || ch == u'/' || ch == u':' || ch == u'.' || ch == u' ' || ch == u'_')
-            {
-                out[i] = ch;
-                continue;
-            }
-            const f32 lockAt = 0.24f + 0.76f * ((f32)i / (f32)(len > 1u ? (len - 1u) : 1u));
-            if (progress >= lockAt)
-            {
-                out[i] = ch;
-            }
-            else
-            {
-                const u32 h = DetScrambleHash(i * 31u + bucket * 17u + (u32)ch * 13u);
-                out[i] = kCipherPool[h % kPoolLen];
-            }
-        }
-        out[len] = u'\0';
-        if (outAnimating) *outAnimating = true;
-        return true;
+        SStr_Copy(out, cap, target);
+        return false;
     }
 } // namespace Obsidian

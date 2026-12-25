@@ -160,6 +160,7 @@ namespace Trade::Panels
         const i32 dispX = ClampI32(state->ChartCardX, 2, maxCardX);
         const i32 dispY = ClampI32(state->ChartCardY, 2, maxCardY);
 
+        const f32 cardT = Obsidian::Motion::SampleEntrance(0xC0CA4D01ull, (u64)draft.SpawnSeq + 1ull, 150.0f, true);
         UI::ElementOptions cardOpts = UI::ElementOptions{}
                                           .Position(UI::Position::Absolute)
                                           .Inset(UI::Inset(dispY, UI::InsetAuto, UI::InsetAuto, dispX))
@@ -175,6 +176,7 @@ namespace Trade::Panels
                                           .RenderBackground(RenderFloatingOrderCardBg);
 
         UI::Element& cardEl = UI::BeginContainer(S("chart_ord_card"), cardOpts);
+        Obsidian::Motion::ApplySlideEntrance(cardEl, cardT, 5.0f, 0.0f, 0.45f);
         {
             const i32 resolvedCardH = cardEl.Geometry.BorderRect.Bottom - cardEl.Geometry.BorderRect.Top;
             if (resolvedCardH > 80) g_lastResolvedCardH = resolvedCardH;
@@ -211,8 +213,8 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .FlexShrink(1)
                                  .MinWidth(UI::SizePixels(0))
-                                 .FontSize(10)
-                                 .Bold()
+                                 .FontSize(Obsidian::HasCjk(ttl) ? 11 : 10)
+                                 .FontWeight(Renderer::FontWeight::Medium)
                                  .FontFamily(Obsidian::FontForText(ttl, true))
                                  .FontColor(Color(0xF0F2F0))
                                  .TextWrap(UI::TextWrap::NoWrap)
@@ -374,9 +376,11 @@ namespace Trade::Panels
                     UI::Element& trigRowEl = BeginWheelRow(S("co_trig_row"), 4);
                     {
                         const SChar* trLbl = Trade::Tr(lang, S("触发价"), S("TRIGGER"));
-                        UI::Text(
-                            S("l"), FrameText(trLbl),
-                            UI::TextOptions{}.FontSize(10).FontFamily(Obsidian::FontForText(trLbl, true)).FontColor(Obsidian::CyanText()));
+                        UI::Text(S("l"), FrameText(trLbl),
+                                 UI::TextOptions{}
+                                     .FontSize(Obsidian::HasCjk(trLbl) ? 11 : 10)
+                                     .FontFamily(Obsidian::FontForText(trLbl, true))
+                                     .FontColor(Obsidian::CyanText()));
                         const UI::NumberField::Result trf = UI::NumberField::Build(
                             S("chart_ord_trig_px"), state->ChartTriggerField, draft.TriggerPrice,
                             UI::NumberField::Options{}.Small().Min(0.0).Step(pxStep).Decimals(pxDec).Width(UI::SizePixels(166)));
@@ -446,7 +450,7 @@ namespace Trade::Panels
                         SStr_Format(levLbl, Trade::IsZh(lang) ? S("杠杆 ≤%.0fx") : S("LEV ≤%.0fx"), maxLev);
                         UI::Text(S("l"), FrameText(levLbl),
                                  UI::TextOptions{}
-                                     .FontSize(10)
+                                     .FontSize(Obsidian::HasCjk(levLbl) ? 11 : 10)
                                      .FontFamily(Obsidian::FontForText(levLbl, true))
                                      .FontColor(Obsidian::SteelText()));
 
@@ -476,9 +480,11 @@ namespace Trade::Panels
                 UI::Element& pxRowEl = BeginWheelRow(S("co_px_row"), 4);
                 {
                     const SChar* pxLbl = I18n::ChartOrderPrice(lang);
-                    UI::Text(
-                        S("l"), FrameText(pxLbl),
-                        UI::TextOptions{}.FontSize(10).FontFamily(Obsidian::FontForText(pxLbl, true)).FontColor(Obsidian::SteelText()));
+                    UI::Text(S("l"), FrameText(pxLbl),
+                             UI::TextOptions{}
+                                 .FontSize(Obsidian::HasCjk(pxLbl) ? 11 : 10)
+                                 .FontFamily(Obsidian::FontForText(pxLbl, true))
+                                 .FontColor(Obsidian::SteelText()));
                     if (draft.Type == Trade::OrderType::Limit)
                     {
                         const UI::NumberField::Result pr = UI::NumberField::Build(
@@ -520,9 +526,11 @@ namespace Trade::Panels
                     UI::BeginContainer(S("q_lhs"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(2));
                     {
                         const SChar* qLbl = I18n::ChartOrderQty(lang);
-                        UI::Text(
-                            S("l"), FrameText(qLbl),
-                            UI::TextOptions{}.FontSize(10).FontFamily(Obsidian::FontForText(qLbl, true)).FontColor(Obsidian::SteelText()));
+                        UI::Text(S("l"), FrameText(qLbl),
+                                 UI::TextOptions{}
+                                     .FontSize(Obsidian::HasCjk(qLbl) ? 11 : 10)
+                                     .FontFamily(Obsidian::FontForText(qLbl, true))
+                                     .FontColor(Obsidian::SteelText()));
                         const SChar* baseLbl = spec.BaseCcy[0] ? spec.BaseCcy : S("BASE");
                         if (BuildToolbarPill(S("chart_unit_base"), baseLbl, !state->ChartQtyInUsdt, true, 18, 4, 9) &&
                             state->ChartQtyInUsdt)
@@ -597,7 +605,7 @@ namespace Trade::Panels
                     UI::Text(S("co_unit_hint"), FrameText(hintBuf),
                              UI::TextOptions{}
                                  .Width(UI::SizeFill())
-                                 .FontSize(9)
+                                 .FontSize(Obsidian::HasCjk(hintBuf) ? 11 : 10)
                                  .FontFamily(Obsidian::FontForText(hintBuf, true))
                                  .FontColor(belowMinQty ? Obsidian::NegativeText() : Obsidian::CyanText())
                                  .TextWrap(UI::TextWrap::Wrap));
@@ -698,7 +706,7 @@ namespace Trade::Panels
                     UI::Text(S("co_rr"), FrameText(msg),
                              UI::TextOptions{}
                                  .Width(UI::SizeFill())
-                                 .FontSize(9)
+                                 .FontSize(Obsidian::HasCjk(msg) ? 11 : 10)
                                  .FontFamily(Obsidian::FontForText(msg, true))
                                  .FontColor(Obsidian::CyanText())
                                  .TextWrap(UI::TextWrap::Wrap));
@@ -712,7 +720,7 @@ namespace Trade::Panels
                     UI::Text(S("co_rr"), FrameText(msg),
                              UI::TextOptions{}
                                  .Width(UI::SizeFill())
-                                 .FontSize(9)
+                                 .FontSize(Obsidian::HasCjk(msg) ? 11 : 10)
                                  .FontFamily(Obsidian::FontForText(msg, true))
                                  .FontColor(Obsidian::NegativeText())
                                  .TextWrap(UI::TextWrap::Wrap));
@@ -747,7 +755,7 @@ namespace Trade::Panels
                         UI::Text(S("lbl"), FrameText(subTxt),
                                  UI::TextOptions{}
                                      .FontSize(11)
-                                     .Bold()
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .FontFamily(Obsidian::FontForText(subTxt, false))
                                      .FontColor(isLive ? Obsidian::SteelText() : Obsidian::Tokens::NearBlack));
                     }

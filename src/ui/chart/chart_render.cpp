@@ -294,11 +294,11 @@ namespace Trade::Charts::Internal
         else
         {
             const f64 tipEps = MaxF(1e-13, targetSpan / MaxF(5000.0, (f64)priceH * 25.0));
-            DampF64(vs->AnimLastPx, targetTipPx, 42.0, dt, tipEps, reduced, needAnim);
+            DampF64(vs->AnimLastPx, targetTipPx, 30.0, dt, tipEps, reduced, needAnim);
             const f64 targetTipHi = MaxF(rawTip.High, vs->AnimLastPx);
             const f64 targetTipLo = rawTip.Low > 0.0 ? MinF(rawTip.Low, vs->AnimLastPx) : vs->AnimLastPx;
-            DampF64(vs->AnimTipHigh, targetTipHi, 48.0, dt, tipEps, reduced, needAnim);
-            DampF64(vs->AnimTipLow, targetTipLo, 48.0, dt, tipEps, reduced, needAnim);
+            DampF64(vs->AnimTipHigh, targetTipHi, 34.0, dt, tipEps, reduced, needAnim);
+            DampF64(vs->AnimTipLow, targetTipLo, 34.0, dt, tipEps, reduced, needAnim);
         }
 
         if (!vs->ScaleInitialized || reduced)
@@ -309,10 +309,27 @@ namespace Trade::Charts::Internal
         }
         else
         {
-            // Razor-sharp 50.0f vertical scale damping with <= 0.1px settle epsilon
+            // Argus-inspired 18.0 geometric (log-price) Y-axis scale damping with <= 0.1px settle epsilon
             const f64 scaleEps = MaxF(1e-13, targetSpan / MaxF(2500.0, (f64)priceH * 10.0));
-            DampF64(vs->AnimMinPx, targetMinPx, 50.0, dt, scaleEps, reduced, needAnim);
-            DampF64(vs->AnimMaxPx, targetMaxPx, 50.0, dt, scaleEps, reduced, needAnim);
+            const f64 alpha = 1.0 - exp(-18.0 * (f64)dt);
+            auto dampLogScale = [&](f64& cur, f64 target)
+            {
+                if (fabs(target - cur) <= scaleEps)
+                {
+                    cur = target;
+                    return;
+                }
+                if (cur > 1e-9 && target > 1e-9)
+                    cur = exp(log(cur) + (log(target) - log(cur)) * alpha);
+                else
+                    cur += (target - cur) * alpha;
+                if (fabs(target - cur) <= scaleEps)
+                    cur = target;
+                else
+                    needAnim = true;
+            };
+            dampLogScale(vs->AnimMinPx, targetMinPx);
+            dampLogScale(vs->AnimMaxPx, targetMaxPx);
         }
 
         const f64 minPx = vs->AnimMinPx;
@@ -445,7 +462,7 @@ namespace Trade::Charts::Internal
             .BullCol = darkWell ? Obsidian::Tokens::Green : Obsidian::Tokens::GreenInkLight,
             .BearCol = darkWell ? Obsidian::Tokens::Red : Obsidian::Tokens::RedInkLight,
             .Dark = darkWell,
-            .SubpixelHoriz = rt.HorizMoving,
+            .SubpixelHoriz = (rt.HorizMoving || needAnim),
             .HoverVisible = hoverVisible,
             .HasHoverPriceBadge = hasHoverPriceBadge,
             .HoverBadgeY = hoverBadgeY,

@@ -48,6 +48,7 @@ namespace Trade::Satellite
         bool DarkTheme;
         bool LightPaperWell;
         bool MagneticSnap;
+        bool UseBundledFonts;
         UiLang Language;
         u8 IndicatorIdx;
         u32 SelectedBarIndex;

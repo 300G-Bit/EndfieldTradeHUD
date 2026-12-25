@@ -88,9 +88,9 @@ namespace Obsidian
         inline constexpr Color DarkRingFld = Color(0x3E4441);
         inline constexpr Color DarkSep = Color(0x212423);
         inline constexpr Color DarkGrid = Color(0x1E2321);
-        inline constexpr Color DarkSteel = Color(0x8A908C);
+        inline constexpr Color DarkSteel = Color(0x969D99);
         inline constexpr Color DarkMuted = Color(0x6E7470);
-        inline constexpr Color DarkSecondary = Color(0xB4B8B5);
+        inline constexpr Color DarkSecondary = Color(0xBFC4C1);
         inline constexpr Color DarkTitle = Color(0xF0F2F0);
         inline constexpr Color DarkText = Color(0xECEFEA);
         inline constexpr Color CadLineDark = Color(155, 160, 158, 61);
@@ -108,7 +108,7 @@ namespace Obsidian
         inline constexpr Color LightRingFld = Color(0x9FA4A3);
         inline constexpr Color LightSep = Color(0xCFD2D2);
         inline constexpr Color LightGrid = Color(0xC9CDCC);
-        inline constexpr Color LightSteel = Color(0x575A58);
+        inline constexpr Color LightSteel = Color(0x4D514F);
         inline constexpr Color LightMuted = Color(0x6E7270);
         inline constexpr Color LightSecondary = Color(0x3B3E3C);
         inline constexpr Color LightTitle = Color(0x101210);
@@ -177,8 +177,15 @@ namespace Obsidian
     const UI::Theme::Definition& LightThemeDefinition();
 
     // Font Registration & Typography Helpers (TabularNums | SlashedZero)
+    inline constexpr Renderer::FontWeight EmphasisWeight(u16 sizePx) noexcept
+    {
+        return sizePx >= 14 ? Renderer::FontWeight::SemiBold : Renderer::FontWeight::Medium;
+    }
+
     void RegisterFonts(SArena* permanentArena, const SChar* exeDir = nullptr);
     void SetLanguageTypography(bool useChinese);
+    void SetTypographyConfig(bool useChinese, bool useBundledFonts);
+    bool IsBundledFontsActive();
     bool HasCjk(const SChar* text);
     const SChar* UiFontFamilyName();
     Font::Family UiFontFamily();
@@ -187,6 +194,34 @@ namespace Obsidian
     Font::Family MonoFontFamily();
     Font::Family FontForText(const SChar* text, bool preferMono = false);
     Renderer::FontSpec MonoTabularSpec(u16 size, u8 style = Renderer::FontStyle_None);
+
+    // Zero-allocation Argus-grade Fluent motion engine (translation-only + opacity so ClearType stays crisp)
+    namespace Motion
+    {
+        enum class Curve : u8
+        {
+            EaseOut = 0,
+            EaseEnter = 1,
+            EaseMove = 2,
+            Linear = 3
+        };
+
+        bool IsInstant() noexcept;
+        f32 EaseOut(f32 t) noexcept;
+        f32 EaseEnter(f32 t) noexcept;
+        f32 EaseMove(f32 t) noexcept;
+        f32 SampleState(u64 key, f32 target, f32 durationMs = 167.0f, Curve curve = Curve::EaseOut);
+        f32 SampleHover(const UI::Element* el, f32 durationMs = 140.0f);
+        f32 SampleEntrance(u64 key, u64 token, f32 durationMs = 165.0f, bool startAtOneIfUnseen = true);
+        void ApplySlideEntrance(UI::Element& el, f32 progress, f32 offsetYPx = 5.0f, f32 offsetXPx = 0.0f, f32 minOpacity = 0.42f);
+        bool TrackFlip1D(u64 groupKey, u64 activeItemId, f32 itemPos, f32* outGlideOffset, f32 durationMs = 195.0f);
+    } // namespace Motion
+
+    namespace Detail
+    {
+        void RecordPillVisual(u64 elementId, f32 activeT, bool active, bool overlayAccent, bool darkBezel);
+        bool QueryPillVisual(u64 elementId, f32* outActiveT, bool* outActive, bool* outOverlayAccent, bool* outDarkBezel);
+    } // namespace Detail
 
     // Deterministic 220ms EP.15 scrambleRecombine (locks '/ - : . ' delimiters; instant under UI::IsAutomated or ReducedMotion)
     bool FormatScrambleDecode(SChar* out, u32 cap, const SChar* target, u64 switchStartUs, u64 nowUs, bool* outAnimating = nullptr);
@@ -212,6 +247,8 @@ namespace Obsidian
     void RenderConfirmBandBg(UI::Element* el);
 
     void RenderToolbarPillBg(UI::Element* el);
+    void RenderToolbarPillAnimatedBg(UI::Element* el);
+    void RenderBezelPillAnimatedBg(UI::Element* el);
     void RenderActiveModeBtnBg(UI::Element* el);
     void RenderActiveOverlayBtnBg(UI::Element* el);
     void RenderWatchlistRowBg(UI::Element* el);

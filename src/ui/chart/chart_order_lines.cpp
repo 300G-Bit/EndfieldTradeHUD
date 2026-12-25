@@ -175,9 +175,9 @@ namespace Trade::Charts::Internal
             Obsidian::DrawDiamondFiducial((f32)(plot.Left + 8), (f32)lineY + 0.5f, 3.5f, Obsidian::Tokens::ObsidianBezel, borderAccent);
 
             const SString sLbl = FrameText(label);
-            const Renderer::FontSpec lblFontSpec = TabularFont(fontFamily, 9, Renderer::FontStyle_Bold);
+            const Renderer::FontSpec lblFontSpec = TabularFont(fontFamily, Obsidian::HasCjk(label) ? 11 : 10, Renderer::FontStyle_Bold);
             const Size16 lsz = Renderer::MeasureString(sLbl, lblFontSpec);
-            const i32 pillH = 16;
+            const i32 pillH = 18;
             const i32 textW = (i32)lsz.Width + 13;
             const i32 chipTpW = (tpChipAction != InlineBtnAction::None) ? 28 : 0;
             const i32 chipSlW = (slChipAction != InlineBtnAction::None) ? 28 : 0;
@@ -208,7 +208,7 @@ namespace Trade::Charts::Internal
                 const Rect32 tpR = {curX, boxR.Top + 1, curX + 27, boxR.Bottom - 1};
                 Renderer::FillRect({tpR.Left, boxR.Top + 2, tpR.Left + 1, boxR.Bottom - 2}, Obsidian::Tokens::DarkRing);
                 Renderer::DrawString(FrameText(S("+TP")), tpR, Obsidian::Tokens::Green,
-                                     TabularFont(Obsidian::MonoFontFamily(), 8, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                                     TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                      Renderer::TextOverflow::Hidden);
                 RegisterInlineHit(tpChipAction, actionTargetId, tpR);
                 curX += 28;
@@ -219,7 +219,7 @@ namespace Trade::Charts::Internal
                 const Rect32 slR = {curX, boxR.Top + 1, curX + 27, boxR.Bottom - 1};
                 Renderer::FillRect({slR.Left, boxR.Top + 2, slR.Left + 1, boxR.Bottom - 2}, Obsidian::Tokens::DarkRing);
                 Renderer::DrawString(FrameText(S("+SL")), slR, Obsidian::Tokens::RedTextDark,
-                                     TabularFont(Obsidian::MonoFontFamily(), 8, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                                     TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                      Renderer::TextOverflow::Hidden);
                 RegisterInlineHit(slChipAction, actionTargetId, slR);
                 curX += 28;
@@ -294,10 +294,10 @@ namespace Trade::Charts::Internal
                     FormatPrice(liqPxS, 24, p.EstLiqPrice, spec.TickSize);
                     SStr_Format(liqLbl, S(" ⚠ LIQ_ZONE // -45° · %s "), liqPxS);
                     const SString sLiq = FrameText(liqLbl);
-                    const Renderer::FontSpec liqSpec = TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
+                    const Renderer::FontSpec liqSpec = TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold);
                     const i32 lw = MinI32(f.PlotW - 20, (i32)Renderer::MeasureString(sLiq, liqSpec).Width + 12);
-                    const i32 lt = isShortPos ? MaxI32(f.PricePlot.Top + 2, yLiq - 18) : MinI32(f.PricePlot.Bottom - 17, yLiq + 3);
-                    const Rect32 lRect = {MaxI32(f.PricePlot.Left + 8, f.PricePlot.Right - lw - 6), lt, f.PricePlot.Right - 6, lt + 15};
+                    const i32 lt = isShortPos ? MaxI32(f.PricePlot.Top + 2, yLiq - 20) : MinI32(f.PricePlot.Bottom - 19, yLiq + 3);
+                    const Rect32 lRect = {MaxI32(f.PricePlot.Left + 8, f.PricePlot.Right - lw - 6), lt, f.PricePlot.Right - 6, lt + 17};
                     Obsidian::DrawClosedChamferTag(lRect, 4.5f, 0, Obsidian::Tokens::ObsidianBezel, redLine);
                     Renderer::DrawString(sLiq, lRect, Obsidian::Tokens::RedTextDark, liqSpec, Renderer::TextAlign::Center,
                                          Renderer::TextOverflow::Hidden);
@@ -690,7 +690,7 @@ namespace Trade::Charts::Internal
                     FormatPrice(rawPx, 28, spec.LastPrice, spec.TickSize);
                     SStr_Format(lastTxt, S("%s%s"), upDir ? S("▲") : S("▼"), rawPx);
                     const SString sLast = FrameText(lastTxt);
-                    const Renderer::FontSpec pSpec = TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
+                    const Renderer::FontSpec pSpec = TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold);
                     if ((i32)Renderer::MeasureString(sLast, pSpec).Width > (tagR.Right - tagR.Left) - 4)
                     {
                         Renderer::DrawString(FrameText(rawPx), tagR, pillInk, pSpec, Renderer::TextAlign::Center,
@@ -713,7 +713,7 @@ namespace Trade::Charts::Internal
             Obsidian::DrawClosedChamferTag(dp.Rect, 4.5f, 1, dp.Bg, dp.Ring);
             SChar pTxt[32];
             FormatPrice(pTxt, 32, dp.Price, spec.TickSize);
-            Renderer::DrawString(FrameText(pTxt), dp.Rect, dp.Fg, TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold),
+            Renderer::DrawString(FrameText(pTxt), dp.Rect, dp.Fg, TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold),
                                  Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
         }
     }

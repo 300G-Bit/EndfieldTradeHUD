@@ -27,44 +27,49 @@ namespace Trade::Charts
 
         u32 ComputeOrderBookLevelTier(i32 effH)
         {
-            if (effH >= 492) return 10u;
-            if (effH >= 454) return 9u;
-            if (effH >= 416) return 8u;
-            if (effH >= 378) return 7u;
-            if (effH >= 340) return 6u;
-            if (effH >= 262) return 5u;
-            if (effH >= 216) return 4u;
-            if (effH >= 174) return 3u;
+            if (effH >= 500) return 10u;
+            if (effH >= 462) return 9u;
+            if (effH >= 424) return 8u;
+            if (effH >= 386) return 7u;
+            if (effH >= 348) return 6u;
+            if (effH >= 270) return 5u;
+            if (effH >= 224) return 4u;
+            if (effH >= 182) return 3u;
             return 2u;
         }
 
         bool BuildOrderBookModeTab(const SChar* id, const SChar* label, bool active, u16 heightPx)
         {
-            const UI::ElementRenderFn bgFn = active ? Obsidian::RenderActiveModeBtnBg : Obsidian::RenderToolbarPillBg;
-            const Color textCol = active ? Obsidian::ActivePlateText() : Obsidian::SecondaryText();
-
-            UI::Button::Begin(id, UI::Button::Options{}
-                                      .FlexGrow(1)
-                                      .MinWidth(UI::SizePixels(0))
-                                      .Height(UI::SizePixels(heightPx))
-                                      .Padding(UI::Padding(0, 4))
-                                      .Border(UI::Border(0))
-                                      .BackgroundColor(Color(0, 0, 0, 0))
-                                      .JustifyContent(UI::JustifyContent::Center)
-                                      .AlignItems(UI::AlignItems::Center)
-                                      .KeyboardFocusable(false)
-                                      .SuppressInteractionOverlays()
-                                      .RenderBackground(bgFn));
+            const Color idleCol = Obsidian::SecondaryText();
+            const Color actCol = Obsidian::ActivePlateText();
+            UI::Element& btnEl = UI::Button::Begin(id, UI::Button::Options{}
+                                                           .FlexGrow(1)
+                                                           .MinWidth(UI::SizePixels(0))
+                                                           .Height(UI::SizePixels(heightPx))
+                                                           .Padding(UI::Padding(0, 4))
+                                                           .Border(UI::Border(0))
+                                                           .BackgroundColor(Color(0, 0, 0, 0))
+                                                           .JustifyContent(UI::JustifyContent::Center)
+                                                           .AlignItems(UI::AlignItems::Center)
+                                                           .KeyboardFocusable(false)
+                                                           .SuppressInteractionOverlays()
+                                                           .RenderBackground(Obsidian::RenderToolbarPillAnimatedBg));
+            const f32 activeT = Obsidian::Motion::SampleState(btnEl.ID.Value ^ 0x0B7A0303ull, active ? 1.0f : 0.0f, 167.0f);
+            Obsidian::Detail::RecordPillVisual(btnEl.ID.Value, activeT, active, false, false);
             {
+                const u8 sz = Obsidian::HasCjk(label) ? 11 : 10;
                 UI::TextOptions txtOpts{};
-                txtOpts.FontSize(9).FontFamily(Obsidian::FontForText(label, false)).FontColor(textCol).TextWrap(UI::TextWrap::NoWrap);
-                if (active) txtOpts.Bold();
+                txtOpts.FontSize(sz)
+                    .FontFamily(Obsidian::FontForText(label, false))
+                    .FontColor(Color::Lerp(idleCol, actCol, activeT))
+                    .TextWrap(UI::TextWrap::NoWrap);
+                if (active || activeT > 0.55f) txtOpts.FontWeight(Obsidian::EmphasisWeight(sz));
                 UI::Text(S("lbl"), FrameText(label), txtOpts);
             }
             return UI::Button::End().Activated();
         }
 
-        // Approved Style-A Clarity: 0.17 Alpha Fill + Sharp 2px Leading Edge (capped to 58% width clear of left PRICE digits)
+        // Approved Style-A Clarity: subpixel floating-point 0.17 Alpha Fill + Sharp 2px Leading Edge (clear of left PRICE digits)
         void RenderOrderBookRowDepth(UI::Element* el, f32 frac, Color barColor, u8 ownMask)
         {
             const Rect32 box = el->Geometry.BorderRect;
@@ -72,20 +77,29 @@ namespace Trade::Charts
             const i32 h = box.Bottom - box.Top;
             if (w <= 2 || h <= 2) return;
 
-            const f32 hotT = el->State.SampleHotT();
+            const f32 hotT = Obsidian::Motion::SampleHover(el);
             if (hotT > 0.005f)
             {
                 const Color hoverBg = Obsidian::IsDark() ? Color(255, 255, 255, (u8)(18.0f * hotT)) : Color(16, 18, 16, (u8)(14.0f * hotT));
                 Renderer::FillRect(box, hoverBg);
             }
 
-            const i32 maxBarW = Internal::MaxI32(12, (w * 58) / 100);
+            const f32 maxBarW = Internal::MaxF32(12.0f, (f32)w * 0.58f);
             const f32 clamped = Internal::ClampF32(frac, 0.04f, 1.0f);
-            const i32 barW = Internal::ClampI32((i32)roundf((f32)maxBarW * clamped), 3, maxBarW);
-            const i32 x0 = Internal::MaxI32(box.Left, box.Right - barW);
+            const f32 barWf = Internal::ClampF32(maxBarW * clamped, 3.0f, maxBarW);
+            const f32 x0 = Internal::MaxF32((f32)box.Left, (f32)box.Right - barWf);
+            const f32 x1 = (f32)box.Right;
+            const f32 y0 = (f32)(box.Top + 1);
+            const f32 y1 = (f32)(box.Bottom - 1);
 
-            Renderer::FillRect({x0, box.Top + 1, box.Right, box.Bottom - 1}, barColor.WithOpacity(0.17f + 0.07f * hotT));
-            Renderer::FillRect({x0, box.Top + 1, Internal::MinI32(box.Right, x0 + 2), box.Bottom - 1}, barColor);
+            Renderer::PathBuilder fillPb(UI::GetArena(), 6);
+            fillPb.MoveTo(x0, y0).LineTo(x1, y0).LineTo(x1, y1).LineTo(x0, y1).Close();
+            Renderer::DrawPath(fillPb.View(), Renderer::PathStyle{}.Fill(barColor.WithOpacity(0.17f + 0.07f * hotT)));
+
+            const f32 e1 = Internal::MinF32(x1, x0 + 2.0f);
+            Renderer::PathBuilder edgePb(UI::GetArena(), 6);
+            edgePb.MoveTo(x0, y0).LineTo(e1, y0).LineTo(e1, y1).LineTo(x0, y1).Close();
+            Renderer::DrawPath(edgePb.View(), Renderer::PathStyle{}.Fill(barColor));
 
             if (ownMask != 0u)
             {
@@ -189,7 +203,7 @@ namespace Trade::Charts
         const u32 levels = rawLevels <= MaxBookLevels ? rawLevels : MaxBookLevels;
         const bool compact = (effH < 302);
         const bool ultraTight = (effH < 198);
-        const u16 modeBtnH = compact ? 18 : 20;
+        const u16 modeBtnH = compact ? 20 : 22;
         const u16 rowH = !compact ? 17 : (ultraTight ? 14 : 15);
         const u16 padV = !compact ? 5 : (ultraTight ? 3 : 4);
         const u16 gapV = compact ? 1 : 2;
@@ -246,7 +260,7 @@ namespace Trade::Charts
                 if (snapNow)
                     g_obAnim.AskDepthFrac[i] = target;
                 else
-                    Internal::DampF32(g_obAnim.AskDepthFrac[i], target, 52.0f, dt, 0.0012f, reduced, obMoving);
+                    Internal::DampF32(g_obAnim.AskDepthFrac[i], target, 22.0f, dt, 0.0012f, reduced, obMoving);
             }
             for (u32 i = 0; i < bidShow && i < MaxBookLevels; i++)
             {
@@ -254,7 +268,7 @@ namespace Trade::Charts
                 if (snapNow)
                     g_obAnim.BidDepthFrac[i] = target;
                 else
-                    Internal::DampF32(g_obAnim.BidDepthFrac[i], target, 52.0f, dt, 0.0012f, reduced, obMoving);
+                    Internal::DampF32(g_obAnim.BidDepthFrac[i], target, 22.0f, dt, 0.0012f, reduced, obMoving);
             }
 
             if (hasBothSides)
@@ -270,7 +284,7 @@ namespace Trade::Charts
                 if (snapNow)
                     g_obAnim.BidShareFrac = targetBidShare;
                 else
-                    Internal::DampF32(g_obAnim.BidShareFrac, targetBidShare, 44.0f, dt, 0.0012f, reduced, obMoving);
+                    Internal::DampF32(g_obAnim.BidShareFrac, targetBidShare, 20.0f, dt, 0.0012f, reduced, obMoving);
             }
         }
 
@@ -317,13 +331,13 @@ namespace Trade::Charts
                 {
                     UI::Text(S("h_px"), FrameText(useChinese ? S("价格 (USDT)") : S("PRICE (USDT)")),
                              UI::TextOptions{}
-                                 .FontSize(9)
+                                 .FontSize(useChinese ? 11 : 10)
                                  .FontFamily(labelFont)
                                  .FontColor(Obsidian::SteelText())
                                  .TextWrap(UI::TextWrap::NoWrap));
                     UI::Text(S("h_sz"), FrameText(useChinese ? S("数量 / 深度") : S("SIZE / DEPTH")),
                              UI::TextOptions{}
-                                 .FontSize(9)
+                                 .FontSize(useChinese ? 11 : 10)
                                  .FontFamily(labelFont)
                                  .FontColor(Obsidian::SteelText())
                                  .TextWrap(UI::TextWrap::NoWrap));
@@ -356,7 +370,7 @@ namespace Trade::Charts
                             UI::Text(S("px"), FrameText(pxTxt),
                                      UI::TextOptions{}
                                          .FontSize(ultraTight ? 10 : 11)
-                                         .Bold()
+                                         .FontWeight(Renderer::FontWeight::Medium)
                                          .FontFamily(Obsidian::MonoFontFamily())
                                          .FontColor(Obsidian::NegativeText())
                                          .TabularNums(true)
@@ -439,14 +453,14 @@ namespace Trade::Charts
                     UI::Text(S("last"), FrameText(midPx),
                              UI::TextOptions{}
                                  .FontSize(compact ? 12 : 13)
-                                 .Bold()
+                                 .FontWeight(Renderer::FontWeight::Medium)
                                  .FontFamily(Obsidian::MonoFontFamily())
                                  .FontColor(Obsidian::Tokens::Yellow)
                                  .TabularNums(true)
                                  .TextWrap(UI::TextWrap::NoWrap));
                     UI::Text(S("spr"), FrameText(sprTxt),
                              UI::TextOptions{}
-                                 .FontSize(9)
+                                 .FontSize(useChinese ? 11 : 10)
                                  .FontFamily(labelFont)
                                  .FontColor(Obsidian::Tokens::DarkSteel)
                                  .TabularNums(true)
@@ -480,7 +494,7 @@ namespace Trade::Charts
                             UI::Text(S("px"), FrameText(pxTxt),
                                      UI::TextOptions{}
                                          .FontSize(ultraTight ? 10 : 11)
-                                         .Bold()
+                                         .FontWeight(Renderer::FontWeight::Medium)
                                          .FontFamily(Obsidian::MonoFontFamily())
                                          .FontColor(Obsidian::PositiveText())
                                          .TabularNums(true)
@@ -551,7 +565,7 @@ namespace Trade::Charts
 
                         UI::Text(S("lbl"), FrameText(obiLbl),
                                  UI::TextOptions{}
-                                     .FontSize(9)
+                                     .FontSize(useChinese ? 11 : 10)
                                      .FontFamily(labelFont)
                                      .FontColor(Obsidian::SteelText())
                                      .TabularNums(true)

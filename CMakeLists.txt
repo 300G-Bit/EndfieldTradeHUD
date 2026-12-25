@@ -85,6 +85,7 @@ set(OBSIDIAN_APP_SOURCES
     # UI layer — Theme
     src/ui/theme/theme_definitions.cpp
     src/ui/theme/theme_geometry.cpp
+    src/ui/theme/theme_motion.cpp
     src/ui/theme/theme_widgets.cpp
 
     # UI layer — Chart & Market Depth
@@ -119,6 +120,7 @@ set(OBSIDIAN_APP_SOURCES
     src/ui/panels/panel_helpers.cpp
     src/ui/panels/settings_okx.cpp
     src/ui/panels/settings_page.cpp
+    src/ui/panels/settings_workspace.cpp
     src/ui/panels/watchlist_panel.cpp)
 
 if(NOT "${_obsidian_fonts_dir}" STREQUAL "")

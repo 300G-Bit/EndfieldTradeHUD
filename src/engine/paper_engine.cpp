@@ -555,6 +555,7 @@ namespace Trade
         eng->Prefs.LightChartPaperWell = false;
         eng->Prefs.MagneticWindowSnap = true;
         eng->Prefs.ShowPopoutButtons = false;
+        eng->Prefs.UseBundledFonts = false;
         eng->Prefs.PrimaryChartMode = 1; // HollowCandle (#8CE03C wireframe bullish candles per Modular Industrial v3)
         eng->Prefs.DetachedDeckMask = 0u;
         eng->Prefs.SubIndicatorActiveMask = DefaultSubIndicatorMask;

@@ -63,7 +63,7 @@ namespace Trade::Panels
         void RenderBezelIconBtnBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const f32 rawHot = el->State.SampleHotT();
+            const f32 rawHot = Obsidian::Motion::SampleHover(el);
             const f32 hot = rawHot < 0.0f ? 0.0f : (rawHot > 1.0f ? 1.0f : rawHot);
             if (hot <= 0.01f) return;
             Renderer::FillRect(r, Color::Lerp(Color(0, 0, 0, 0), Color(0x282D2B), hot));
@@ -84,7 +84,7 @@ namespace Trade::Panels
         {
             const Rect32 r = el->Geometry.BorderRect;
             const i32 midY = (r.Top + r.Bottom) / 2;
-            const bool hot = el->State.SampleHotT() > 0.08f || g_cadJunction.SplitterActive;
+            const bool hot = Obsidian::Motion::SampleHover(el) > 0.08f || g_cadJunction.SplitterActive;
             Renderer::FillRect(r, Obsidian::PanelBg());
             Renderer::FillRect({r.Left, midY, r.Right, midY + 1}, hot ? Obsidian::Tokens::Yellow : Obsidian::CadLineColor());
             if (hot)
@@ -210,17 +210,10 @@ namespace Trade::Panels
                                                       .Height(UI::SizePixels(10))
                                                       .BackgroundColor(Obsidian::Tokens::Yellow));
 
-                        SChar symDisplay[40];
-                        bool scrambleAnimating = false;
-                        const u64 scrambleStart = (state->ScrambleInstIdx == instIdx) ? state->ScrambleStartUs : 0ull;
-                        Obsidian::FormatScrambleDecode(symDisplay, 40, spec.InstId, scrambleStart, UI::GetFrameTimeUs(),
-                                                       &scrambleAnimating);
-                        if (scrambleAnimating) UI::RequestNextFrame(UI::FrameReason::Animation);
-
-                        UI::Text(S("sym_name"), FrameText(symDisplay),
+                        UI::Text(S("sym_name"), FrameText(spec.InstId),
                                  UI::TextOptions{}
                                      .FontSize(13)
-                                     .Bold()
+                                     .FontWeight(Renderer::FontWeight::SemiBold)
                                      .TabularNums(true)
                                      .FontFamily(Obsidian::DisplayFontFamily())
                                      .FontColor(Color(0xF0F2F0))
@@ -239,8 +232,8 @@ namespace Trade::Panels
                             {
                                 UI::Text(S("t"), FrameText(catTag),
                                          UI::TextOptions{}
-                                             .FontSize(9)
-                                             .Bold()
+                                             .FontSize(Obsidian::HasCjk(catTag) ? 11 : 10)
+                                             .FontWeight(Renderer::FontWeight::Medium)
                                              .FontFamily(Obsidian::FontForText(catTag, true))
                                              .FontColor(Obsidian::Tokens::Cyan)
                                              .TextWrap(UI::TextWrap::NoWrap));
@@ -258,8 +251,8 @@ namespace Trade::Panels
                         {
                             UI::Text(S("t"), FrameText(instTag),
                                      UI::TextOptions{}
-                                         .FontSize(9)
-                                         .Bold()
+                                         .FontSize(Obsidian::HasCjk(instTag) ? 11 : 10)
+                                         .FontWeight(Renderer::FontWeight::Medium)
                                          .FontFamily(Obsidian::FontForText(instTag, true))
                                          .FontColor(Obsidian::Tokens::Yellow)
                                          .TextWrap(UI::TextWrap::NoWrap));
@@ -290,8 +283,8 @@ namespace Trade::Panels
                             dotEl.DataAs<StreamDotElement>().Mode = state->ActiveStreamMode;
                             UI::Text(S("lbl"), FrameText(streamLbl),
                                      UI::TextOptions{}
-                                         .FontSize(9)
-                                         .Bold()
+                                         .FontSize(Obsidian::HasCjk(streamLbl) ? 11 : 10)
+                                         .FontWeight(Renderer::FontWeight::Medium)
                                          .FontFamily(Obsidian::FontForText(streamLbl, true))
                                          .FontColor(streamInk)
                                          .TextWrap(UI::TextWrap::NoWrap));
@@ -307,7 +300,7 @@ namespace Trade::Panels
                                  UI::TextOptions{}
                                      .FlexShrink(0)
                                      .FontSize(14)
-                                     .Bold()
+                                     .FontWeight(Renderer::FontWeight::SemiBold)
                                      .TabularNums(true)
                                      .FontFamily(Obsidian::MonoFontFamily())
                                      .FontColor(bezelDeltaCol)
@@ -316,8 +309,8 @@ namespace Trade::Panels
                         UI::Text(S("sym_meta"), FrameText(chgStr),
                                  UI::TextOptions{}
                                      .FlexShrink(0)
-                                     .FontSize(10)
-                                     .Bold()
+                                     .FontSize(11)
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .TabularNums(true)
                                      .FontFamily(Obsidian::MonoFontFamily())
                                      .FontColor(bezelDeltaCol)
@@ -380,8 +373,8 @@ namespace Trade::Panels
                             {
                                 UI::Text(S("t"), FrameText(momStr),
                                          UI::TextOptions{}
-                                             .FontSize(9)
-                                             .Bold()
+                                             .FontSize(10)
+                                             .FontWeight(Renderer::FontWeight::Medium)
                                              .TabularNums(true)
                                              .FontFamily(Obsidian::MonoFontFamily())
                                              .FontColor(momCol)

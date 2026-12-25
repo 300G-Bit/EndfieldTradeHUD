@@ -131,7 +131,7 @@ namespace Obsidian
         void RenderStatPlateAccentFg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+            const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
             const i32 len = 8 + (i32)roundf(hot * 2.0f);
             DrawLCorner(r, AccentInk(), len, false);
 
@@ -145,7 +145,7 @@ namespace Obsidian
         void RenderStatPlateNormalFg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+            const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
             const Color restCol = IsDark() ? Color(0x646A67) : Color(0x6E7370);
             const Color cornerCol = Color::Lerp(restCol, AccentInk(), hot * 0.65f);
             const i32 len = 7 + (i32)roundf(hot * 2.0f);
@@ -156,7 +156,7 @@ namespace Obsidian
     void RenderNotchedPrimaryCtaBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
-        const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
         Color top = Color::Lerp(Tokens::YellowHigh, Color(0xFFFF96), hot * 0.45f);
@@ -197,7 +197,7 @@ namespace Obsidian
         if (r.Right - r.Left <= 4 || r.Bottom - r.Top <= 4) return;
 
         const bool dark = IsDark();
-        const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         bool focused = Detail::Clamp01(el->State.SampleFocusT()) > 0.15f || el->State.IsKeyboardHot() || el->State.IsKeyboardActive();
         for (const UI::Element* child = UI::FirstChildOf(el); child != nullptr && !focused; child = UI::NextSiblingOf(child))
         {
@@ -217,7 +217,7 @@ namespace Obsidian
     {
         const Rect32 r = el->Geometry.BorderRect;
         const bool dark = IsDark();
-        const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
         const Color restFill = dark ? Color(255, 255, 255, 6) : Color(16, 18, 16, 6);
@@ -232,11 +232,123 @@ namespace Obsidian
         Detail::DrawChamferPlateInternal(r, fill, fill, border, 4.0f, Color(0, 0, 0, 0));
     }
 
+    void RenderToolbarPillAnimatedBg(UI::Element* el)
+    {
+        const Rect32 r = el->Geometry.BorderRect;
+        const bool dark = IsDark();
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
+        const f32 act = Detail::Clamp01(el->State.SampleActiveT());
+        f32 activeT = 0.0f;
+        bool isActive = false;
+        bool overlayAccent = false;
+        bool darkBezel = false;
+        if (!Detail::QueryPillVisual(el->ID.Value, &activeT, &isActive, &overlayAccent, &darkBezel))
+        {
+            activeT = isActive ? 1.0f : 0.0f;
+        }
+        activeT = Detail::Clamp01(activeT);
+
+        const Color idleFill = dark ? Color(255, 255, 255, 6) : Color(16, 18, 16, 6);
+        const Color idleHover = dark ? Color(0x222625) : Color(0xE0E2E2);
+        const Color idlePress = dark ? Color(0x181B1A) : Color(0xD4D7D7);
+        Color idleCol = Color::Lerp(idleFill, idleHover, hot);
+        if (act > 0.01f) idleCol = Color::Lerp(idleCol, idlePress, act);
+        const Color idleBorder = Color::Lerp(dark ? Color(155, 160, 158, 40) : Color(16, 18, 16, 30), StrongRingColor(), hot);
+
+        if (activeT <= 0.005f)
+        {
+            Detail::DrawChamferPlateInternal(r, idleCol, idleCol, idleBorder, 4.0f, Color(0, 0, 0, 0));
+            return;
+        }
+
+        Color actTop =
+            overlayAccent ? (dark ? Color::Lerp(Color(0x1E2627), Color(0x253032), hot) : Color::Lerp(Color(0xE3EEEE), Color(0xEAF4F4), hot))
+                          : (dark ? Color::Lerp(Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.45f)
+                                  : Color::Lerp(Tokens::BraunPlateTop, Color(0x272B29), hot * 0.45f));
+        Color actBot =
+            overlayAccent ? (dark ? Color::Lerp(Color(0x161D1E), Color(0x1C2526), hot) : Color::Lerp(Color(0xD7E6E7), Color(0xCFE0E1), hot))
+                          : (dark ? Color::Lerp(Tokens::PlateLow, Tokens::PlateMid, hot * 0.45f)
+                                  : Color::Lerp(Tokens::BraunPlateBot, Color(0x1D201F), hot * 0.45f));
+        if (act > 0.01f) actTop = Color::Lerp(actTop, actBot, act * 0.55f);
+
+        const Color actBorder = overlayAccent ? CyanBorder() : (dark ? Tokens::PlateBorder : Tokens::BraunPlateBorder);
+        const Color actSpec = overlayAccent ? (dark ? Color(255, 255, 255, 18) : Color(255, 255, 255, 175))
+                                            : (dark ? Color(255, 255, 255, 200) : Color(255, 255, 255, 20));
+        const Color top = Color::Lerp(idleCol, actTop, activeT);
+        const Color bot = Color::Lerp(idleCol, actBot, activeT);
+        const Color border = Color::Lerp(idleBorder, actBorder, activeT);
+        const Color spec = actSpec.WithOpacity(((f32)actSpec.A / 255.0f) * activeT);
+        Detail::DrawChamferPlateInternal(r, top, bot, border, 4.5f, spec);
+
+        if (r.Right - r.Left > 6 && r.Bottom - r.Top > 6)
+        {
+            const f32 innerW = (f32)(r.Right - r.Left - 2);
+            const f32 barW = innerW * activeT;
+            const f32 cx = (f32)(r.Left + r.Right) * 0.5f;
+            const i32 bx0 = (i32)roundf(cx - barW * 0.5f);
+            const i32 bx1 = (i32)roundf(cx + barW * 0.5f);
+            if (bx1 > bx0)
+            {
+                const Color accentBar = overlayAccent ? CyanInk() : Tokens::Yellow;
+                Renderer::FillRect({bx0, r.Bottom - 2, bx1, r.Bottom}, accentBar.WithOpacity(0.35f + 0.65f * activeT));
+            }
+        }
+    }
+
+    void RenderBezelPillAnimatedBg(UI::Element* el)
+    {
+        const Rect32 r = el->Geometry.BorderRect;
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
+        const f32 act = Detail::Clamp01(el->State.SampleActiveT());
+        f32 activeT = 0.0f;
+        bool isActive = false;
+        bool overlayAccent = false;
+        bool darkBezel = true;
+        if (!Detail::QueryPillVisual(el->ID.Value, &activeT, &isActive, &overlayAccent, &darkBezel))
+        {
+            activeT = isActive ? 1.0f : 0.0f;
+        }
+        activeT = Detail::Clamp01(activeT);
+
+        Color idleFill = Color::Lerp(Color(255, 255, 255, 10), Color(0x262B29), hot);
+        if (act > 0.01f) idleFill = Color::Lerp(idleFill, Color(0x121514), act);
+        const Color idleBorder = Color::Lerp(Color(165, 172, 168, 52), Color(0x565E5A), hot);
+
+        if (activeT <= 0.005f)
+        {
+            Detail::DrawChamferPlateInternal(r, idleFill, idleFill, idleBorder, 3.5f, Color(0, 0, 0, 0));
+            return;
+        }
+
+        const Color actTop = overlayAccent ? Color::Lerp(Color(0x1D282A), Color(0x253436), hot)
+                                           : Color::Lerp(Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.45f);
+        const Color actBot = overlayAccent ? Color::Lerp(Color(0x141D1E), Color(0x1B2628), hot)
+                                           : Color::Lerp(Tokens::PlateLow, Tokens::PlateMid, hot * 0.45f);
+        const Color actBorder = overlayAccent ? Tokens::Cyan.WithOpacity(0.72f) : Tokens::PlateBorder;
+        const Color spec = overlayAccent ? Color(0, 0, 0, 0) : Color(255, 255, 255, (u8)(200.0f * activeT));
+        Detail::DrawChamferPlateInternal(r, Color::Lerp(idleFill, actTop, activeT), Color::Lerp(idleFill, actBot, activeT),
+                                         Color::Lerp(idleBorder, actBorder, activeT), 3.5f, spec);
+
+        if (r.Right - r.Left > 6 && r.Bottom - r.Top > 5)
+        {
+            const f32 innerW = (f32)(r.Right - r.Left - 2);
+            const f32 barW = innerW * activeT;
+            const f32 cx = (f32)(r.Left + r.Right) * 0.5f;
+            const i32 bx0 = (i32)roundf(cx - barW * 0.5f);
+            const i32 bx1 = (i32)roundf(cx + barW * 0.5f);
+            if (bx1 > bx0)
+            {
+                const Color barCol = overlayAccent ? Tokens::Cyan : Tokens::Yellow;
+                Renderer::FillRect({bx0, r.Bottom - 2, bx1, r.Bottom}, barCol.WithOpacity(0.35f + 0.65f * activeT));
+            }
+        }
+    }
+
     void RenderAnodizedMineralRowBg(UI::Element* el)
     {
         const Rect32 r = el->Geometry.BorderRect;
         const bool dark = IsDark();
-        const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
         // Dark mode: #E4E5E0->#D3D4CF Anodized Mineral Plate | Light mode Braun flip: #1E2120->#141615 Obsidian Plate
@@ -269,7 +381,7 @@ namespace Obsidian
     {
         const Rect32 r = el->Geometry.BorderRect;
         const bool dark = IsDark();
-        const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
         // Physical Anodized Mineral Cell Plate (#E4E5E0->#D3D4CF dark / #1E2120->#141615 Braun light flip) + 2px #FFFA00 bottom bar
@@ -293,7 +405,7 @@ namespace Obsidian
     {
         const Rect32 r = el->Geometry.BorderRect;
         const bool dark = IsDark();
-        const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
         Color top = dark ? Color::Lerp(Color(0x1E2627), Color(0x253032), hot) : Color::Lerp(Color(0xE3EEEE), Color(0xEAF4F4), hot);
@@ -314,7 +426,7 @@ namespace Obsidian
     {
         const Rect32 r = el->Geometry.BorderRect;
         const bool dark = IsDark();
-        const f32 hot = Detail::Clamp01(el->State.SampleHotT());
+        const f32 hot = Detail::Clamp01(Motion::SampleHover(el));
         const f32 act = Detail::Clamp01(el->State.SampleActiveT());
 
         Color top = dark ? Color::Lerp(Color(0x151817), Color(0x1D2120), hot) : Color::Lerp(Color(0xEAEBEB), Color(0xF3F4F4), hot);
@@ -341,7 +453,7 @@ namespace Obsidian
     {
         UI::BeginContainer(id, UI::ElementOptions{}
                                    .Width(UI::SizeFill())
-                                   .Height(UI::SizePixels(20))
+                                   .Height(UI::SizePixels(21))
                                    .FlexShrink(0)
                                    .Row()
                                    .AlignItems(UI::AlignItems::Center)
@@ -361,8 +473,8 @@ namespace Obsidian
                          UI::TextOptions{}
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
-                             .FontSize(10)
-                             .Bold()
+                             .FontSize(HasCjk(codeTitle) ? 11 : 10)
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .FontFamily(FontForText(codeTitle, true))
                              .FontColor(Color(0xF0F2F0))
                              .TabularNums(true)
@@ -393,8 +505,8 @@ namespace Obsidian
                     {
                         UI::Text(S("t"), SString_FromCStr(UI::GetArena(), counterTag),
                                  UI::TextOptions{}
-                                     .FontSize(9)
-                                     .Bold()
+                                     .FontSize(HasCjk(counterTag) ? 11 : 10)
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .FontFamily(FontForText(counterTag, true))
                                      .FontColor(Tokens::Yellow)
                                      .TabularNums(true)
@@ -411,10 +523,10 @@ namespace Obsidian
     void BuildSteppedUnitGroove(const SChar* id, const SChar* unitCode)
     {
         UI::BeginContainer(
-            id, UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(12)).FlexShrink(0).Row().AlignItems(UI::AlignItems::End));
+            id, UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(14)).FlexShrink(0).Row().AlignItems(UI::AlignItems::End));
         {
             UI::BeginContainer(S("tab"), UI::ElementOptions{}
-                                             .Height(UI::SizePixels(12))
+                                             .Height(UI::SizePixels(14))
                                              .Padding(UI::Padding(0, 6))
                                              .Row()
                                              .AlignItems(UI::AlignItems::Center)
@@ -422,8 +534,8 @@ namespace Obsidian
             {
                 UI::Text(S("u"), SString_FromCStr(UI::GetArena(), unitCode ? unitCode : S("UNIT // #00")),
                          UI::TextOptions{}
-                             .FontSize(8)
-                             .Bold()
+                             .FontSize(10)
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .FontFamily(MonoFontFamily())
                              .FontColor(Tokens::Yellow)
                              .TabularNums(true)
@@ -473,7 +585,7 @@ namespace Obsidian
                          UI::TextOptions{}
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
-                             .FontSize(10)
+                             .FontSize(HasCjk(breadcrumb) ? 11 : 10)
                              .FontFamily(FontForText(breadcrumb, true))
                              .FontColor(SteelText())
                              .TextWrap(UI::TextWrap::NoWrap)
@@ -493,7 +605,7 @@ namespace Obsidian
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(14)
-                             .Bold()
+                             .FontWeight(Renderer::FontWeight::SemiBold)
                              .FontFamily(FontForText(title, false))
                              .FontColor(TitleText())
                              .TextWrap(UI::TextWrap::NoWrap));
@@ -503,7 +615,7 @@ namespace Obsidian
                              UI::TextOptions{}
                                  .FlexShrink(1)
                                  .MinWidth(UI::SizePixels(0))
-                                 .FontSize(10)
+                                 .FontSize(HasCjk(subtitle) ? 11 : 10)
                                  .FontFamily(FontForText(subtitle, true))
                                  .FontColor(SteelText())
                                  .TabularNums(true)
@@ -553,7 +665,7 @@ namespace Obsidian
             UI::Text(S("lbl"), SString_FromCStr(UI::GetArena(), label),
                      UI::TextOptions{}
                          .Width(UI::SizeFill())
-                         .FontSize(9)
+                         .FontSize(11)
                          .FontFamily(FontForText(label, true))
                          .FontColor(SteelText())
                          .TextWrap(UI::TextWrap::NoWrap)
@@ -563,7 +675,7 @@ namespace Obsidian
                      UI::TextOptions{}
                          .Width(UI::SizeFill())
                          .FontSize(16)
-                         .Bold()
+                         .FontWeight(Renderer::FontWeight::SemiBold)
                          .FontFamily(FontForText(valueText, false))
                          .FontColor(valueColor)
                          .TabularNums(true)
@@ -573,7 +685,7 @@ namespace Obsidian
             UI::Text(S("sub"), SString_FromCStr(UI::GetArena(), subText),
                      UI::TextOptions{}
                          .Width(UI::SizeFill())
-                         .FontSize(9)
+                         .FontSize(HasCjk(subText) ? 11 : 10)
                          .FontFamily(FontForText(subText, true))
                          .FontColor(subColor)
                          .TabularNums(true)

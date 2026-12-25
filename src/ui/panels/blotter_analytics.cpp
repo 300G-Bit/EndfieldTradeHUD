@@ -31,7 +31,7 @@ namespace Trade::Panels
                 UI::Text(S("lbl"), FrameText(label),
                          UI::TextOptions{}
                              .Width(UI::SizeFill())
-                             .FontSize(9)
+                             .FontSize(Obsidian::HasCjk(label) ? 11 : 10)
                              .FontFamily(Obsidian::FontForText(label, true))
                              .FontColor(Obsidian::SteelText())
                              .TextWrap(UI::TextWrap::Wrap));
@@ -39,7 +39,7 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .Width(UI::SizeFill())
                              .FontSize(11)
-                             .Bold()
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .TabularNums(true)
                              .FontFamily(Obsidian::FontForText(value, true))
                              .FontColor(valueCol)
@@ -143,7 +143,7 @@ namespace Trade::Panels
                                  UI::TextOptions{}
                                      .MinWidth(UI::SizePixels(136))
                                      .FontSize(11)
-                                     .Bold()
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .TabularNums(true)
                                      .FontFamily(Obsidian::MonoFontFamily())
                                      .FontColor(rp.UnrealizedPnl >= 0.0 ? Obsidian::PositiveText() : Obsidian::NegativeText())
@@ -277,7 +277,7 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .FlexShrink(0)
                              .FontSize(11)
-                             .Bold(hasRealizedPnl)
+                             .FontWeight(hasRealizedPnl ? Renderer::FontWeight::Medium : Renderer::FontWeight::Regular)
                              .TabularNums(true)
                              .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(fillPnlCol));
@@ -419,7 +419,7 @@ namespace Trade::Panels
                     UI::Text(S("pnl"), FrameText(rhsTxt),
                              UI::TextOptions{}
                                  .FontSize(11)
-                                 .Bold(nonZeroPnl)
+                                 .FontWeight(nonZeroPnl ? Renderer::FontWeight::Medium : Renderer::FontWeight::Regular)
                                  .TabularNums(true)
                                  .FontFamily(Obsidian::MonoFontFamily())
                                  .FontColor(!nonZeroPnl ? Obsidian::SteelText()

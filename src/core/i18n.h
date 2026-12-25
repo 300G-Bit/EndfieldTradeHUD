@@ -229,6 +229,10 @@ namespace Trade
         const SChar* SettingsMagneticSnapDesc(UiLang lang) noexcept;
         const SChar* SettingsShowPopoutBtnsChk(UiLang lang) noexcept;
         const SChar* SettingsShowPopoutBtnsDesc(UiLang lang) noexcept;
+        const SChar* SettingsFontStackLabel(UiLang lang) noexcept;
+        const SChar* SettingsFontStackDesc(UiLang lang) noexcept;
+        const SChar* SettingsFontNative(UiLang lang) noexcept;
+        const SChar* SettingsFontBundled(UiLang lang) noexcept;
         const SChar* SettingsChartModeLabel(UiLang lang) noexcept;
         const SChar* SettingsChartModeDesc(UiLang lang) noexcept;
         const SChar* SettingsCloseBtn(UiLang lang) noexcept;

@@ -133,7 +133,8 @@ namespace Trade::Satellite
                        sig.HoverIdx,
                        (u8)(sig.HoverActive ? 1u : 0u),
                        (u8)(sig.MagneticSnap ? 1u : 0u),
-                       {0, 0}};
+                       (u8)(sig.UseBundledFonts ? 1u : 0u),
+                       0};
             SAtomicFetchAdd(&shm->MasterUiGen, 1u);
         }
 
@@ -434,8 +435,17 @@ namespace Trade::Satellite
             g_master->LastMarketSig = BuildMarketSig(eng);
             g_master->ViewportEpoch = 1u;
             const bool initDark = UI::Theme::GetColor(UI::Theme::ColorToken::Background).R < 128;
-            const UiDiffSignature initUi = {
-                true, initDark, eng->Prefs.LightChartPaperWell, false, eng->Prefs.MagneticWindowSnap, eng->Language, 72.0f, 0.0f, 1u, 0u};
+            const UiDiffSignature initUi = {true,
+                                            initDark,
+                                            eng->Prefs.LightChartPaperWell,
+                                            false,
+                                            eng->Prefs.MagneticWindowSnap,
+                                            eng->Prefs.UseBundledFonts,
+                                            eng->Language,
+                                            72.0f,
+                                            0.0f,
+                                            1u,
+                                            0u};
             PopulateShmUiLocked(shm, initUi);
             g_master->LastUiSig = initUi;
             UnlockShm(g_master->ShmMutex);
@@ -648,14 +658,23 @@ namespace Trade::Satellite
         const bool effHoverActive = masterHoverActive || g_master->CachedRemoteHoverActive;
         const u32 effHoverIdx =
             masterHoverActive ? masterHoverIdx : (g_master->CachedRemoteHoverActive ? g_master->CachedRemoteHoverIdx : 0u);
-        const UiDiffSignature curUi = {
-            true,   darkTheme, eng->Prefs.LightChartPaperWell, effHoverActive, eng->Prefs.MagneticWindowSnap, eng->Language,
-            effVis, effPan,    g_master->ViewportEpoch,        effHoverIdx};
+        const UiDiffSignature curUi = {true,
+                                       darkTheme,
+                                       eng->Prefs.LightChartPaperWell,
+                                       effHoverActive,
+                                       eng->Prefs.MagneticWindowSnap,
+                                       eng->Prefs.UseBundledFonts,
+                                       eng->Language,
+                                       effVis,
+                                       effPan,
+                                       g_master->ViewportEpoch,
+                                       effHoverIdx};
         const bool uiChanged =
             !g_master->LastUiSig.Valid || curUi.DarkTheme != g_master->LastUiSig.DarkTheme ||
             curUi.LightPaperWell != g_master->LastUiSig.LightPaperWell || curUi.MagneticSnap != g_master->LastUiSig.MagneticSnap ||
-            curUi.Language != g_master->LastUiSig.Language || curUi.ViewportEpoch != g_master->LastUiSig.ViewportEpoch ||
-            curUi.HoverActive != g_master->LastUiSig.HoverActive || (curUi.HoverActive && curUi.HoverIdx != g_master->LastUiSig.HoverIdx);
+            curUi.UseBundledFonts != g_master->LastUiSig.UseBundledFonts || curUi.Language != g_master->LastUiSig.Language ||
+            curUi.ViewportEpoch != g_master->LastUiSig.ViewportEpoch || curUi.HoverActive != g_master->LastUiSig.HoverActive ||
+            (curUi.HoverActive && curUi.HoverIdx != g_master->LastUiSig.HoverIdx);
 
         u32 wakeMask = 0u;
         if ((mktChanged || uiChanged) && LockShm(g_master->ShmMutex, 25u))

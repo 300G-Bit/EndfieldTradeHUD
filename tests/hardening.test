@@ -198,6 +198,10 @@ key escape --wait
 click btn_open_settings --wait
 wait settings_page
 click btn_set_theme_light --wait
+click btn_set_font_bundled --wait
+query --diagnostics
+click btn_set_font_native --wait
+query --diagnostics
 click btn_set_tab_chart --wait
 wait card_chart_indicators
 wait set_ov_boll

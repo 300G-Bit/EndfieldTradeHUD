@@ -30,7 +30,7 @@ namespace Trade::Panels
         void RenderDeckPopoutBtnBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const f32 rawHot = el->State.SampleHotT();
+            const f32 rawHot = Obsidian::Motion::SampleHover(el);
             const f32 hot = rawHot < 0.0f ? 0.0f : (rawHot > 1.0f ? 1.0f : rawHot);
             const Color fill = Color::Lerp(Color(0x111413), Color(0x282E2B), hot);
             const Color border = Color::Lerp(Color(0x363D39), Obsidian::Tokens::Yellow, hot * 0.85f);
@@ -65,7 +65,7 @@ namespace Trade::Panels
         void RenderDeckSatDockBtnBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const bool hot = el->State.SampleHotT() > 0.1f;
+            const bool hot = Obsidian::Motion::SampleHover(el) > 0.1f;
             const Color top = hot ? Color(0xFFFF8C) : Obsidian::Tokens::YellowHigh;
             const Color bot = hot ? Obsidian::Tokens::Yellow : Obsidian::Tokens::YellowLow;
             Obsidian::DrawChamferPlate(r, top, bot, Obsidian::Tokens::NearBlack, 4.0f, true);
@@ -236,8 +236,8 @@ namespace Trade::Panels
                          UI::TextOptions{}
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
-                             .FontSize(10)
-                             .Bold()
+                             .FontSize(Obsidian::HasCjk(codeTitle) ? 11 : 10)
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .FontFamily(Obsidian::FontForText(codeTitle, true))
                              .FontColor(Color(0xF0F2F0))
                              .TabularNums(true)
@@ -266,8 +266,8 @@ namespace Trade::Panels
                     {
                         UI::Text(S("t"), FrameText(counterTag),
                                  UI::TextOptions{}
-                                     .FontSize(9)
-                                     .Bold()
+                                     .FontSize(Obsidian::HasCjk(counterTag) ? 11 : 10)
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .FontFamily(Obsidian::FontForText(counterTag, true))
                                      .FontColor(Obsidian::Tokens::Yellow)
                                      .TabularNums(true)
@@ -293,8 +293,8 @@ namespace Trade::Panels
                     {
                         UI::Text(S("lbl"), FrameText(S("↗")),
                                  UI::TextOptions{}
-                                     .FontSize(9)
-                                     .Bold()
+                                     .FontSize(10)
+                                     .FontWeight(Renderer::FontWeight::Medium)
                                      .FontFamily(Obsidian::DisplayFontFamily())
                                      .FontColor(Obsidian::Tokens::Yellow)
                                      .TextWrap(UI::TextWrap::NoWrap));
@@ -357,8 +357,8 @@ namespace Trade::Panels
         {
             UI::Text(S("lbl"), FrameText(badgeTxt),
                      UI::TextOptions{}
-                         .FontSize(10)
-                         .Bold()
+                         .FontSize(Obsidian::HasCjk(badgeTxt) ? 11 : 10)
+                         .FontWeight(Renderer::FontWeight::Medium)
                          .FontFamily(Obsidian::FontForText(badgeTxt, true))
                          .FontColor(Obsidian::Tokens::Yellow)
                          .TextWrap(UI::TextWrap::NoWrap));
@@ -511,7 +511,7 @@ namespace Trade::Panels
         Obsidian::SetLightChartPaperWell(lightPaperWell);
         const bool isZh = Trade::IsZh(state->Engine.Language);
         state->ChartView.UseChinese = isZh;
-        Obsidian::SetLanguageTypography(isZh);
+        Obsidian::SetTypographyConfig(isZh, state->Engine.Prefs.UseBundledFonts);
 
         if (state->Engine.CatalogCount != prevCatCount || state->Engine.InstrumentCount != prevInstCount ||
             state->SatObservedSelectedInst != state->Engine.SelectedInstrument)
@@ -584,7 +584,7 @@ namespace Trade::Panels
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
-                             .Bold()
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .TabularNums(true)
                              .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(Color(0xF0F2F0))
@@ -599,7 +599,7 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .FlexShrink(0)
                                  .FontSize(11)
-                                 .Bold()
+                                 .FontWeight(Renderer::FontWeight::Medium)
                                  .TabularNums(true)
                                  .FontFamily(Obsidian::MonoFontFamily())
                                  .FontColor(spec.Change24hPct >= 0.0 ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark)
@@ -633,8 +633,8 @@ namespace Trade::Panels
                     const SChar* dockLbl = I18n::DockIndicatorBtn(lang);
                     UI::Text(S("lbl"), FrameText(dockLbl),
                              UI::TextOptions{}
-                                 .FontSize(10)
-                                 .Bold()
+                                 .FontSize(Obsidian::HasCjk(dockLbl) ? 11 : 10)
+                                 .FontWeight(Renderer::FontWeight::Medium)
                                  .FontFamily(Obsidian::FontForText(dockLbl, false))
                                  .FontColor(Obsidian::Tokens::NearBlack)
                                  .TextWrap(UI::TextWrap::NoWrap));

@@ -227,6 +227,7 @@ namespace Trade::Satellite
             g_client->CachedSnap.DarkTheme = (shm->Ui.DarkTheme != 0u);
             g_client->CachedSnap.LightPaperWell = (shm->Ui.LightPaperWell != 0u);
             g_client->CachedSnap.MagneticSnap = (shm->Ui.MagneticSnap != 0u);
+            g_client->CachedSnap.UseBundledFonts = (shm->Ui.UseBundledFonts != 0u);
             SAtomicStore(&g_client->MagneticSnapAtomic, g_client->CachedSnap.MagneticSnap ? 1u : 0u);
             g_client->CachedSnap.Language = (shm->Ui.Language == (u8)UiLang::EnUS) ? UiLang::EnUS : UiLang::ZhCN;
             g_client->CachedSnap.IndicatorIdx = g_satelliteIndIdx;

@@ -149,7 +149,8 @@ namespace Trade::Charts::Internal
                 const SChar* msg = g_depthFrame.AwaitingLive ? (g_depthFrame.UseChinese ? S("正在同步深度...") : S("SYNCING DEPTH..."))
                                                              : (g_depthFrame.UseChinese ? S("暂无盘口深度") : S("NO DEPTH DATA"));
                 const Font::Family fnt = g_depthFrame.UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
-                Renderer::DrawString(FrameText(msg), plot, axisCol, TabularFont(fnt, 9), Renderer::TextAlign::Center);
+                Renderer::DrawString(FrameText(msg), plot, axisCol, TabularFont(fnt, g_depthFrame.UseChinese ? 11 : 10),
+                                     Renderer::TextAlign::Center);
                 return;
             }
 
@@ -180,11 +181,11 @@ namespace Trade::Charts::Internal
             }
 
             bool depthMoving = false;
-            DampF64(g_depthSmooth.AnimMidPrice, g_depthSmooth.LatchedMid, 48.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
+            DampF64(g_depthSmooth.AnimMidPrice, g_depthSmooth.LatchedMid, 20.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
                     snapNow, depthMoving);
-            DampF64(g_depthSmooth.AnimHalfSpan, g_depthSmooth.LatchedHalf, 48.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
+            DampF64(g_depthSmooth.AnimHalfSpan, g_depthSmooth.LatchedHalf, 20.0, dt, MaxF(1e-11, g_depthSmooth.LatchedHalf * 0.0003),
                     snapNow, depthMoving);
-            DampF64(g_depthSmooth.AnimMaxCum, g_depthSmooth.LatchedMaxCum, 48.0, dt, MaxF(1e-11, g_depthSmooth.LatchedMaxCum * 0.0003),
+            DampF64(g_depthSmooth.AnimMaxCum, g_depthSmooth.LatchedMaxCum, 20.0, dt, MaxF(1e-11, g_depthSmooth.LatchedMaxCum * 0.0003),
                     snapNow, depthMoving);
             g_depthSmooth.Initialized = true;
 
@@ -277,8 +278,8 @@ namespace Trade::Charts::Internal
 
             SChar peakStr[24];
             FormatCompactVolume(peakStr, 24, animMaxCum / 1.08);
-            Renderer::DrawString(FrameText(peakStr), {plot.Left + 4, plot.Top + 1, plot.Left + 76, plot.Top + 13}, axisCol,
-                                 TabularFont(Obsidian::MonoFontFamily(), 8), Renderer::TextAlign::MiddleLeft);
+            Renderer::DrawString(FrameText(peakStr), {plot.Left + 4, plot.Top + 1, plot.Left + 76, plot.Top + 14}, axisCol,
+                                 TabularFont(Obsidian::MonoFontFamily(), 10), Renderer::TextAlign::MiddleLeft);
 
             if (g_depthFrame.Hovered && PointInRect32(g_depthFrame.Mouse, box))
             {
@@ -309,11 +310,11 @@ namespace Trade::Charts::Internal
                                 deltaPct, cS);
 
                 const Font::Family tipFont = g_depthFrame.UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
-                const Renderer::FontSpec tipSpec = TabularFont(tipFont, 8, Renderer::FontStyle_Bold);
+                const Renderer::FontSpec tipSpec = TabularFont(tipFont, g_depthFrame.UseChinese ? 11 : 10, Renderer::FontStyle_Bold);
                 const SString sTip = FrameText(tip);
                 const i32 tw = MinI32(pw - 6, (i32)Renderer::MeasureString(sTip, tipSpec).Width + 10);
                 const i32 tl = ClampI32(hx - tw / 2, plot.Left + 3, MaxI32(plot.Left + 3, plot.Right - tw - 3));
-                const Rect32 tRect = {tl, plot.Top + 3, tl + tw, plot.Top + 17};
+                const Rect32 tRect = {tl, plot.Top + 3, tl + tw, plot.Top + 19};
                 Obsidian::DrawClosedChamferTag(tRect, 4.0f, 0, Obsidian::Tokens::ObsidianBezel, sideCol);
                 Renderer::DrawString(sTip, tRect, onBidSide ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark, tipSpec,
                                      Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
@@ -326,7 +327,7 @@ namespace Trade::Charts::Internal
             FormatPrice(lLbl, 24, leftPx, g_depthFrame.TickSize);
             FormatPrice(mLbl, 24, animMid, g_depthFrame.TickSize);
             FormatPrice(rLbl, 24, rightPx, g_depthFrame.TickSize);
-            const Renderer::FontSpec axSpec = TabularFont(Obsidian::MonoFontFamily(), 8);
+            const Renderer::FontSpec axSpec = TabularFont(Obsidian::MonoFontFamily(), 10);
             const i32 ay0 = plot.Bottom + 1;
             const i32 ay1 = box.Bottom - 1;
             Renderer::DrawString(FrameText(lLbl), {box.Left + 4, ay0, midX - 24, ay1}, WellPositiveText(darkWell), axSpec,
@@ -390,7 +391,7 @@ namespace Trade::Charts::Internal
             }
         }
 
-        const Renderer::FontSpec tsSpec = TabularFont(Obsidian::MonoFontFamily(), 9);
+        const Renderer::FontSpec tsSpec = TabularFont(Obsidian::MonoFontFamily(), 10);
         const u32 barIntervalIdx = f.BarIntervalIdx;
         const u32 firstTickBar = (f.DrawStart / stride) * stride;
         const u32 halfStride = stride >= 2u ? (stride / 2u) : 0u;
@@ -440,7 +441,7 @@ namespace Trade::Charts::Internal
         SChar tsTxt[28];
         FormatAxisTimestamp(tsTxt, 28, f.Bars[f.InspectIdx].TimestampMs, f.BarIntervalIdx, true);
         const SString sTxt = FrameText(tsTxt);
-        const Renderer::FontSpec spec = TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold);
+        const Renderer::FontSpec spec = TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold);
         const i32 pillW = MinI32(f.PlotW - 4, (i32)Renderer::MeasureString(sTxt, spec).Width + 14);
         const i32 cx = (i32)roundf(f.Vs->AnimCrossX);
         const i32 left = ClampI32(cx - pillW / 2, f.TimeGutter.Left + 1, MaxI32(f.TimeGutter.Left + 1, f.TimeGutter.Right - pillW - 1));
@@ -529,7 +530,7 @@ namespace Trade::Charts::Internal
             const Rect32 cdR = {f.PricePlot.Right + 2, cdTop, f.Box.Right - 3, cdTop + 13};
             Renderer::FillRect(cdR, Obsidian::Tokens::ObsidianBezel);
             Renderer::DrawRect(cdR, Color(0x2C312F), 1);
-            Renderer::DrawString(FrameText(cdTxt), cdR, Obsidian::Tokens::Cyan, TabularFont(Obsidian::MonoFontFamily(), 8),
+            Renderer::DrawString(FrameText(cdTxt), cdR, Obsidian::Tokens::Cyan, TabularFont(Obsidian::MonoFontFamily(), 10),
                                  Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
         }
 
@@ -583,14 +584,14 @@ namespace Trade::Charts::Internal
             UI::Text(S("last"), FrameText(midTxt),
                      UI::TextOptions{}
                          .FontSize(12)
-                         .Bold()
+                         .FontWeight(Renderer::FontWeight::Medium)
                          .FontFamily(Obsidian::MonoFontFamily())
                          .FontColor(Obsidian::Tokens::Yellow)
                          .TabularNums(true)
                          .TextWrap(UI::TextWrap::NoWrap));
             UI::Text(S("spr"), FrameText(sprTxt),
                      UI::TextOptions{}
-                         .FontSize(9)
+                         .FontSize(useChinese ? 11 : 10)
                          .FontFamily(labelFont)
                          .FontColor(Obsidian::Tokens::DarkSteel)
                          .TabularNums(true)

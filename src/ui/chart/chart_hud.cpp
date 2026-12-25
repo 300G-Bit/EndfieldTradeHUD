@@ -125,7 +125,7 @@ namespace Trade::Charts::Internal
             const Rect32 hRect = {f.PricePlot.Right + 2, hy - 8, f.Box.Right - 3, hy + 8};
             Obsidian::DrawClosedChamferTag(hRect, 4.5f, 1, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Cyan);
             Renderer::DrawString(FrameText(hTxt), hRect, Obsidian::Tokens::Cyan,
-                                 TabularFont(Obsidian::MonoFontFamily(), 9, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
+                                 TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::Center,
                                  Renderer::TextOverflow::Hidden);
         }
 
@@ -172,7 +172,7 @@ namespace Trade::Charts::Internal
             FormatPrice(bLoS, 24, bLoVal, spec.TickSize);
 
             Renderer::DrawString(FrameText(tsStr), {cardR.Left + 8, cardR.Top + 4, cardR.Right - 64, cardR.Top + 18}, f.AxisTextCol,
-                                 TabularFont(Obsidian::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft);
+                                 TabularFont(Obsidian::MonoFontFamily(), 10), Renderer::TextAlign::MiddleLeft);
             Renderer::DrawString(FrameText(chgStr), {cardR.Right - 72, cardR.Top + 4, cardR.Right - 8, cardR.Top + 18}, dirTextCol,
                                  TabularFont(Obsidian::MonoFontFamily(), 10, Renderer::FontStyle_Bold), Renderer::TextAlign::MiddleRight,
                                  Renderer::TextOverflow::Hidden);
@@ -194,18 +194,19 @@ namespace Trade::Charts::Internal
             }
             SStr_Format(rowEm, S("EMA9 %s  /  21 %s"), e9S, e21S);
 
+            const u16 hcSz = vs->UseChinese ? 11 : 10;
             Renderer::DrawString(FrameText(rowOh), {cardR.Left + 8, cardR.Top + 19, cardR.Right - 6, cardR.Top + 33}, bodyTextCol,
-                                 TabularFont(hudFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                                 TabularFont(hudFont, hcSz), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
             Renderer::DrawString(FrameText(rowLc), {cardR.Left + 8, cardR.Top + 33, cardR.Right - 6, cardR.Top + 47}, dirTextCol,
-                                 TabularFont(hudFont, 9, Renderer::FontStyle_Bold), Renderer::TextAlign::MiddleLeft,
+                                 TabularFont(hudFont, hcSz, Renderer::FontStyle_Bold), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Ellipsis);
             Renderer::DrawString(FrameText(rowVr), {cardR.Left + 8, cardR.Top + 47, cardR.Right - 6, cardR.Top + 61}, f.AxisTextCol,
-                                 TabularFont(hudFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                                 TabularFont(hudFont, hcSz), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
             Renderer::DrawString(FrameText(rowEm), {cardR.Left + 8, cardR.Top + 61, cardR.Right - 6, cardR.Top + 74},
-                                 WellAccentText(f.Dark), TabularFont(Obsidian::MonoFontFamily(), 9), Renderer::TextAlign::MiddleLeft,
+                                 WellAccentText(f.Dark), TabularFont(Obsidian::MonoFontFamily(), 10), Renderer::TextAlign::MiddleLeft,
                                  Renderer::TextOverflow::Ellipsis);
             Renderer::DrawString(FrameText(rowBl), {cardR.Left + 8, cardR.Top + 74, cardR.Right - 6, cardR.Top + 88}, WellCyanText(f.Dark),
-                                 TabularFont(hudFont, 9), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                                 TabularFont(hudFont, hcSz), Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
         }
     }
 
@@ -368,9 +369,9 @@ namespace Trade::Charts::Internal
         }
 
         const Font::Family stripFont = vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
-        const Renderer::FontSpec stripSpec = TabularFont(stripFont, 9);
-        const Renderer::FontSpec ovSpec = TabularFont(Obsidian::MonoFontFamily(), 9);
-        const Renderer::FontSpec badgeSpec = TabularFont(stripFont, 9);
+        const Renderer::FontSpec stripSpec = TabularFont(stripFont, vs->UseChinese ? 11 : 10);
+        const Renderer::FontSpec ovSpec = TabularFont(Obsidian::MonoFontFamily(), 10);
+        const Renderer::FontSpec badgeSpec = TabularFont(stripFont, vs->UseChinese ? 11 : 10);
 
         const SString sBadge = FrameText(winBadge);
         const i32 badgeW = (i32)Renderer::MeasureString(sBadge, badgeSpec).Width + 8;
@@ -676,10 +677,10 @@ namespace Trade::Charts::Internal
                     SStr_Format(endTxt, S(" ◄ HIST START · %u BARS "), f.TotalBars);
                 const Font::Family lFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
                 const SString sEnd = FrameText(endTxt);
-                const Renderer::FontSpec endSpec = TabularFont(lFont, 9);
+                const Renderer::FontSpec endSpec = TabularFont(lFont, f.Vs->UseChinese ? 11 : 10);
                 const Size16 esz = Renderer::MeasureString(sEnd, endSpec);
                 const i32 topY = f.PricePlot.Top + 4;
-                const Rect32 eRect = {f.PricePlot.Left + 6, topY, f.PricePlot.Left + 12 + (i32)esz.Width, topY + 15};
+                const Rect32 eRect = {f.PricePlot.Left + 6, topY, f.PricePlot.Left + 12 + (i32)esz.Width, topY + 17};
                 Obsidian::DrawClosedChamferTag(eRect, 4.0f, 0, Obsidian::Tokens::ObsidianBezel, Color(0x363C39));
                 Renderer::DrawString(sEnd, eRect, f.AxisTextCol, endSpec, Renderer::TextAlign::Center, Renderer::TextOverflow::Hidden);
             }
@@ -689,10 +690,10 @@ namespace Trade::Charts::Internal
         const SChar* loadTxt = f.Vs->UseChinese ? S(" ◄ 加载历史K线... ") : S(" ◄ LOADING HISTORY... ");
         const Font::Family lFont = f.Vs->UseChinese ? Obsidian::UiFontFamily() : Obsidian::MonoFontFamily();
         const SString sLoad = FrameText(loadTxt);
-        const Renderer::FontSpec loadFontSpec = TabularFont(lFont, 9, Renderer::FontStyle_Bold);
+        const Renderer::FontSpec loadFontSpec = TabularFont(lFont, f.Vs->UseChinese ? 11 : 10, Renderer::FontStyle_Bold);
         const Size16 lsz = Renderer::MeasureString(sLoad, loadFontSpec);
         const i32 topY = f.PricePlot.Top + 4;
-        const Rect32 lRect = {f.PricePlot.Left + 6, topY, f.PricePlot.Left + 12 + (i32)lsz.Width, topY + 15};
+        const Rect32 lRect = {f.PricePlot.Left + 6, topY, f.PricePlot.Left + 12 + (i32)lsz.Width, topY + 17};
         Obsidian::DrawClosedChamferTag(lRect, 4.0f, 0, Obsidian::Tokens::ObsidianBezel, Obsidian::Tokens::Cyan);
         Renderer::FillRect({lRect.Left, lRect.Top, lRect.Left + 2, lRect.Bottom}, Obsidian::Tokens::Cyan);
         Renderer::DrawString(sLoad, lRect, Obsidian::Tokens::Cyan, loadFontSpec, Renderer::TextAlign::Center,

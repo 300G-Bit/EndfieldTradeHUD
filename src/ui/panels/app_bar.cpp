@@ -35,79 +35,38 @@ namespace Trade::Panels
         void RenderSatelliteDockBtnBg(UI::Element* el)
         {
             const Rect32 r = el->Geometry.BorderRect;
-            const bool hot = el->State.SampleHotT() > 0.1f;
+            const bool hot = Obsidian::Motion::SampleHover(el) > 0.1f;
             const Color top = hot ? Color(0xFFFF8C) : Obsidian::Tokens::YellowHigh;
             const Color bot = hot ? Obsidian::Tokens::Yellow : Obsidian::Tokens::YellowLow;
             Obsidian::DrawChamferPlate(r, top, bot, Obsidian::Tokens::NearBlack, 4.0f, true);
-        }
-
-        void RenderBezelPillIdleBg(UI::Element* el)
-        {
-            const Rect32 r = el->Geometry.BorderRect;
-            const f32 rawHot = el->State.SampleHotT();
-            const f32 hot = rawHot < 0.0f ? 0.0f : (rawHot > 1.0f ? 1.0f : rawHot);
-            const f32 rawAct = el->State.SampleActiveT();
-            const f32 act = rawAct < 0.0f ? 0.0f : (rawAct > 1.0f ? 1.0f : rawAct);
-            Color fill = Color::Lerp(Color(255, 255, 255, 10), Color(0x262B29), hot);
-            if (act > 0.01f) fill = Color::Lerp(fill, Color(0x121514), act);
-            const Color border = Color::Lerp(Color(165, 172, 168, 52), Color(0x565E5A), hot);
-            Obsidian::DrawChamferPlate(r, fill, fill, border, 3.5f, false);
-        }
-
-        void RenderBezelPillActiveModeBg(UI::Element* el)
-        {
-            const Rect32 r = el->Geometry.BorderRect;
-            const f32 rawHot = el->State.SampleHotT();
-            const f32 hot = rawHot < 0.0f ? 0.0f : (rawHot > 1.0f ? 1.0f : rawHot);
-            const Color top = Color::Lerp(Obsidian::Tokens::PlateHigh, Color(0xEFF0EC), hot * 0.45f);
-            const Color bot = Color::Lerp(Obsidian::Tokens::PlateLow, Obsidian::Tokens::PlateMid, hot * 0.45f);
-            Obsidian::DrawChamferPlate(r, top, bot, Obsidian::Tokens::PlateBorder, 3.5f, true);
-            if (r.Right - r.Left > 6 && r.Bottom - r.Top > 5)
-            {
-                Renderer::FillRect({r.Left + 1, r.Bottom - 2, r.Right - 1, r.Bottom}, Obsidian::Tokens::Yellow);
-            }
-        }
-
-        void RenderBezelPillActiveOverlayBg(UI::Element* el)
-        {
-            const Rect32 r = el->Geometry.BorderRect;
-            const f32 rawHot = el->State.SampleHotT();
-            const f32 hot = rawHot < 0.0f ? 0.0f : (rawHot > 1.0f ? 1.0f : rawHot);
-            const Color top = Color::Lerp(Color(0x1D282A), Color(0x253436), hot);
-            const Color bot = Color::Lerp(Color(0x141D1E), Color(0x1B2628), hot);
-            Obsidian::DrawChamferPlate(r, top, bot, Obsidian::Tokens::Cyan.WithOpacity(0.72f), 3.5f, false);
-            if (r.Right - r.Left > 6 && r.Bottom - r.Top > 5)
-            {
-                Renderer::FillRect({r.Left + 1, r.Bottom - 2, r.Right - 1, r.Bottom}, Obsidian::Tokens::Cyan);
-            }
         }
     } // namespace
 
     bool BuildBezelPill(const SChar* id, const SChar* label, bool active, bool overlayAccent, u16 heightPx, u16 padX, u8 fontSize)
     {
-        UI::ElementRenderFn bgFn = RenderBezelPillIdleBg;
-        Color textCol = Color(0xC4C9C6);
-        if (active)
+        const Color idleCol = Color(0xC4C9C6);
+        const Color actCol = overlayAccent ? Obsidian::Tokens::Cyan : Obsidian::Tokens::PlateInk;
+        UI::Element& btnEl = UI::Button::Begin(id, UI::Button::Options{}
+                                                       .FlexShrink(0)
+                                                       .Height(UI::SizePixels(heightPx))
+                                                       .Padding(UI::Padding(0, padX))
+                                                       .Border(UI::Border(0))
+                                                       .BackgroundColor(Color(0, 0, 0, 0))
+                                                       .JustifyContent(UI::JustifyContent::Center)
+                                                       .AlignItems(UI::AlignItems::Center)
+                                                       .KeyboardFocusable(false)
+                                                       .SuppressInteractionOverlays()
+                                                       .RenderBackground(Obsidian::RenderBezelPillAnimatedBg));
+        const f32 activeT = Obsidian::Motion::SampleState(btnEl.ID.Value ^ 0xBEE71C02ull, active ? 1.0f : 0.0f, 167.0f);
+        Obsidian::Detail::RecordPillVisual(btnEl.ID.Value, activeT, active, overlayAccent, true);
         {
-            bgFn = overlayAccent ? RenderBezelPillActiveOverlayBg : RenderBezelPillActiveModeBg;
-            textCol = overlayAccent ? Obsidian::Tokens::Cyan : Obsidian::Tokens::PlateInk;
-        }
-
-        UI::Button::Begin(id, UI::Button::Options{}
-                                  .FlexShrink(0)
-                                  .Height(UI::SizePixels(heightPx))
-                                  .Padding(UI::Padding(0, padX))
-                                  .Border(UI::Border(0))
-                                  .BackgroundColor(Color(0, 0, 0, 0))
-                                  .JustifyContent(UI::JustifyContent::Center)
-                                  .AlignItems(UI::AlignItems::Center)
-                                  .KeyboardFocusable(false)
-                                  .SuppressInteractionOverlays()
-                                  .RenderBackground(bgFn));
-        {
+            const u8 safeSz = Obsidian::HasCjk(label) && fontSize < 11 ? 11 : (fontSize < 10 ? 10 : fontSize);
             UI::TextOptions txtOpts{};
-            txtOpts.FontSize(fontSize).FontFamily(Obsidian::FontForText(label, false)).FontColor(textCol).TextWrap(UI::TextWrap::NoWrap);
-            if (active) txtOpts.Bold();
+            txtOpts.FontSize(safeSz)
+                .FontFamily(Obsidian::FontForText(label, false))
+                .FontColor(Color::Lerp(idleCol, actCol, activeT))
+                .TextWrap(UI::TextWrap::NoWrap);
+            if (active || activeT > 0.55f) txtOpts.FontWeight(Obsidian::EmphasisWeight(safeSz));
             UI::Text(S("lbl"), FrameText(label), txtOpts);
         }
         const UI::ElementResult res = UI::Button::End();
@@ -217,7 +176,7 @@ namespace Trade::Panels
         Obsidian::SetLightChartPaperWell(sat->Snapshot.LightPaperWell);
         const bool isZh = Trade::IsZh(sat->Snapshot.Language);
         sat->ChartView.UseChinese = isZh;
-        Obsidian::SetLanguageTypography(isZh);
+        Obsidian::SetTypographyConfig(isZh, sat->Snapshot.UseBundledFonts);
 
         const bool masterVisChanged = !sat->ViewportInitialized ||
                                       fabsf(sat->Snapshot.VisibleBarsF - sat->LastObservedMasterVisF) > 1e-3f ||
@@ -326,7 +285,7 @@ namespace Trade::Panels
                     UI::Text(S("brand"), FrameText(brandTxt),
                              UI::TextOptions{}
                                  .FontSize(13)
-                                 .Bold()
+                                 .FontWeight(Renderer::FontWeight::Medium)
                                  .FontFamily(Obsidian::FontForText(brandTxt, false))
                                  .FontColor(Obsidian::TitleText())
                                  .TextWrap(UI::TextWrap::NoWrap));
@@ -481,7 +440,7 @@ namespace Trade::Panels
                              .FlexShrink(1)
                              .MinWidth(UI::SizePixels(0))
                              .FontSize(11)
-                             .Bold()
+                             .FontWeight(Renderer::FontWeight::Medium)
                              .TabularNums(true)
                              .FontFamily(Obsidian::MonoFontFamily())
                              .FontColor(Color(0xF0F2F0))
@@ -496,7 +455,7 @@ namespace Trade::Panels
                              UI::TextOptions{}
                                  .FlexShrink(0)
                                  .FontSize(11)
-                                 .Bold()
+                                 .FontWeight(Renderer::FontWeight::Medium)
                                  .TabularNums(true)
                                  .FontFamily(Obsidian::MonoFontFamily())
                                  .FontColor(spec.Change24hPct >= 0.0 ? Obsidian::Tokens::Green : Obsidian::Tokens::RedTextDark)
@@ -536,8 +495,8 @@ namespace Trade::Panels
                     const SChar* dockLbl = I18n::DockIndicatorBtn(lang);
                     UI::Text(S("lbl"), FrameText(dockLbl),
                              UI::TextOptions{}
-                                 .FontSize(10)
-                                 .Bold()
+                                 .FontSize(Obsidian::HasCjk(dockLbl) ? 11 : 10)
+                                 .FontWeight(Renderer::FontWeight::Medium)
                                  .FontFamily(Obsidian::FontForText(dockLbl, false))
                                  .FontColor(Obsidian::Tokens::NearBlack)
                                  .TextWrap(UI::TextWrap::NoWrap));

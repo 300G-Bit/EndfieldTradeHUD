@@ -123,7 +123,7 @@ namespace Trade
             const u32 effDetachedMask = eng->Prefs.DetachedIndicatorMask & effSubMask;
             const u32 effDeckMask = (u32)(eng->Prefs.DetachedDeckMask & AllDeckModulesMask);
 
-            Json::Value prefs = Json::MakeObject(a, 30);
+            Json::Value prefs = Json::MakeObject(a, 32);
             Json::ObjectSet(a, &prefs, S("showRightOrderRail"), Json::MakeBool(eng->Prefs.ShowRightOrderRail));
             Json::ObjectSet(a, &prefs, S("useConfirmBand"), Json::MakeBool(eng->Prefs.UseConfirmBand));
             Json::ObjectSet(a, &prefs, S("useChartOrderConfirm"), Json::MakeBool(eng->Prefs.UseChartOrderConfirm));
@@ -152,6 +152,7 @@ namespace Trade
             Json::ObjectSet(a, &prefs, S("lightChartPaperWell"), Json::MakeBool(eng->Prefs.LightChartPaperWell));
             Json::ObjectSet(a, &prefs, S("magneticWindowSnap"), Json::MakeBool(eng->Prefs.MagneticWindowSnap));
             Json::ObjectSet(a, &prefs, S("showPopoutButtons"), Json::MakeBool(eng->Prefs.ShowPopoutButtons));
+            Json::ObjectSet(a, &prefs, S("useBundledFonts"), Json::MakeBool(eng->Prefs.UseBundledFonts));
             Json::ObjectSet(a, &prefs, S("detachedDeckMask"), Json::MakeNumber((f64)effDeckMask));
             Json::ObjectSet(a, &prefs, S("primaryChartMode"),
                             Json::MakeNumber((f64)(eng->Prefs.PrimaryChartMode < 6 ? eng->Prefs.PrimaryChartMode : 1)));
@@ -206,6 +207,7 @@ namespace Trade
                 eng->Prefs.LightChartPaperWell = Json::AsBool(Json::Get(prefs, S("lightChartPaperWell")), eng->Prefs.LightChartPaperWell);
                 eng->Prefs.MagneticWindowSnap = Json::AsBool(Json::Get(prefs, S("magneticWindowSnap")), true);
                 eng->Prefs.ShowPopoutButtons = Json::AsBool(Json::Get(prefs, S("showPopoutButtons")), false);
+                eng->Prefs.UseBundledFonts = Json::AsBool(Json::Get(prefs, S("useBundledFonts")), false);
 
                 const u32 chartModeVal = Json::AsUInt(Json::Get(prefs, S("primaryChartMode")), (u32)eng->Prefs.PrimaryChartMode);
                 eng->Prefs.PrimaryChartMode = chartModeVal < 6 ? (u8)chartModeVal : 1;
