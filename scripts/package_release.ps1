@@ -311,7 +311,7 @@ try {
 
     # Resolve LoopUI manifest & Windows Kits SDK include/lib paths
     $loopuiJson = Get-Content (Join-Path $repoRoot 'loopui.json') -Raw | ConvertFrom-Json
-    $loopuiSdkDir = if ($loopuiJson.sdk -and $loopuiJson.sdk.path) { [string]$loopuiJson.sdk.path } elseif ($loopuiJson.sdk -is [string]) { $loopuiJson.sdk } else { 'D:\github\Agent\loopui' }
+    $loopuiSdkDir = if ($loopuiJson.sdk -and $loopuiJson.sdk.path) { [string]$loopuiJson.sdk.path } elseif ($loopuiJson.sdk -is [string]) { $loopuiJson.sdk } else { 'D:\github\loopui' }
     $manifestPath = Join-Path $loopuiSdkDir 'cmake\windows\LoopUIApp.manifest'
     if (-not (Test-Path $manifestPath)) { throw "LoopUIApp.manifest not found at $manifestPath" }
 

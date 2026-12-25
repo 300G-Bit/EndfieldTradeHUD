@@ -7,19 +7,19 @@ wait bottom_deck
 wait watchlist_panel
 wait blotter_panel
 wait orderbook_panel
-assert kline_canvas.geometry.border.width > 1200
-assert kline_canvas.geometry.border.y < 130
-assert kline_canvas.geometry.border.height > 380
-assert watchlist_panel.geometry.border.y > 480
-assert blotter_panel.geometry.border.y > 480
-assert orderbook_panel.geometry.border.y > 480
-assert watchlist_panel.geometry.border.x == 0
-assert blotter_panel.geometry.border.x >= 240
-assert orderbook_panel.geometry.border.x > 900
-assert --id brand .text == "黑曜石 // 图纸"
-assert --id lbl --in stat_equity .text == "01 // 账户净值"
-assert --id val --in stat_equity .text == "100000.00 USDT"
-assert --id lbl --in stream_mode_pill .text == "模拟流"
+assert kline_canvas geometry.border.width > 1200
+assert kline_canvas geometry.border.y < 130
+assert kline_canvas geometry.border.height > 380
+assert watchlist_panel geometry.border.y > 480
+assert blotter_panel geometry.border.y > 480
+assert orderbook_panel geometry.border.y > 480
+assert watchlist_panel geometry.border.x == 0
+assert blotter_panel geometry.border.x >= 240
+assert orderbook_panel geometry.border.x > 900
+assert --id brand text == "黑曜石 // 图纸"
+assert --id lbl --in stat_equity text == "01 // 账户净值"
+assert --id val --in stat_equity text == "100000.00 USDT"
+assert --id lbl --in stream_mode_pill text == "模拟流"
 assert right_rail missing
 wait btn_toggle_right_rail
 click btn_toggle_right_rail --wait
@@ -51,7 +51,7 @@ drag bezel_book --offset 40,10 --by 0,-45 --wait
 assert orderbook_panel missing
 assert bottom_deck missing
 assert deck_splitter missing
-assert kline_canvas.geometry.border.height > 620
+assert kline_canvas geometry.border.height > 620
 wait btn_dock_deck_orderbook
 wait btn_dock_all_indicators
 query --diagnostics
@@ -78,7 +78,7 @@ click watch_search_input --wait
 key Primary+a --wait
 type 英伟 --wait
 key enter --wait
-assert --id sym_name .text == "NVDA-USDT-SWAP"
+assert --id sym_name text == "NVDA-USDT-SWAP"
 wait sym_cat_pill
 hover kline_canvas --offset 220,120 --wait
 key space --wait
@@ -92,7 +92,7 @@ click wf_all --wait
 click btn_watch_add --wait
 type watch_search_input DOGE-USDT-SWAP --wait
 click add_cat_8 --wait
-assert --id sym_name .text == "DOGE-USDT-SWAP"
+assert --id sym_name text == "DOGE-USDT-SWAP"
 scroll watch_list down 8 --unit line --wait
 click star_inst_8 --wait
 click star_inst_8 --wait
@@ -100,7 +100,7 @@ click wf_fav --wait
 click wf_all --wait
 scroll watch_list up 8 --unit line --wait
 click inst_0 --wait
-assert --id sym_name .text == "BTC-USDT-SWAP"
+assert --id sym_name text == "BTC-USDT-SWAP"
 
 # 2B. Watchlist Column Sort Strip & Global Ctrl+K / `/` Command Palette (Esc, Scrim, `>` Actions & CJK Alias Jump)
 wait btn_open_cmd_palette
@@ -151,9 +151,9 @@ wait cmd_palette_box
 type cmd_palette_input 英伟 --wait
 key enter --wait
 assert cmd_palette_box missing
-assert --id sym_name .text == "NVDA-USDT-SWAP"
+assert --id sym_name text == "NVDA-USDT-SWAP"
 click inst_0 --wait
-assert --id sym_name .text == "BTC-USDT-SWAP"
+assert --id sym_name text == "BTC-USDT-SWAP"
 
 # 3. Resize to 1480x920 and verify timeframes, 6 K-line modes, 5 overlays, sub-charts, zoom & maximize (10+10 deep L2 book)
 resize 1480x920 --wait
@@ -193,26 +193,26 @@ click btn_sub_roc --wait
 
 # Sub-pane header drag-to-detach (>20px) -> ↗ pill badge + btn_dock_all_indicators redock + direct pill-click redock
 assert btn_dock_all_indicators missing
-assert --id lbl --in btn_sub_vol .text == "成交量"
+assert --id lbl --in btn_sub_vol text == "成交量"
 hover kline_canvas --offset 60,306 --wait
 drag kline_canvas --offset 60,306 --by 0,-55 --wait
 wait btn_dock_all_indicators
-assert --id lbl --in btn_sub_vol .text == "成交量↗"
+assert --id lbl --in btn_sub_vol text == "成交量↗"
 click btn_dock_all_indicators --wait
 assert btn_dock_all_indicators missing
-assert --id lbl --in btn_sub_vol .text == "成交量"
+assert --id lbl --in btn_sub_vol text == "成交量"
 hover kline_canvas --offset 60,306 --wait
 drag kline_canvas --offset 60,306 --by 0,-55 --wait
 wait btn_dock_all_indicators
-assert --id lbl --in btn_sub_vol .text == "成交量↗"
+assert --id lbl --in btn_sub_vol text == "成交量↗"
 click btn_sub_vol --wait
 assert btn_dock_all_indicators missing
-assert --id lbl --in btn_sub_vol .text == "成交量"
+assert --id lbl --in btn_sub_vol text == "成交量"
 
 assert btn_zoom_out missing
 assert btn_zoom_in missing
 wait btn_zoom_reset
-assert --id lbl --in btn_zoom_reset .text == "重置"
+assert --id lbl --in btn_zoom_reset text == "重置"
 scroll kline_canvas up 4 --unit line --wait
 scroll kline_canvas down 2 --unit line --wait
 click btn_zoom_reset --wait
@@ -232,13 +232,13 @@ key r --wait
 drag kline_canvas --offset 170,165 --by 150,-45 --modifiers Shift --wait
 click kline_canvas --offset 120,120 --wait
 
-assert --id lbl --in btn_chart_expand .text == "扩大"
+assert --id lbl --in btn_chart_expand text == "扩大"
 click btn_chart_expand --wait
 assert deck_splitter missing
 assert watchlist_panel missing
 assert blotter_panel missing
 assert orderbook_panel missing
-assert --id lbl --in btn_chart_expand .text == "还原"
+assert --id lbl --in btn_chart_expand text == "还原"
 click btn_chart_expand --wait
 wait deck_splitter
 wait watchlist_panel
@@ -248,7 +248,7 @@ wait orderbook_panel
 # Drag horizontal deck_splitter up (ChartDeckRatio -> 0.42) & verify 10+10 deep L2 book tier at tall height, then restore 1480x920
 resize 1480x1120 --wait
 drag deck_splitter --offset 200,2 --by 0,-180 --wait
-wait --frames 2
+step 2
 wait ask_9
 wait bid_9
 drag deck_splitter --offset 200,2 --by 0,180 --wait
@@ -258,30 +258,30 @@ resize 1480x920 --wait
 click kline_canvas --button right --offset 240,160 --wait
 wait chart_ord_card
 wait co_hdr
-assert chart_ord_card.geometry.border.x >= 250
-assert chart_ord_card.geometry.border.x <= 270
+assert chart_ord_card geometry.border.x >= 250
+assert chart_ord_card geometry.border.x <= 270
 drag co_hdr --offset 60,10 --by 220,25 --wait
-assert chart_ord_card.geometry.border.x >= 460
-assert chart_ord_px.value < 97350
+assert chart_ord_card geometry.border.x >= 460
+assert chart_ord_px value < 97350
 drag kline_canvas --offset 240,160 --by 0,-80 --wait
-assert chart_ord_px.value > 97600
+assert chart_ord_px value > 97600
 
 click chart_ord_px --wait
 key Primary+a --wait
 type 95000 --wait
 click chart_ord_buy --wait
-assert chart_ord_px.value == 95000
+assert chart_ord_px value == 95000
 scroll kline_canvas up 5 --unit line --wait
-assert chart_ord_px.value == 95000.5
+assert chart_ord_px value == 95000.5
 scroll co_px_row down 3 --unit line --wait
-assert chart_ord_px.value == 95000.2
+assert chart_ord_px value == 95000.2
 
 click chart_ord_mkt --wait
 wait chart_ord_mkt_px
 assert chart_ord_px missing
 scroll co_px_row up 2 --unit line --wait
 wait chart_ord_px
-assert chart_ord_px.value == 96840.2
+assert chart_ord_px value == 96840.2
 click chart_ord_close --wait
 assert chart_ord_card missing
 
@@ -335,7 +335,7 @@ assert chart_ord_card missing
 click tab_orders --wait
 wait ord_row_0
 wait ord_row_1
-assert --id txt --in ord_row_0 .text contains "0.05300"
+assert --id txt --in ord_row_0 text contains "0.05300"
 click amend_ord_0 --wait
 wait ord_amend_editor
 click blotter_amend_px_field --wait
@@ -343,11 +343,11 @@ key Primary+a --wait
 type 94200 --wait
 click btn_blotter_amend_save --wait
 assert ord_amend_editor missing
-assert --id txt --in ord_row_0 .text contains "94200.0"
+assert --id txt --in ord_row_0 text contains "94200.0"
 click btn_cancel_all_orders --wait
 wait empty_ord
 assert ord_row_0 missing
-assert --id val --in stat_equity .text == "100000.00 USDT"
+assert --id val --in stat_equity text == "100000.00 USDT"
 
 # 5. SWAP Short 10x Market Order (blur-commit) -> Blotter inline [TP/SL] editor -> [50%] partial close -> 4th Analytics tab
 hover kline_canvas --offset 280,140 --wait
@@ -364,8 +364,8 @@ assert chart_ord_card missing
 
 click tab_positions --wait
 wait pos_row_0
-assert --id info --in pos_row_0 .text contains "10x"
-assert --id info --in pos_row_0 .text contains "0.25000"
+assert --id info --in pos_row_0 text contains "10x"
+assert --id info --in pos_row_0 text contains "0.25000"
 click pos_tpsl_0 --wait
 wait pos_tpsl_editor
 click blotter_tp_field --wait
@@ -376,10 +376,10 @@ key Primary+a --wait
 type 99000 --wait
 click btn_blotter_tpsl_save --wait
 assert pos_tpsl_editor missing
-assert --id info --in pos_row_0 .text contains "TP 94000.0 / SL 99000.0"
+assert --id info --in pos_row_0 text contains "TP 94000.0 / SL 99000.0"
 
 click close_half_0 --wait
-assert --id info --in pos_row_0 .text contains "0.12500"
+assert --id info --in pos_row_0 text contains "0.12500"
 click close_pos_0 --wait
 assert pos_row_0 missing
 
@@ -406,7 +406,7 @@ click chart_ord_cancel --wait
 assert chart_ord_card missing
 
 click inst_3 --wait
-assert --id sym_name .text == "BTC-USDT"
+assert --id sym_name text == "BTC-USDT"
 hover kline_canvas --offset 280,140 --wait
 key space --wait
 wait chart_ord_card
@@ -420,7 +420,7 @@ wait chart_ord_card
 assert pos_row_0 missing
 click chart_ord_cancel --wait
 click inst_0 --wait
-assert --id sym_name .text == "BTC-USDT-SWAP"
+assert --id sym_name text == "BTC-USDT-SWAP"
 
 # 7. Settings: Sim Capital blur-commit (80,000), Right Rail [USDT] & Post-Only + ConfirmBand, & Chart Confirm toggle
 click btn_open_settings --wait
@@ -436,7 +436,7 @@ click chk_show_right_rail --wait
 click chk_set_chart_confirm_band --wait
 click btn_open_settings --wait
 wait workspace
-assert --id val --in stat_equity .text == "80000.00 USDT"
+assert --id val --in stat_equity text == "80000.00 USDT"
 wait right_rail
 
 # Right-rail ticket [USDT] dual-unit blur-commit (5000 USDT without Enter) -> ConfirmBand
@@ -497,7 +497,7 @@ click close_pos_0 --wait
 click btn_open_settings --wait
 wait settings_page
 assert btn_set_tab_watchlist missing
-assert --id settings_ver_tag .text == "版本 v0.2.0 · 本地模拟只读"
+assert --id settings_ver_tag text == "版本 v0.2.0 · 本地模拟只读"
 click btn_set_tab_live --wait
 click btn_auth_oauth --wait
 click btn_oauth_login --wait
@@ -528,11 +528,11 @@ wait set_sub_roc
 click btn_set_tab_general --wait
 click chk_show_right_rail --wait
 click btn_set_lang_en --wait
-assert --id brand .text == "OBSIDIAN // DRAFT"
-assert --id settings_ver_tag .text == "VER v0.2.0 · SIM-ONLY"
+assert --id brand text == "OBSIDIAN // DRAFT"
+assert --id settings_ver_tag text == "VER v0.2.0 · SIM-ONLY"
 click btn_set_lang_zh --wait
-assert --id brand .text == "黑曜石 // 图纸"
-assert --id settings_ver_tag .text == "版本 v0.2.0 · 本地模拟只读"
+assert --id brand text == "黑曜石 // 图纸"
+assert --id settings_ver_tag text == "版本 v0.2.0 · 本地模拟只读"
 click btn_set_theme_light --wait
 click btn_set_theme_dark --wait
 
@@ -568,7 +568,7 @@ assert right_rail missing
 click tab_live_assets --wait
 click kline_canvas --button right --offset 260,140 --wait
 wait chart_ord_card
-assert --id lbl --in chart_ord_submit .text == "实盘只读"
+assert --id lbl --in chart_ord_submit text == "实盘只读"
 click chart_ord_close --wait
 assert chart_ord_card missing
 click btn_mode_sim --wait

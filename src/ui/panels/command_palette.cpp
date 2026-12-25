@@ -637,9 +637,18 @@ namespace Trade::Panels
                         UI::ListView::SetCursorKey(state->CmdPaletteListView, (u64)(state->CmdPaletteSelected + 1));
                     }
 
+                    auto navKeys = SArray_Make<UI::KeyboardOp>(UI::GetArena());
+                    UI::ConsumeKeys(sRes,
+                                    [&](const UI::KeyboardOp& op)
+                                    {
+                                        if (op.Kind != UI::KeyboardOpKind::Navigate || op.Navigate.DeltaY == 0) return false;
+                                        SArray_Push(&navKeys, op);
+                                        return true;
+                                    });
+
                     UI::ListView::Params lvParams = {};
                     lvParams.Rows = {.Rows = nullptr, .Count = (i64)entryCount, .UniformRowHeight = 38.0f};
-                    lvParams.FilterKeyboard = sRes.Keyboard;
+                    lvParams.FilterKeyboard = {navKeys.Data, (u32)navKeys.Count};
                     lvParams.Submit = sRes.Submitted;
                     lvParams.RevealCursor = revealCursorThisFrame;
 
